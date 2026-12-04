@@ -28,6 +28,14 @@ mod tests {
         assert_eq!(transpile(source).unwrap(), expected);
     }
 
+    fn assert_generated_contains(source: &str, expected: &str) {
+        let javascript = transpile(source).unwrap();
+        assert!(
+            javascript.contains(expected),
+            "expected generated JavaScript to contain `{expected}`, got:\n{javascript}"
+        );
+    }
+
     fn assert_compile_error(source: &str, expected_message: &str) {
         let error = transpile(source).unwrap_err();
         let rendered = error.render("<test>", source);
@@ -289,6 +297,291 @@ mod tests {
         assert_compile_error(
             "for var i = 0; i < 3; i + 1 {}",
             "for post-statement must be an assignment or function call",
+        );
+    }
+
+    #[test]
+    fn generates_function_and_recursive_call() {
+        assert_transpiles(
+            "fun factorial(n: Number): Number {\n    if n <= 1 {\n        return 1\n    }\n    return n * factorial(n - 1)\n}\nval result = factorial(5)",
+            "function factorial(n) {\n    if (n <= 1) {\n        return 1;\n    }\n    return n * factorial(n - 1);\n}\nconst result = factorial(5);\n",
+        );
+    }
+
+    #[test]
+    fn generates_default_parameters_and_named_arguments() {
+        assert_transpiles(
+            "fun f(a: Number = 1, b: Number = 2): Number {\n    return b\n}\nval result = f(b = 5)",
+            "function f(a = 1, b = 2) {\n    return b;\n}\nconst result = f(undefined, 5);\n",
+        );
+    }
+
+    #[test]
+    fn function_default_can_reference_previous_parameter() {
+        assert_transpiles(
+            "fun wrap(prefix: String, value: String = prefix): String {\n    return value\n}",
+            "function wrap(prefix, value = prefix) {\n    return value;\n}\n",
+        );
+    }
+
+    #[test]
+    fn generates_variadic_parameter() {
+        assert_transpiles(
+            "fun first(numbers: Number...): Number? {\n    return numbers[0]\n}\nval value = first(1, 2, 3)",
+            "function first(...numbers) {\n    return (numbers[0] ?? null);\n}\nconst value = first(1, 2, 3);\n",
+        );
+    }
+
+    #[test]
+    fn generates_expression_bodied_function() {
+        assert_transpiles(
+            "fun square(value: Number): Number = value * value",
+            "function square(value) {\n    return value * value;\n}\n",
+        );
+    }
+
+    #[test]
+    fn supports_mutual_recursion() {
+        assert_transpiles(
+            "fun isEven(n: Number): Boolean {\n    if n == 0 {\n        return true\n    }\n    return isOdd(n - 1)\n}\nfun isOdd(n: Number): Boolean {\n    if n == 0 {\n        return false\n    }\n    return isEven(n - 1)\n}",
+            "function isEven(n) {\n    if (n === 0) {\n        return true;\n    }\n    return isOdd(n - 1);\n}\nfunction isOdd(n) {\n    if (n === 0) {\n        return false;\n    }\n    return isEven(n - 1);\n}\n",
+        );
+    }
+
+    #[test]
+    fn infinite_loop_satisfies_function_return_analysis() {
+        assert_transpiles(
+            "fun forever(): Number {\n    for {}\n}",
+            "function forever() {\n    while (true) {\n    }\n}\n",
+        );
+    }
+
+    #[test]
+    fn rejects_missing_return_path() {
+        assert_compile_error(
+            "fun f(value: Boolean): Number {\n    if value {\n        return 1\n    }\n}",
+            "function `f` must return a value on all paths",
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_function_return_type() {
+        assert_compile_error(
+            "fun f(): Number {\n    return \"wrong\"\n}",
+            "cannot assign a value of type String to a location of type Number",
+        );
+    }
+
+    #[test]
+    fn rejects_return_outside_function() {
+        assert_compile_error("return 1", "return can only be used inside a function");
+    }
+
+    #[test]
+    fn rejects_invalid_function_arguments() {
+        for (source, message) in [
+            (
+                "fun f(a: Number): Number = a\nval value = f()",
+                "missing argument for parameter `a`",
+            ),
+            (
+                "fun f(a: Number): Number = a\nval value = f(b = 1)",
+                "unknown parameter `b`",
+            ),
+            (
+                "fun f(a: Number): Number = a\nval value = f(1, a = 2)",
+                "parameter `a` is passed more than once",
+            ),
+            (
+                "fun f(a: Number, b: Number): Number = a\nval value = f(a = 1, 2)",
+                "positional arguments cannot follow named arguments",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn rejects_duplicate_function_parameters() {
+        assert_compile_error(
+            "fun f(value: Number, value: Number): Number = value",
+            "parameter `value` is already declared",
+        );
+    }
+
+    #[test]
+    fn rejects_variadic_parameter_passed_by_name() {
+        assert_compile_error(
+            "fun f(values: Number...): Number = 0\nval result = f(values = 1)",
+            "a variadic parameter cannot be passed by name",
+        );
+    }
+
+    #[test]
+    fn generates_lambda() {
+        assert_transpiles(
+            "val sum = { x: Number, y: Number -> x + y }\nval total = sum(1, 5)",
+            "const sum = (x, y) => x + y;\nconst total = sum(1, 5);\n",
+        );
+    }
+
+    #[test]
+    fn generates_nested_lambda_closure() {
+        assert_transpiles(
+            "val outer = { x: Number -> { y: Number -> x + y } }\nval addOne = outer(1)\nval result = addOne(41)",
+            "const outer = (x) => (y) => x + y;\nconst addOne = outer(1);\nconst result = addOne(41);\n",
+        );
+    }
+
+    #[test]
+    fn supports_functional_types_and_lambda_arguments() {
+        assert_transpiles(
+            "fun apply(f: (Number) -> Number, value: Number): Number {\n    return f(value)\n}\nval result = apply({ n: Number -> n + 1 }, 10)",
+            "function apply(f, value) {\n    return f(value);\n}\nconst result = apply((n) => n + 1, 10);\n",
+        );
+    }
+
+    #[test]
+    fn rejects_lambda_with_void_body() {
+        assert_compile_error(
+            "val invalid = { value: Number -> println(value) }",
+            "a lambda body must produce a value",
+        );
+    }
+
+    #[test]
+    fn rejects_named_arguments_for_function_values() {
+        assert_compile_error(
+            "val f = { value: Number -> value }\nval result = f(value = 1)",
+            "named arguments are not supported for function values",
+        );
+    }
+
+    #[test]
+    fn function_body_does_not_initialize_global_var() {
+        assert_compile_error(
+            "var value: Number\nfun initialize() {\n    value = 1\n}\nval copy = value",
+            "variable `value` is used before initialization",
+        );
+    }
+
+    #[test]
+    fn rejects_parameter_that_shadows_function() {
+        assert_compile_error(
+            "fun f(value: Number): Number = value\nfun call(f: (Number) -> Number): Number = f(1)",
+            "parameter `f` conflicts with a function",
+        );
+    }
+
+    #[test]
+    fn generates_enum_variant_classes_and_unit_singleton() {
+        assert_transpiles(
+            "enum Result {\n    Ok(Number),\n    Err(String),\n    Empty,\n}",
+            "class Result$Ok {\n    constructor(_0) {\n        this.$tag = 0;\n        this._0 = _0;\n    }\n}\n\nclass Result$Err {\n    constructor(_0) {\n        this.$tag = 1;\n        this._0 = _0;\n    }\n}\n\nconst Result$Empty = Object.freeze({ $tag: 2 });\n\n",
+        );
+    }
+
+    #[test]
+    fn generates_struct_enum_variant() {
+        assert_transpiles(
+            "enum Message {\n    Move { x: Number, y: Number },\n}\nval move = Message.Move(y = 20, x = 10)",
+            "class Message$Move {\n    constructor(x, y) {\n        this.$tag = 0;\n        this.x = x;\n        this.y = y;\n    }\n}\n\nconst move = new Message$Move(10, 20);\n",
+        );
+    }
+
+    #[test]
+    fn generates_match_with_variant_bindings() {
+        assert_generated_contains(
+            "enum Message {\n    Quit,\n    Write(String),\n}\nfun render(message: Message): String {\n    return match message {\n        Message.Quit -> \"quit\",\n        Message.Write(text) -> text,\n    }\n}",
+            "switch ($match_6_12.$tag) {\n        case 0: {\n            return \"quit\";\n        }\n        case 1: {\n            const text = $match_6_12._0;\n            return text;",
+        );
+    }
+
+    #[test]
+    fn supports_generic_enum_construction_and_match() {
+        assert_transpiles(
+            "enum Either<L, R> {\n    Left(L),\n    Right(R),\n}\nfun describe(value: Either<Number, String>): String {\n    return match value {\n        Either.Left(number) -> toString(number),\n        Either.Right(text) -> text,\n    }\n}\nval value: Either<Number, String> = Either.Left(42)\nval text = describe(value)",
+            "class Either$Left {\n    constructor(_0) {\n        this.$tag = 0;\n        this._0 = _0;\n    }\n}\n\nclass Either$Right {\n    constructor(_0) {\n        this.$tag = 1;\n        this._0 = _0;\n    }\n}\n\nfunction describe(value) {\n    return (() => {\n    const $match_6_12 = value;\n    switch ($match_6_12.$tag) {\n        case 0: {\n            const number = $match_6_12._0;\n            return String(number);\n        }\n        case 1: {\n            const text = $match_6_12._0;\n            return text;\n        }\n    }\n})();\n}\nconst value = new Either$Left(42);\nconst text = describe(value);\n",
+        );
+    }
+
+    #[test]
+    fn supports_wildcard_match() {
+        assert_generated_contains(
+            "enum Message {\n    Quit,\n    Write(String),\n}\nval message = Message.Quit\nval text = match message {\n    Message.Write(text) -> text,\n    _ -> \"other\",\n}",
+            "default: {\n            return \"other\";",
+        );
+    }
+
+    #[test]
+    fn rejects_non_exhaustive_match() {
+        assert_compile_error(
+            "enum Message {\n    Quit,\n    Write(String),\n}\nval message = Message.Quit\nval text = match message {\n    Message.Quit -> \"quit\",\n}",
+            "match on `Message` is not exhaustive",
+        );
+    }
+
+    #[test]
+    fn rejects_pattern_from_another_enum() {
+        assert_compile_error(
+            "enum First { One }\nenum Second { Two }\nval value = First.One\nval result = match value {\n    Second.Two -> 1,\n    _ -> 0,\n}",
+            "pattern belongs to enum `Second`, expected `First`",
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_enum_variant() {
+        assert_compile_error(
+            "enum Message { Quit }\nval message = Message.Missing",
+            "enum `Message` has no variant `Missing`",
+        );
+    }
+
+    #[test]
+    fn rejects_missing_struct_variant_field() {
+        assert_compile_error(
+            "enum Message {\n    Move { x: Number, y: Number },\n}\nval move = Message.Move(x = 1)",
+            "missing field `y`",
+        );
+    }
+
+    #[test]
+    fn rejects_incomplete_struct_pattern() {
+        assert_compile_error(
+            "enum Message {\n    Move { x: Number, y: Number },\n}\nval move = Message.Move(x = 1, y = 2)\nval result = match move {\n    Message.Move { x } -> x,\n}",
+            "field `y` is missing from pattern",
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_enum_payload_type() {
+        assert_compile_error(
+            "enum Message {\n    Write(String),\n}\nval message = Message.Write(42)",
+            "cannot assign a value of type Number to a location of type String",
+        );
+    }
+
+    #[test]
+    fn rejects_duplicate_enum_variants() {
+        assert_compile_error(
+            "enum Message {\n    Quit,\n    Quit,\n}",
+            "variant `Quit` is already declared",
+        );
+    }
+
+    #[test]
+    fn rejects_match_on_non_enum() {
+        assert_compile_error(
+            "val value = 1\nval result = match value {\n    _ -> 0,\n}",
+            "match requires an enum value, found Number",
+        );
+    }
+
+    #[test]
+    fn match_bindings_are_scoped_to_their_arm() {
+        assert_compile_error(
+            "enum Message {\n    Write(String),\n}\nval message = Message.Write(\"hello\")\nval result = match message {\n    Message.Write(text) -> text,\n}\nprintln(text)",
+            "unknown variable `text`",
         );
     }
 }

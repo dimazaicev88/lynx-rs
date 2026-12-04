@@ -1,4 +1,7 @@
-use super::ast::{Expr, ExprKind, Statement, Type};
+use super::ast::{
+    Argument, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
+    Parameter, Pattern, PatternBinding, Statement, Type,
+};
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
 
@@ -75,7 +78,28 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, CompileError> {
-        if self.at("if") {
+        if self.at("enum") {
+            self.parse_enum()
+        } else if self.at("fun") {
+            self.parse_function()
+        } else if self.at("return") {
+            let keyword = self.advance().clone();
+            let value = if self.at(";")
+                || self.at("}")
+                || self.at_kind(TokenKind::Eof)
+                || self.current().newline_before
+            {
+                None
+            } else {
+                Some(self.parse_expression(0)?)
+            };
+            self.finish_statement()?;
+            Ok(Statement::Return {
+                value,
+                line: keyword.line,
+                column: keyword.column,
+            })
+        } else if self.at("if") {
             self.parse_if_statement()
         } else if self.at("for") {
             self.parse_for_statement()
@@ -179,6 +203,162 @@ impl Parser {
             Statement::Block(statements) => Ok(statements),
             _ => unreachable!(),
         }
+    }
+
+    fn parse_enum(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.advance().clone();
+        let name = self.expect_identifier()?;
+        let mut type_parameters = Vec::new();
+        if self.consume("<") {
+            loop {
+                type_parameters.push(self.expect_identifier()?.text);
+                if self.consume(">") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        self.expect("{")?;
+        let mut variants = Vec::new();
+        while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+            let variant_name = self.expect_identifier()?;
+            let fields = if self.consume("(") {
+                let mut fields = Vec::new();
+                if !self.consume(")") {
+                    loop {
+                        fields.push(self.parse_type()?);
+                        if self.consume(")") {
+                            break;
+                        }
+                        self.expect(",")?;
+                    }
+                }
+                EnumVariantFields::Tuple(fields)
+            } else if self.consume("{") {
+                let mut fields = Vec::new();
+                while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+                    let field_name = self.expect_identifier()?;
+                    self.expect(":")?;
+                    fields.push(EnumField {
+                        name: field_name.text,
+                        ty: self.parse_type()?,
+                    });
+                    if !self.consume(",") && !self.consume(";") {
+                        break;
+                    }
+                }
+                self.expect("}")?;
+                EnumVariantFields::Struct(fields)
+            } else {
+                EnumVariantFields::Unit
+            };
+            variants.push(EnumVariant {
+                name: variant_name.text,
+                fields,
+                line: variant_name.line,
+                column: variant_name.column,
+            });
+            if !self.consume(",") && !self.consume(";") {
+                break;
+            }
+        }
+        self.expect("}")?;
+        Ok(Statement::Enum {
+            name: name.text,
+            type_parameters,
+            variants,
+            line: keyword.line,
+            column: keyword.column,
+        })
+    }
+
+    fn parse_function(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.advance().clone();
+        let name = self.expect_identifier()?;
+        if is_reserved_word(&name.text) {
+            return Err(CompileError::new(
+                format!(
+                    "reserved word `{}` cannot be used as a function name",
+                    name.text
+                ),
+                name.line,
+                name.column,
+            ));
+        }
+        let parameters = self.parse_parameters()?;
+        let return_type = if self.consume(":") {
+            self.parse_type()?
+        } else {
+            Type::Void
+        };
+        let body = if self.at("{") {
+            match self.parse_block()? {
+                Statement::Block(statements) => FunctionBody::Block(statements),
+                _ => unreachable!(),
+            }
+        } else {
+            self.expect("=")?;
+            let body = FunctionBody::Expression(self.parse_expression(0)?);
+            self.finish_statement()?;
+            body
+        };
+        Ok(Statement::Function {
+            name: name.text,
+            parameters,
+            return_type,
+            body,
+            line: keyword.line,
+            column: keyword.column,
+        })
+    }
+
+    fn parse_parameters(&mut self) -> Result<Vec<Parameter>, CompileError> {
+        self.expect("(")?;
+        let mut parameters = Vec::new();
+        if self.consume(")") {
+            return Ok(parameters);
+        }
+        loop {
+            let name = self.expect_identifier()?;
+            self.expect(":")?;
+            let ty = self.parse_type()?;
+            let variadic = self.consume("...");
+            let default = if self.consume("=") {
+                Some(self.parse_expression(0)?)
+            } else {
+                None
+            };
+            if variadic && default.is_some() {
+                return Err(CompileError::new(
+                    "a variadic parameter cannot have a default value",
+                    name.line,
+                    name.column,
+                ));
+            }
+            if variadic && !self.at(")") {
+                return Err(CompileError::new(
+                    "a variadic parameter must be the last parameter",
+                    name.line,
+                    name.column,
+                ));
+            }
+            parameters.push(Parameter {
+                name: name.text,
+                ty,
+                default,
+                variadic,
+                line: name.line,
+                column: name.column,
+            });
+            if self.consume(")") {
+                break;
+            }
+            self.expect(",")?;
+            if self.consume(")") {
+                break;
+            }
+        }
+        Ok(parameters)
     }
 
     fn parse_if_statement(&mut self) -> Result<Statement, CompileError> {
@@ -292,6 +472,25 @@ impl Parser {
             let element = self.parse_type()?;
             self.expect("]")?;
             Type::Array(Box::new(element))
+        } else if self.consume("(") {
+            let mut parameters = Vec::new();
+            if !self.consume(")") {
+                loop {
+                    parameters.push(self.parse_type()?);
+                    if self.consume(")") {
+                        break;
+                    }
+                    self.expect(",")?;
+                    if self.consume(")") {
+                        break;
+                    }
+                }
+            }
+            self.expect("->")?;
+            Type::Function {
+                parameters,
+                result: Box::new(self.parse_type()?),
+            }
         } else {
             let name = self.expect_identifier()?;
             match name.text.as_str() {
@@ -301,6 +500,7 @@ impl Parser {
                 "Any" => Type::Any,
                 "Unknown" => Type::Unknown,
                 "Null" => Type::Null,
+                "Void" => Type::Void,
                 "Array" => {
                     if self.consume("<") {
                         let element = self.parse_type()?;
@@ -311,11 +511,20 @@ impl Parser {
                     }
                 }
                 _ => {
-                    return Err(CompileError::new(
-                        format!("unknown type `{}`", name.text),
-                        name.line,
-                        name.column,
-                    ));
+                    let mut arguments = Vec::new();
+                    if self.consume("<") {
+                        loop {
+                            arguments.push(self.parse_type()?);
+                            if self.consume(">") {
+                                break;
+                            }
+                            self.expect(",")?;
+                        }
+                    }
+                    Type::Named {
+                        name: name.text,
+                        arguments,
+                    }
                 }
             }
         };
@@ -349,6 +558,9 @@ impl Parser {
     }
 
     fn parse_prefix(&mut self) -> Result<Expr, CompileError> {
+        if self.at("match") {
+            return self.parse_match();
+        }
         if self.at("+") || self.at("-") || self.at("!") {
             let operator = self.advance().clone();
             let value = self.parse_expression(7)?;
@@ -362,6 +574,97 @@ impl Parser {
             });
         }
         self.parse_postfix()
+    }
+
+    fn parse_match(&mut self) -> Result<Expr, CompileError> {
+        let keyword = self.advance().clone();
+        let target = self.parse_expression(0)?;
+        self.expect("{")?;
+        let mut arms = Vec::new();
+        while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+            let pattern = self.parse_pattern()?;
+            self.expect("->")?;
+            let body = self.parse_expression(0)?;
+            arms.push(MatchArm { pattern, body });
+            if !self.consume(",") && !self.consume(";") {
+                break;
+            }
+        }
+        self.expect("}")?;
+        Ok(Expr {
+            kind: ExprKind::Match {
+                target: Box::new(target),
+                arms,
+            },
+            line: keyword.line,
+            column: keyword.column,
+        })
+    }
+
+    fn parse_pattern(&mut self) -> Result<Pattern, CompileError> {
+        let name = self.expect_identifier()?;
+        if name.text == "_" {
+            return Ok(Pattern::Wildcard);
+        }
+        self.expect(".")?;
+        let variant = self.expect_identifier()?;
+        let bindings = if self.consume("(") {
+            let mut bindings = Vec::new();
+            if !self.consume(")") {
+                loop {
+                    let binding = self.expect_identifier()?;
+                    bindings.push(PatternBinding {
+                        field: None,
+                        name: if binding.text == "_" {
+                            None
+                        } else {
+                            Some(binding.text)
+                        },
+                        line: binding.line,
+                        column: binding.column,
+                    });
+                    if self.consume(")") {
+                        break;
+                    }
+                    self.expect(",")?;
+                }
+            }
+            bindings
+        } else if self.consume("{") {
+            let mut bindings = Vec::new();
+            while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+                let field = self.expect_identifier()?;
+                let binding = if self.consume("=") {
+                    self.expect_identifier()?
+                } else {
+                    field.clone()
+                };
+                bindings.push(PatternBinding {
+                    field: Some(field.text),
+                    name: if binding.text == "_" {
+                        None
+                    } else {
+                        Some(binding.text)
+                    },
+                    line: field.line,
+                    column: field.column,
+                });
+                if !self.consume(",") {
+                    break;
+                }
+            }
+            self.expect("}")?;
+            bindings
+        } else {
+            Vec::new()
+        };
+        Ok(Pattern::Variant {
+            enum_name: name.text,
+            variant_name: variant.text,
+            bindings,
+            line: name.line,
+            column: name.column,
+        })
     }
 
     fn parse_postfix(&mut self) -> Result<Expr, CompileError> {
@@ -411,19 +714,80 @@ impl Parser {
         Ok(expression)
     }
 
-    fn parse_arguments(&mut self) -> Result<Vec<Expr>, CompileError> {
+    fn parse_arguments(&mut self) -> Result<Vec<Argument>, CompileError> {
         let mut arguments = Vec::new();
         if self.consume(")") {
             return Ok(arguments);
         }
         loop {
-            arguments.push(self.parse_expression(0)?);
+            if self.at_kind(TokenKind::Ident)
+                && self
+                    .tokens
+                    .get(self.position + 1)
+                    .is_some_and(|token| token.text == "=")
+            {
+                let name = self.advance().clone();
+                self.advance();
+                arguments.push(Argument {
+                    name: Some(name.text),
+                    value: self.parse_expression(0)?,
+                    line: name.line,
+                    column: name.column,
+                });
+            } else {
+                let value = self.parse_expression(0)?;
+                arguments.push(Argument {
+                    name: None,
+                    line: value.line,
+                    column: value.column,
+                    value,
+                });
+            }
             if self.consume(")") {
                 break;
             }
             self.expect(",")?;
         }
         Ok(arguments)
+    }
+
+    fn parse_lambda(&mut self) -> Result<Expr, CompileError> {
+        let mut parameters = Vec::new();
+        if !self.consume("->") {
+            loop {
+                let name = self.expect_identifier()?;
+                self.expect(":")?;
+                let ty = self.parse_type()?;
+                parameters.push(Parameter {
+                    name: name.text,
+                    ty,
+                    default: None,
+                    variadic: false,
+                    line: name.line,
+                    column: name.column,
+                });
+                if self.consume("->") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        let body = self.parse_expression(0)?;
+        self.expect("}")?;
+        let line = parameters
+            .first()
+            .map_or_else(|| body.line, |parameter| parameter.line);
+        let column = parameters
+            .first()
+            .map_or_else(|| body.column, |parameter| parameter.column);
+        Ok(Expr {
+            kind: ExprKind::Lambda {
+                parameters,
+                body: Box::new(body),
+            },
+            line,
+            column,
+        })
     }
 
     fn parse_primary(&mut self) -> Result<Expr, CompileError> {
@@ -448,6 +812,9 @@ impl Parser {
                 let expression = self.parse_expression(0)?;
                 self.expect(")")?;
                 return Ok(expression);
+            }
+            TokenKind::Symbol if token.text == "{" => {
+                return self.parse_lambda();
             }
             TokenKind::Symbol if token.text == "[" => {
                 let mut elements = Vec::new();

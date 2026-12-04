@@ -1,9 +1,21 @@
-use super::ast::{Expr, ExprKind, Statement};
+use std::collections::HashMap;
+
+use super::ast::{
+    Argument, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm, Parameter,
+    Pattern, Statement,
+};
 use super::parser::binary_precedence;
+
+#[derive(Default)]
+struct Context {
+    functions: HashMap<String, Vec<Parameter>>,
+    enums: HashMap<String, Vec<EnumVariant>>,
+}
 
 pub(crate) struct Generator {
     output: String,
     indent: usize,
+    context: Context,
 }
 
 impl Generator {
@@ -11,10 +23,27 @@ impl Generator {
         Self {
             output: String::new(),
             indent: 0,
+            context: Context::default(),
         }
     }
 
     pub(crate) fn generate(mut self, statements: &[Statement]) -> String {
+        self.context.functions = statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Function {
+                    name, parameters, ..
+                } => Some((name.clone(), parameters.clone())),
+                _ => None,
+            })
+            .collect();
+        self.context.enums = statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Enum { name, variants, .. } => Some((name.clone(), variants.clone())),
+                _ => None,
+            })
+            .collect();
         self.statements(statements);
         self.output
     }
@@ -28,6 +57,13 @@ impl Generator {
     fn statement(&mut self, statement: &Statement) {
         let padding = "    ".repeat(self.indent);
         match statement {
+            Statement::Enum { name, variants, .. } => self.enum_declaration(name, variants),
+            Statement::Function {
+                name,
+                parameters,
+                body,
+                ..
+            } => self.function(name, parameters, body),
             Statement::Declaration {
                 name,
                 mutable,
@@ -41,17 +77,33 @@ impl Generator {
                 self.output.push_str(name);
                 if let Some(initializer) = initializer {
                     self.output.push_str(" = ");
-                    self.output.push_str(&expression(initializer, 0));
+                    self.output
+                        .push_str(&expression(initializer, 0, &self.context));
                 }
                 self.output.push_str(";\n");
             }
             Statement::Assignment { name, value, .. } => {
                 self.output
-                    .push_str(&format!("{padding}{name} = {};\n", expression(value, 0)));
+                    .push_str(&format!(
+                        "{padding}{name} = {};\n",
+                        expression(value, 0, &self.context)
+                    ));
+            }
+            Statement::Return { value, .. } => {
+                self.output.push_str(&padding);
+                self.output.push_str("return");
+                if let Some(value) = value {
+                    self.output.push(' ');
+                    self.output
+                        .push_str(&expression(value, 0, &self.context));
+                }
+                self.output.push_str(";\n");
             }
             Statement::Expression(expr) => {
-                self.output
-                    .push_str(&format!("{padding}{};\n", expression(expr, 0)));
+                self.output.push_str(&format!(
+                    "{padding}{};\n",
+                    expression(expr, 0, &self.context)
+                ));
             }
             Statement::Block(statements) => {
                 self.output.push_str(&format!("{padding}{{\n"));
@@ -83,6 +135,91 @@ impl Generator {
         }
     }
 
+    fn enum_declaration(&mut self, enum_name: &str, variants: &[EnumVariant]) {
+        let padding = "    ".repeat(self.indent);
+        for (tag, variant) in variants.iter().enumerate() {
+            let name = format!("{enum_name}${}", variant.name);
+            match &variant.fields {
+                EnumVariantFields::Unit => {
+                    self.output.push_str(&format!(
+                        "{padding}const {name} = Object.freeze({{ $tag: {tag} }});\n\n"
+                    ));
+                }
+                EnumVariantFields::Tuple(fields) => {
+                    let parameters = (0..fields.len())
+                        .map(|index| format!("_{index}"))
+                        .collect::<Vec<_>>();
+                    self.enum_class(&name, tag, &parameters, &parameters, &padding);
+                }
+                EnumVariantFields::Struct(fields) => {
+                    let parameters = fields
+                        .iter()
+                        .map(|field| field.name.clone())
+                        .collect::<Vec<_>>();
+                    self.enum_class(&name, tag, &parameters, &parameters, &padding);
+                }
+            }
+        }
+    }
+
+    fn enum_class(
+        &mut self,
+        name: &str,
+        tag: usize,
+        parameters: &[String],
+        fields: &[String],
+        padding: &str,
+    ) {
+        self.output.push_str(&format!(
+            "{padding}class {name} {{\n{padding}    constructor({}) {{\n",
+            parameters.join(", ")
+        ));
+        self.output
+            .push_str(&format!("{padding}        this.$tag = {tag};\n"));
+        for (parameter, field) in parameters.iter().zip(fields) {
+            self.output.push_str(&format!(
+                "{padding}        this.{field} = {parameter};\n"
+            ));
+        }
+        self.output
+            .push_str(&format!("{padding}    }}\n{padding}}}\n\n"));
+    }
+
+    fn function(&mut self, name: &str, parameters: &[Parameter], body: &FunctionBody) {
+        let padding = "    ".repeat(self.indent);
+        let parameters = parameters
+            .iter()
+            .map(|parameter| {
+                let mut result = String::new();
+                if parameter.variadic {
+                    result.push_str("...");
+                }
+                result.push_str(&parameter.name);
+                if let Some(default) = &parameter.default {
+                    result.push_str(" = ");
+                    result.push_str(&expression(default, 0, &self.context));
+                }
+                result
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        self.output
+            .push_str(&format!("{padding}function {name}({parameters}) {{\n"));
+        self.indent += 1;
+        match body {
+            FunctionBody::Block(statements) => self.statements(statements),
+            FunctionBody::Expression(expression_body) => {
+                let padding = "    ".repeat(self.indent);
+                self.output.push_str(&format!(
+                    "{padding}return {};\n",
+                    expression(expression_body, 0, &self.context)
+                ));
+            }
+        }
+        self.indent -= 1;
+        self.output.push_str(&format!("{padding}}}\n"));
+    }
+
     fn for_statement(
         &mut self,
         initializer: Option<&Statement>,
@@ -94,15 +231,19 @@ impl Generator {
         self.output.push_str(&padding);
         if initializer.is_none() && post.is_none() {
             let condition = condition
-                .map(|condition| expression(condition, 0))
+                .map(|condition| expression(condition, 0, &self.context))
                 .unwrap_or_else(|| "true".to_string());
             self.output.push_str(&format!("while ({condition}) {{\n"));
         } else {
-            let initializer = initializer.map(for_component).unwrap_or_default();
-            let condition = condition
-                .map(|condition| expression(condition, 0))
+            let initializer = initializer
+                .map(|statement| for_component(statement, &self.context))
                 .unwrap_or_default();
-            let post = post.map(for_component).unwrap_or_default();
+            let condition = condition
+                .map(|condition| expression(condition, 0, &self.context))
+                .unwrap_or_default();
+            let post = post
+                .map(|statement| for_component(statement, &self.context))
+                .unwrap_or_default();
             self.output
                 .push_str(&format!("for ({initializer}; {condition}; {post}) {{\n"));
         }
@@ -124,7 +265,10 @@ impl Generator {
             self.output.push_str(&padding);
         }
         self.output
-            .push_str(&format!("if ({}) {{\n", expression(condition, 0)));
+            .push_str(&format!(
+                "if ({}) {{\n",
+                expression(condition, 0, &self.context)
+            ));
         self.indent += 1;
         self.statements(then_branch);
         self.indent -= 1;
@@ -162,7 +306,7 @@ impl Generator {
     }
 }
 
-fn for_component(statement: &Statement) -> String {
+fn for_component(statement: &Statement, context: &Context) -> String {
     match statement {
         Statement::Declaration {
             name,
@@ -173,19 +317,23 @@ fn for_component(statement: &Statement) -> String {
             let keyword = if *mutable { "let" } else { "const" };
             let initializer = initializer
                 .as_ref()
-                .map(|initializer| format!(" = {}", expression(initializer, 0)))
+                .map(|initializer| format!(" = {}", expression(initializer, 0, context)))
                 .unwrap_or_default();
             format!("{keyword} {name}{initializer}")
         }
         Statement::Assignment { name, value, .. } => {
-            format!("{name} = {}", expression(value, 0))
+            format!("{name} = {}", expression(value, 0, context))
         }
-        Statement::Expression(expr) => expression(expr, 0),
+        Statement::Expression(expr) => expression(expr, 0, context),
         _ => unreachable!(),
     }
 }
 
-fn expression(expr: &Expr, parent_precedence: u8) -> String {
+fn expression(
+    expr: &Expr,
+    parent_precedence: u8,
+    context: &Context,
+) -> String {
     match &expr.kind {
         ExprKind::Number(value) | ExprKind::String(value) => value.clone(),
         ExprKind::Boolean(value) => value.to_string(),
@@ -195,12 +343,12 @@ fn expression(expr: &Expr, parent_precedence: u8) -> String {
             "[{}]",
             elements
                 .iter()
-                .map(|element| expression(element, 0))
+                .map(|element| expression(element, 0, context))
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
         ExprKind::Unary { operator, value } => {
-            format!("{operator}{}", expression(value, 7))
+            format!("{operator}{}", expression(value, 7, context))
         }
         ExprKind::Binary {
             left,
@@ -215,8 +363,8 @@ fn expression(expr: &Expr, parent_precedence: u8) -> String {
             };
             let result = format!(
                 "{} {js_operator} {}",
-                expression(left, precedence),
-                expression(right, precedence + 1)
+                expression(left, precedence, context),
+                expression(right, precedence + 1, context)
             );
             if precedence < parent_precedence {
                 format!("({result})")
@@ -225,29 +373,204 @@ fn expression(expr: &Expr, parent_precedence: u8) -> String {
             }
         }
         ExprKind::Call { callee, arguments } => {
+            if let ExprKind::Property { target, name } = &callee.kind {
+                if let ExprKind::Variable(enum_name) = &target.kind {
+                    if let Some(variants) = context.enums.get(enum_name) {
+                        let variant = variants
+                            .iter()
+                            .find(|variant| variant.name == *name)
+                            .unwrap();
+                        let arguments = enum_arguments(arguments, &variant.fields, context);
+                        return format!("new {enum_name}${name}({arguments})");
+                    }
+                }
+            }
+            let function_name = match &callee.kind {
+                ExprKind::Variable(name) => Some(name),
+                _ => None,
+            };
+            let parameters = function_name.and_then(|name| context.functions.get(name));
             let callee = match &callee.kind {
                 ExprKind::Variable(name) if name == "println" => "console.log".to_string(),
                 ExprKind::Variable(name) if name == "toString" => "String".to_string(),
-                _ => expression(callee, 8),
+                _ => expression(callee, 8, context),
             };
             format!(
                 "{callee}({})",
-                arguments
-                    .iter()
-                    .map(|argument| expression(argument, 0))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                call_arguments(arguments, parameters, context)
             )
         }
+        ExprKind::Lambda { parameters, body } => {
+            let parameters = parameters
+                .iter()
+                .map(|parameter| parameter.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let lambda = format!(
+                "({parameters}) => {}",
+                expression(body, 0, context)
+            );
+            if parent_precedence > 0 {
+                format!("({lambda})")
+            } else {
+                lambda
+            }
+        }
+        ExprKind::Match { target, arms } => match_expression(expr, target, arms, context),
         ExprKind::Index { target, index } => {
             format!(
                 "({}[{}] ?? null)",
-                expression(target, 8),
-                expression(index, 0)
+                expression(target, 8, context),
+                expression(index, 0, context)
             )
         }
         ExprKind::Property { target, name } => {
-            format!("{}.{}", expression(target, 8), name)
+            if let ExprKind::Variable(enum_name) = &target.kind {
+                if context.enums.contains_key(enum_name) {
+                    return format!("{enum_name}${name}");
+                }
+            }
+            format!("{}.{}", expression(target, 8, context), name)
         }
     }
+}
+
+fn call_arguments(
+    arguments: &[Argument],
+    parameters: Option<&Vec<Parameter>>,
+    context: &Context,
+) -> String {
+    let Some(parameters) = parameters else {
+        return arguments
+            .iter()
+            .map(|argument| expression(&argument.value, 0, context))
+            .collect::<Vec<_>>()
+            .join(", ");
+    };
+
+    let mut slots = vec![None; parameters.len()];
+    let mut variadic_arguments = Vec::new();
+    let mut positional_index = 0;
+    for argument in arguments {
+        if let Some(name) = &argument.name {
+            let index = parameters
+                .iter()
+                .position(|parameter| parameter.name == *name)
+                .unwrap();
+            slots[index] = Some(argument);
+        } else {
+            let parameter = &parameters[positional_index];
+            if parameter.variadic {
+                variadic_arguments.push(argument);
+            } else {
+                slots[positional_index] = Some(argument);
+                positional_index += 1;
+            }
+        }
+    }
+
+    let mut last = slots.iter().rposition(|slot| slot.is_some()).map_or(0, |index| index + 1);
+    if !variadic_arguments.is_empty() {
+        last = parameters.len() - 1;
+    }
+    let mut output = Vec::new();
+    for slot in slots.into_iter().take(last) {
+        output.push(
+            slot.map(|argument| expression(&argument.value, 0, context))
+                .unwrap_or_else(|| "undefined".to_string()),
+        );
+    }
+    output.extend(
+        variadic_arguments
+            .iter()
+            .map(|argument| expression(&argument.value, 0, context)),
+    );
+    output.join(", ")
+}
+
+fn enum_arguments(
+    arguments: &[Argument],
+    fields: &EnumVariantFields,
+    context: &Context,
+) -> String {
+    match fields {
+        EnumVariantFields::Tuple(_) => arguments
+            .iter()
+            .map(|argument| expression(&argument.value, 0, context))
+            .collect::<Vec<_>>()
+            .join(", "),
+        EnumVariantFields::Struct(fields) => {
+            let mut slots = vec![None; fields.len()];
+            let mut positional_index = 0;
+            for argument in arguments {
+                let index = if let Some(name) = &argument.name {
+                    fields.iter().position(|field| field.name == *name).unwrap()
+                } else {
+                    let index = positional_index;
+                    positional_index += 1;
+                    index
+                };
+                slots[index] = Some(argument);
+            }
+            slots
+                .iter()
+                .map(|argument| {
+                    expression(&argument.unwrap().value, 0, context)
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+        EnumVariantFields::Unit => String::new(),
+    }
+}
+
+fn match_expression(
+    expression_node: &Expr,
+    target: &Expr,
+    arms: &[MatchArm],
+    context: &Context,
+) -> String {
+    let temporary = format!("$match_{}_{}", expression_node.line, expression_node.column);
+    let mut output = format!(
+        "(() => {{\n    const {temporary} = {};\n    switch ({temporary}.$tag) {{\n",
+        expression(target, 0, context)
+    );
+    for arm in arms {
+        match &arm.pattern {
+            Pattern::Wildcard => output.push_str("        default: {\n"),
+            Pattern::Variant {
+                enum_name,
+                variant_name,
+                bindings,
+                ..
+            } => {
+                let variants = context.enums.get(enum_name).unwrap();
+                let (tag, variant) = variants
+                    .iter()
+                    .enumerate()
+                    .find(|(_, variant)| variant.name == *variant_name)
+                    .unwrap();
+                output.push_str(&format!("        case {tag}: {{\n"));
+                for (index, binding) in bindings.iter().enumerate() {
+                    let Some(name) = &binding.name else {
+                        continue;
+                    };
+                    let field = match (&variant.fields, &binding.field) {
+                        (EnumVariantFields::Tuple(_), _) => format!("_{index}"),
+                        (EnumVariantFields::Struct(_), Some(field)) => field.clone(),
+                        _ => continue,
+                    };
+                    output.push_str(&format!(
+                        "            const {name} = {temporary}.{field};\n"
+                    ));
+                }
+            }
+        }
+        output.push_str(&format!(
+            "            return {};\n        }}\n",
+            expression(&arm.body, 0, context)
+        ));
+    }
+    output.push_str("    }\n})()");
+    output
 }

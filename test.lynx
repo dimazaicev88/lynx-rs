@@ -1,5 +1,12 @@
-var a = true true
+var a = true
 
 if a {
    val b=10
+}
+
+
+val fn={item:Number -> item + 1 }
+
+fun test(number1:Number=1, number2:Number=2, fn:(Number) -> Void){
+  fn(number1)
 }

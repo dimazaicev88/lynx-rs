@@ -168,7 +168,7 @@ impl<'a> Lexer<'a> {
                 }
                 TokenKind::String
             } else {
-                const THREE_CHAR_SYMBOLS: [&str; 2] = ["===", "!=="];
+                const THREE_CHAR_SYMBOLS: [&str; 3] = ["===", "!==", "..."];
                 const TWO_CHAR_SYMBOLS: [&str; 7] = ["==", "!=", "<=", ">=", "&&", "||", "->"];
                 let remaining = &self.source[start..];
                 let length = if THREE_CHAR_SYMBOLS

@@ -1,30 +1,288 @@
 use std::collections::HashMap;
 
-use super::ast::{Expr, ExprKind, Statement, Type};
+use super::ast::{
+    Argument, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm, Pattern,
+    Statement, Type,
+};
 use super::error::CompileError;
+
+#[derive(Clone)]
+struct CallableParameter {
+    name: String,
+    ty: Type,
+    has_default: bool,
+    variadic: bool,
+}
+
+#[derive(Clone)]
+struct Callable {
+    parameters: Vec<CallableParameter>,
+    result: Type,
+}
+
+impl Callable {
+    fn ty(&self) -> Type {
+        Type::Function {
+            parameters: self
+                .parameters
+                .iter()
+                .map(|parameter| parameter.ty.clone())
+                .collect(),
+            result: Box::new(self.result.clone()),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct EnumInfo {
+    type_parameters: Vec<String>,
+    variants: Vec<EnumVariant>,
+}
 
 #[derive(Clone)]
 struct Variable {
     ty: Type,
     mutable: bool,
     initialized: bool,
+    callable: Option<Callable>,
 }
 
 pub(crate) struct Checker {
     scopes: Vec<HashMap<String, Variable>>,
+    enums: HashMap<String, EnumInfo>,
     loop_depth: usize,
+    return_type: Option<Type>,
 }
 
 impl Checker {
     pub(crate) fn new() -> Self {
-        Self {
+        let mut checker = Self {
             scopes: vec![HashMap::new()],
+            enums: HashMap::new(),
             loop_depth: 0,
+            return_type: None,
+        };
+        for (name, result) in [("println", Type::Void), ("toString", Type::String)] {
+            let callable = Callable {
+                parameters: vec![CallableParameter {
+                    name: "value".to_string(),
+                    ty: Type::Any,
+                    has_default: false,
+                    variadic: false,
+                }],
+                result,
+            };
+            checker.scopes[0].insert(
+                name.to_string(),
+                Variable {
+                    ty: callable.ty(),
+                    mutable: false,
+                    initialized: true,
+                    callable: Some(callable),
+                },
+            );
         }
+        checker
     }
 
     pub(crate) fn check_program(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
-        self.check_statements(statements)
+        for statement in statements {
+            let Statement::Enum {
+                name,
+                type_parameters,
+                variants,
+                line,
+                column,
+            } = statement
+            else {
+                continue;
+            };
+            if self.enums.contains_key(name) || self.scopes[0].contains_key(name) {
+                return Err(CompileError::new(
+                    format!("name `{name}` is already declared in this scope"),
+                    *line,
+                    *column,
+                ));
+            }
+            for (index, parameter) in type_parameters.iter().enumerate() {
+                if type_parameters[..index].contains(parameter) {
+                    return Err(CompileError::new(
+                        format!("type parameter `{parameter}` is already declared"),
+                        *line,
+                        *column,
+                    ));
+                }
+            }
+            for (index, variant) in variants.iter().enumerate() {
+                if variants[..index].iter().any(|other| other.name == variant.name) {
+                    return Err(CompileError::new(
+                        format!("variant `{}` is already declared", variant.name),
+                        variant.line,
+                        variant.column,
+                    ));
+                }
+            }
+            self.enums.insert(
+                name.clone(),
+                EnumInfo {
+                    type_parameters: type_parameters.clone(),
+                    variants: variants.clone(),
+                },
+            );
+        }
+
+        for statement in statements {
+            let Statement::Function {
+                name,
+                parameters,
+                return_type,
+                line,
+                column,
+                ..
+            } = statement
+            else {
+                continue;
+            };
+            if self.scopes[0].contains_key(name) || self.enums.contains_key(name) {
+                return Err(CompileError::new(
+                    format!("name `{name}` is already declared in this scope"),
+                    *line,
+                    *column,
+                ));
+            }
+            let callable = Callable {
+                parameters: parameters
+                    .iter()
+                    .map(|parameter| CallableParameter {
+                        name: parameter.name.clone(),
+                        ty: parameter.ty.clone(),
+                        has_default: parameter.default.is_some(),
+                        variadic: parameter.variadic,
+                    })
+                    .collect(),
+                result: return_type.clone(),
+            };
+            self.scopes[0].insert(
+                name.clone(),
+                Variable {
+                    ty: callable.ty(),
+                    mutable: false,
+                    initialized: true,
+                    callable: Some(callable),
+                },
+            );
+        }
+
+        for statement in statements {
+            match statement {
+                Statement::Function { .. } => self.check_function(statement)?,
+                Statement::Enum { .. } => {}
+                _ => self.check_statement(statement)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn check_function(&mut self, statement: &Statement) -> Result<(), CompileError> {
+        let Statement::Function {
+            name,
+            parameters,
+            return_type,
+            body,
+            line,
+            column,
+        } = statement
+        else {
+            unreachable!();
+        };
+        let initial_scopes = self.scopes.clone();
+        self.scopes.push(HashMap::new());
+        let previous_return = self.return_type.replace(return_type.clone());
+        let result = (|| {
+            for parameter in parameters {
+                if parameter.ty == Type::Void {
+                    return Err(CompileError::new(
+                        "Void cannot be used as a parameter type",
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                if self
+                    .lookup(&parameter.name)
+                    .is_some_and(|variable| variable.callable.is_some())
+                {
+                    return Err(CompileError::new(
+                        format!("parameter `{}` conflicts with a function", parameter.name),
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                if self.scopes.last().unwrap().contains_key(&parameter.name) {
+                    return Err(CompileError::new(
+                        format!("parameter `{}` is already declared", parameter.name),
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                if let Some(default) = &parameter.default {
+                    let actual = self.check_expression(default, Some(&parameter.ty))?;
+                    if actual == Type::Void {
+                        return Err(CompileError::new(
+                            "a Void expression cannot be used as a default value",
+                            default.line,
+                            default.column,
+                        ));
+                    }
+                    if !is_assignable(&parameter.ty, &actual) {
+                        return Err(type_mismatch(&parameter.ty, &actual, default));
+                    }
+                }
+                let ty = if parameter.variadic {
+                    Type::Array(Box::new(parameter.ty.clone()))
+                } else {
+                    parameter.ty.clone()
+                };
+                self.scopes.last_mut().unwrap().insert(
+                    parameter.name.clone(),
+                    Variable {
+                        ty,
+                        mutable: false,
+                        initialized: true,
+                        callable: None,
+                    },
+                );
+            }
+
+            match body {
+                FunctionBody::Block(statements) => {
+                    self.check_statements(statements)?;
+                    if *return_type != Type::Void && !guarantees_return(statements) {
+                        return Err(CompileError::new(
+                            format!("function `{name}` must return a value on all paths"),
+                            *line,
+                            *column,
+                        ));
+                    }
+                }
+                FunctionBody::Expression(expression) => {
+                    let actual = self.check_expression(expression, Some(return_type))?;
+                    if *return_type == Type::Void || actual == Type::Void {
+                        return Err(CompileError::new(
+                            "an expression-bodied function must return a value",
+                            expression.line,
+                            expression.column,
+                        ));
+                    }
+                    if !is_assignable(return_type, &actual) {
+                        return Err(type_mismatch(return_type, &actual, expression));
+                    }
+                }
+            }
+            Ok(())
+        })();
+        self.return_type = previous_return;
+        self.scopes = initial_scopes;
+        result
     }
 
     fn check_statements(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
@@ -36,6 +294,16 @@ impl Checker {
 
     fn check_statement(&mut self, statement: &Statement) -> Result<(), CompileError> {
         match statement {
+            Statement::Enum { line, column, .. } => Err(CompileError::new(
+                "enums can only be declared at the top level",
+                *line,
+                *column,
+            )),
+            Statement::Function { line, column, .. } => Err(CompileError::new(
+                "functions can only be declared at the top level",
+                *line,
+                *column,
+            )),
             Statement::Declaration {
                 name,
                 mutable,
@@ -44,9 +312,20 @@ impl Checker {
                 line,
                 column,
             } => {
-                if matches!(name.as_str(), "println" | "toString") {
+                if self.enums.contains_key(name)
+                    || self
+                        .lookup(name)
+                        .is_some_and(|variable| variable.callable.is_some())
+                {
                     return Err(CompileError::new(
-                        format!("cannot redeclare built-in function `{name}`"),
+                        format!("cannot redeclare function `{name}` as a variable"),
+                        *line,
+                        *column,
+                    ));
+                }
+                if annotation.as_ref() == Some(&Type::Void) {
+                    return Err(CompileError::new(
+                        "Void cannot be used as a variable type",
                         *line,
                         *column,
                     ));
@@ -86,6 +365,7 @@ impl Checker {
                         ty,
                         mutable: *mutable,
                         initialized,
+                        callable: None,
                     },
                 );
                 Ok(())
@@ -117,6 +397,42 @@ impl Checker {
                 }
                 self.lookup_mut(name).unwrap().initialized = true;
                 Ok(())
+            }
+            Statement::Return { value, line, column } => {
+                let Some(return_type) = self.return_type.clone() else {
+                    return Err(CompileError::new(
+                        "return can only be used inside a function",
+                        *line,
+                        *column,
+                    ));
+                };
+                match (return_type, value) {
+                    (Type::Void, None) => Ok(()),
+                    (Type::Void, Some(value)) => Err(CompileError::new(
+                        "a Void function cannot return a value",
+                        value.line,
+                        value.column,
+                    )),
+                    (return_type, None) => Err(CompileError::new(
+                        format!("function must return a value of type {return_type}"),
+                        *line,
+                        *column,
+                    )),
+                    (return_type, Some(value)) => {
+                        let actual = self.check_expression(value, Some(&return_type))?;
+                        if actual == Type::Void {
+                            return Err(CompileError::new(
+                                "a Void expression cannot be returned",
+                                value.line,
+                                value.column,
+                            ));
+                        }
+                        if !is_assignable(&return_type, &actual) {
+                            return Err(type_mismatch(&return_type, &actual, value));
+                        }
+                        Ok(())
+                    }
+                }
             }
             Statement::Expression(expression) => {
                 self.check_expression(expression, None)?;
@@ -265,6 +581,628 @@ impl Checker {
             .find_map(|scope| scope.get_mut(name))
     }
 
+    fn check_enum_unit(
+        &self,
+        enum_name: &str,
+        variant_name: &str,
+        expression: &Expr,
+        expected: Option<&Type>,
+    ) -> Result<Type, CompileError> {
+        let info = self.enums.get(enum_name).unwrap();
+        let Some(variant) = info.variants.iter().find(|variant| variant.name == variant_name)
+        else {
+            return Err(CompileError::new(
+                format!("enum `{enum_name}` has no variant `{variant_name}`"),
+                expression.line,
+                expression.column,
+            ));
+        };
+        if !matches!(variant.fields, EnumVariantFields::Unit) {
+            return Err(CompileError::new(
+                format!("variant `{enum_name}.{variant_name}` requires arguments"),
+                expression.line,
+                expression.column,
+            ));
+        }
+        self.enum_result_type(info, enum_name, expected, expression)
+    }
+
+    fn enum_result_type(
+        &self,
+        info: &EnumInfo,
+        enum_name: &str,
+        expected: Option<&Type>,
+        expression: &Expr,
+    ) -> Result<Type, CompileError> {
+        if info.type_parameters.is_empty() {
+            return Ok(Type::Named {
+                name: enum_name.to_string(),
+                arguments: Vec::new(),
+            });
+        }
+        if let Some(Type::Named { name, arguments }) = expected {
+            if name == enum_name && arguments.len() == info.type_parameters.len() {
+                return Ok(Type::Named {
+                    name: enum_name.to_string(),
+                    arguments: arguments.clone(),
+                });
+            }
+        }
+        Err(CompileError::new(
+            format!("cannot infer generic arguments for enum `{enum_name}`"),
+            expression.line,
+            expression.column,
+        ))
+    }
+
+    fn check_enum_constructor(
+        &mut self,
+        enum_name: &str,
+        variant_name: &str,
+        arguments: &[Argument],
+        call: &Expr,
+        expected: Option<&Type>,
+    ) -> Result<Type, CompileError> {
+        let info = self.enums.get(enum_name).unwrap().clone();
+        let Some(variant) = info
+            .variants
+            .iter()
+            .find(|variant| variant.name == variant_name)
+            .cloned()
+        else {
+            return Err(CompileError::new(
+                format!("enum `{enum_name}` has no variant `{variant_name}`"),
+                call.line,
+                call.column,
+            ));
+        };
+        if matches!(variant.fields, EnumVariantFields::Unit) {
+            return Err(CompileError::new(
+                format!("unit variant `{enum_name}.{variant_name}` is not callable"),
+                call.line,
+                call.column,
+            ));
+        }
+
+        let mut generic_arguments = HashMap::new();
+        if let Some(Type::Named { name, arguments }) = expected {
+            if name == enum_name && arguments.len() == info.type_parameters.len() {
+                for (parameter, argument) in info.type_parameters.iter().zip(arguments) {
+                    generic_arguments.insert(parameter.clone(), argument.clone());
+                }
+            }
+        }
+
+        match &variant.fields {
+            EnumVariantFields::Tuple(fields) => {
+                if arguments.len() != fields.len() {
+                    return Err(CompileError::new(
+                        format!(
+                            "variant `{enum_name}.{variant_name}` expects {} arguments, found {}",
+                            fields.len(),
+                            arguments.len()
+                        ),
+                        call.line,
+                        call.column,
+                    ));
+                }
+                for (argument, field) in arguments.iter().zip(fields) {
+                    if argument.name.is_some() {
+                        return Err(CompileError::new(
+                            "tuple variant fields cannot be passed by name",
+                            argument.line,
+                            argument.column,
+                        ));
+                    }
+                    self.check_enum_argument(
+                        argument,
+                        field,
+                        &info.type_parameters,
+                        &mut generic_arguments,
+                    )?;
+                }
+            }
+            EnumVariantFields::Struct(fields) => {
+                let mut assigned = vec![false; fields.len()];
+                let mut positional_index = 0;
+                for argument in arguments {
+                    let index = if let Some(name) = &argument.name {
+                        let Some(index) = fields.iter().position(|field| field.name == *name)
+                        else {
+                            return Err(CompileError::new(
+                                format!("unknown field `{name}`"),
+                                argument.line,
+                                argument.column,
+                            ));
+                        };
+                        index
+                    } else {
+                        if positional_index >= fields.len() {
+                            return Err(CompileError::new(
+                                "too many arguments for struct variant",
+                                argument.line,
+                                argument.column,
+                            ));
+                        }
+                        let index = positional_index;
+                        positional_index += 1;
+                        index
+                    };
+                    if assigned[index] {
+                        return Err(CompileError::new(
+                            format!("field `{}` is passed more than once", fields[index].name),
+                            argument.line,
+                            argument.column,
+                        ));
+                    }
+                    assigned[index] = true;
+                    self.check_enum_argument(
+                        argument,
+                        &fields[index].ty,
+                        &info.type_parameters,
+                        &mut generic_arguments,
+                    )?;
+                }
+                for (index, field) in fields.iter().enumerate() {
+                    if !assigned[index] {
+                        return Err(CompileError::new(
+                            format!("missing field `{}`", field.name),
+                            call.line,
+                            call.column,
+                        ));
+                    }
+                }
+            }
+            EnumVariantFields::Unit => unreachable!(),
+        }
+
+        let mut resolved_arguments = Vec::new();
+        for parameter in &info.type_parameters {
+            let Some(argument) = generic_arguments.get(parameter) else {
+                return Err(CompileError::new(
+                    format!("cannot infer generic argument `{parameter}`"),
+                    call.line,
+                    call.column,
+                ));
+            };
+            resolved_arguments.push(argument.clone());
+        }
+        Ok(Type::Named {
+            name: enum_name.to_string(),
+            arguments: resolved_arguments,
+        })
+    }
+
+    fn check_enum_argument(
+        &mut self,
+        argument: &Argument,
+        template: &Type,
+        type_parameters: &[String],
+        generic_arguments: &mut HashMap<String, Type>,
+    ) -> Result<(), CompileError> {
+        let resolved = resolve_generics(template, generic_arguments);
+        let expected = if contains_generic_parameter(&resolved, type_parameters) {
+            None
+        } else {
+            Some(&resolved)
+        };
+        let actual = self.check_expression(&argument.value, expected)?;
+        if actual == Type::Void {
+            return Err(CompileError::new(
+                "a Void expression cannot be passed as an argument",
+                argument.value.line,
+                argument.value.column,
+            ));
+        }
+        infer_generics(
+            template,
+            &actual,
+            type_parameters,
+            generic_arguments,
+        );
+        let resolved = resolve_generics(template, generic_arguments);
+        if contains_generic_parameter(&resolved, type_parameters)
+            || !is_assignable(&resolved, &actual)
+        {
+            return Err(type_mismatch(&resolved, &actual, &argument.value));
+        }
+        Ok(())
+    }
+
+    fn check_match(
+        &mut self,
+        target: &Expr,
+        arms: &[MatchArm],
+        expected: Option<&Type>,
+    ) -> Result<Type, CompileError> {
+        let target_type = self.check_expression(target, None)?;
+        let Type::Named {
+            name: enum_name,
+            arguments: enum_arguments,
+        } = &target_type
+        else {
+            return Err(CompileError::new(
+                format!("match requires an enum value, found {target_type}"),
+                target.line,
+                target.column,
+            ));
+        };
+        let Some(info) = self.enums.get(enum_name).cloned() else {
+            return Err(CompileError::new(
+                format!("match requires an enum value, found {target_type}"),
+                target.line,
+                target.column,
+            ));
+        };
+        let generic_arguments: HashMap<String, Type> = info
+            .type_parameters
+            .iter()
+            .cloned()
+            .zip(enum_arguments.iter().cloned())
+            .collect();
+        let mut covered = vec![false; info.variants.len()];
+        let mut wildcard = false;
+        let mut result_type = None;
+
+        for arm in arms {
+            self.scopes.push(HashMap::new());
+            let arm_result = (|| {
+                match &arm.pattern {
+                    Pattern::Wildcard => wildcard = true,
+                    Pattern::Variant {
+                        enum_name: pattern_enum,
+                        variant_name,
+                        bindings,
+                        line,
+                        column,
+                    } => {
+                        if pattern_enum != enum_name {
+                            return Err(CompileError::new(
+                                format!("pattern belongs to enum `{pattern_enum}`, expected `{enum_name}`"),
+                                *line,
+                                *column,
+                            ));
+                        }
+                        let Some(variant_index) = info
+                            .variants
+                            .iter()
+                            .position(|variant| variant.name == *variant_name)
+                        else {
+                            return Err(CompileError::new(
+                                format!("enum `{enum_name}` has no variant `{variant_name}`"),
+                                *line,
+                                *column,
+                            ));
+                        };
+                        if covered[variant_index] {
+                            return Err(CompileError::new(
+                                format!("variant `{variant_name}` is already matched"),
+                                *line,
+                                *column,
+                            ));
+                        }
+                        covered[variant_index] = true;
+                        let variant = &info.variants[variant_index];
+                        match (&variant.fields, bindings.as_slice()) {
+                            (EnumVariantFields::Unit, []) => {}
+                            (EnumVariantFields::Unit, _) => {
+                                return Err(CompileError::new(
+                                    "unit variant pattern cannot have bindings",
+                                    *line,
+                                    *column,
+                                ));
+                            }
+                            (EnumVariantFields::Tuple(fields), _) => {
+                                if bindings.len() != fields.len() {
+                                    return Err(CompileError::new(
+                                        format!(
+                                            "variant `{variant_name}` pattern expects {} bindings",
+                                            fields.len()
+                                        ),
+                                        *line,
+                                        *column,
+                                    ));
+                                }
+                                for (binding, field) in bindings.iter().zip(fields) {
+                                    if let Some(name) = &binding.name {
+                                        self.bind_pattern_variable(
+                                            name,
+                                            &resolve_generics(field, &generic_arguments),
+                                            binding.line,
+                                            binding.column,
+                                        )?;
+                                    }
+                                }
+                            }
+                            (EnumVariantFields::Struct(fields), _) => {
+                                let mut assigned = vec![false; fields.len()];
+                                for binding in bindings {
+                                    let Some(field_name) = &binding.field else {
+                                        return Err(CompileError::new(
+                                            "struct variant pattern requires named fields",
+                                            binding.line,
+                                            binding.column,
+                                        ));
+                                    };
+                                    let Some(index) = fields
+                                        .iter()
+                                        .position(|field| field.name == *field_name)
+                                    else {
+                                        return Err(CompileError::new(
+                                            format!("unknown field `{field_name}`"),
+                                            binding.line,
+                                            binding.column,
+                                        ));
+                                    };
+                                    if assigned[index] {
+                                        return Err(CompileError::new(
+                                            format!("field `{field_name}` is matched more than once"),
+                                            binding.line,
+                                            binding.column,
+                                        ));
+                                    }
+                                    assigned[index] = true;
+                                    if let Some(name) = &binding.name {
+                                        self.bind_pattern_variable(
+                                            name,
+                                            &resolve_generics(
+                                                &fields[index].ty,
+                                                &generic_arguments,
+                                            ),
+                                            binding.line,
+                                            binding.column,
+                                        )?;
+                                    }
+                                }
+                                for (index, field) in fields.iter().enumerate() {
+                                    if !assigned[index] {
+                                        return Err(CompileError::new(
+                                            format!("field `{}` is missing from pattern", field.name),
+                                            *line,
+                                            *column,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                self.check_expression(&arm.body, expected)
+            })();
+            self.scopes.pop();
+            let arm_type = arm_result?;
+            result_type = Some(match result_type {
+                None => arm_type,
+                Some(current) => common_type(&current, &arm_type),
+            });
+        }
+
+        if !wildcard && !covered.iter().all(|covered| *covered) {
+            return Err(CompileError::new(
+                format!("match on `{enum_name}` is not exhaustive"),
+                target.line,
+                target.column,
+            ));
+        }
+        Ok(result_type.unwrap_or(Type::Unknown))
+    }
+
+    fn bind_pattern_variable(
+        &mut self,
+        name: &str,
+        ty: &Type,
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        if self
+            .lookup(name)
+            .is_some_and(|variable| variable.callable.is_some())
+        {
+            return Err(CompileError::new(
+                format!("pattern variable `{name}` conflicts with a function"),
+                line,
+                column,
+            ));
+        }
+        if self.scopes.last().unwrap().contains_key(name) {
+            return Err(CompileError::new(
+                format!("pattern variable `{name}` is already declared"),
+                line,
+                column,
+            ));
+        }
+        self.scopes.last_mut().unwrap().insert(
+            name.to_string(),
+            Variable {
+                ty: ty.clone(),
+                mutable: false,
+                initialized: true,
+                callable: None,
+            },
+        );
+        Ok(())
+    }
+
+    fn check_call(
+        &mut self,
+        callee: &Expr,
+        arguments: &[Argument],
+        call: &Expr,
+        expected: Option<&Type>,
+    ) -> Result<Type, CompileError> {
+        if let ExprKind::Property { target, name } = &callee.kind {
+            if let ExprKind::Variable(enum_name) = &target.kind {
+                if self.enums.contains_key(enum_name) {
+                    return self.check_enum_constructor(
+                        enum_name, name, arguments, call, expected,
+                    );
+                }
+            }
+        }
+        let ExprKind::Variable(name) = &callee.kind else {
+            return Err(CompileError::new(
+                "only named functions and function variables can be called",
+                callee.line,
+                callee.column,
+            ));
+        };
+        let Some(variable) = self.lookup(name) else {
+            return Err(CompileError::new(
+                format!("unknown function `{name}`"),
+                callee.line,
+                callee.column,
+            ));
+        };
+        if !variable.initialized {
+            return Err(CompileError::new(
+                format!("variable `{name}` is used before initialization"),
+                callee.line,
+                callee.column,
+            ));
+        }
+        let ty = variable.ty.clone();
+        let callable = variable.callable.clone();
+
+        if ty == Type::Any {
+            for argument in arguments {
+                if argument.name.is_some() {
+                    return Err(CompileError::new(
+                        "named arguments require a statically known function",
+                        argument.line,
+                        argument.column,
+                    ));
+                }
+                self.check_argument(argument, None)?;
+            }
+            return Ok(Type::Any);
+        }
+
+        let Type::Function {
+            parameters,
+            result,
+        } = ty
+        else {
+            return Err(CompileError::new(
+                format!("type `{ty}` is not callable"),
+                callee.line,
+                callee.column,
+            ));
+        };
+
+        if let Some(callable) = callable {
+            let mut assigned = vec![false; callable.parameters.len()];
+            let mut positional_index = 0;
+            let mut saw_named = false;
+            for argument in arguments {
+                if let Some(argument_name) = &argument.name {
+                    saw_named = true;
+                    let Some(index) = callable
+                        .parameters
+                        .iter()
+                        .position(|parameter| parameter.name == *argument_name)
+                    else {
+                        return Err(CompileError::new(
+                            format!("unknown parameter `{argument_name}`"),
+                            argument.line,
+                            argument.column,
+                        ));
+                    };
+                    if callable.parameters[index].variadic {
+                        return Err(CompileError::new(
+                            "a variadic parameter cannot be passed by name",
+                            argument.line,
+                            argument.column,
+                        ));
+                    }
+                    if assigned[index] {
+                        return Err(CompileError::new(
+                            format!("parameter `{argument_name}` is passed more than once"),
+                            argument.line,
+                            argument.column,
+                        ));
+                    }
+                    assigned[index] = true;
+                    self.check_argument(argument, Some(&callable.parameters[index].ty))?;
+                } else {
+                    if saw_named {
+                        return Err(CompileError::new(
+                            "positional arguments cannot follow named arguments",
+                            argument.line,
+                            argument.column,
+                        ));
+                    }
+                    if positional_index >= callable.parameters.len() {
+                        return Err(CompileError::new(
+                            format!("too many arguments in call to `{name}`"),
+                            argument.line,
+                            argument.column,
+                        ));
+                    }
+                    let parameter = &callable.parameters[positional_index];
+                    self.check_argument(argument, Some(&parameter.ty))?;
+                    if !parameter.variadic {
+                        assigned[positional_index] = true;
+                        positional_index += 1;
+                    }
+                }
+            }
+            for (index, parameter) in callable.parameters.iter().enumerate() {
+                if !assigned[index] && !parameter.has_default && !parameter.variadic {
+                    return Err(CompileError::new(
+                        format!("missing argument for parameter `{}`", parameter.name),
+                        call.line,
+                        call.column,
+                    ));
+                }
+            }
+            Ok(callable.result)
+        } else {
+            if arguments.len() != parameters.len() {
+                return Err(CompileError::new(
+                    format!(
+                        "function value expects {} arguments, found {}",
+                        parameters.len(),
+                        arguments.len()
+                    ),
+                    call.line,
+                    call.column,
+                ));
+            }
+            for (argument, parameter) in arguments.iter().zip(&parameters) {
+                if argument.name.is_some() {
+                    return Err(CompileError::new(
+                        "named arguments are not supported for function values",
+                        argument.line,
+                        argument.column,
+                    ));
+                }
+                self.check_argument(argument, Some(parameter))?;
+            }
+            Ok(*result)
+        }
+    }
+
+    fn check_argument(
+        &mut self,
+        argument: &Argument,
+        expected: Option<&Type>,
+    ) -> Result<(), CompileError> {
+        let actual = self.check_expression(&argument.value, expected)?;
+        if actual == Type::Void {
+            return Err(CompileError::new(
+                "a Void expression cannot be passed as an argument",
+                argument.value.line,
+                argument.value.column,
+            ));
+        }
+        if let Some(expected) = expected {
+            if !is_assignable(expected, &actual) {
+                return Err(type_mismatch(expected, &actual, &argument.value));
+            }
+        }
+        Ok(())
+    }
+
     fn check_expression(
         &mut self,
         expression: &Expr,
@@ -357,41 +1295,66 @@ impl Checker {
                 check_binary(operator, &left_type, &right_type, expression)
             }
             ExprKind::Call { callee, arguments } => {
-                let ExprKind::Variable(name) = &callee.kind else {
-                    return Err(CompileError::new(
-                        "only named functions can be called",
-                        callee.line,
-                        callee.column,
-                    ));
-                };
-                if name != "println" && name != "toString" {
-                    return Err(CompileError::new(
-                        format!("unknown function `{name}`"),
-                        callee.line,
-                        callee.column,
-                    ));
-                }
-                if arguments.len() != 1 {
-                    return Err(CompileError::new(
-                        format!("function `{name}` expects 1 argument"),
-                        expression.line,
-                        expression.column,
-                    ));
-                }
-                let argument_type = self.check_expression(&arguments[0], None)?;
-                if argument_type == Type::Void {
-                    return Err(CompileError::new(
-                        "a Void expression cannot be passed as an argument",
-                        arguments[0].line,
-                        arguments[0].column,
-                    ));
-                }
-                Ok(if name == "println" {
-                    Type::Void
-                } else {
-                    Type::String
+                self.check_call(callee, arguments, expression, expected)
+            }
+            ExprKind::Lambda { parameters, body } => {
+                self.scopes.push(HashMap::new());
+                let result = (|| {
+                    for parameter in parameters {
+                        if parameter.ty == Type::Void {
+                            return Err(CompileError::new(
+                                "Void cannot be used as a parameter type",
+                                parameter.line,
+                                parameter.column,
+                            ));
+                        }
+                        if self
+                            .lookup(&parameter.name)
+                            .is_some_and(|variable| variable.callable.is_some())
+                        {
+                            return Err(CompileError::new(
+                                format!("parameter `{}` conflicts with a function", parameter.name),
+                                parameter.line,
+                                parameter.column,
+                            ));
+                        }
+                        if self.scopes.last().unwrap().contains_key(&parameter.name) {
+                            return Err(CompileError::new(
+                                format!("parameter `{}` is already declared", parameter.name),
+                                parameter.line,
+                                parameter.column,
+                            ));
+                        }
+                        self.scopes.last_mut().unwrap().insert(
+                            parameter.name.clone(),
+                            Variable {
+                                ty: parameter.ty.clone(),
+                                mutable: false,
+                                initialized: true,
+                                callable: None,
+                            },
+                        );
+                    }
+                    let actual = self.check_expression(body, None)?;
+                    if actual == Type::Void {
+                        return Err(CompileError::new(
+                            "a lambda body must produce a value",
+                            body.line,
+                            body.column,
+                        ));
+                    }
+                    Ok(actual)
+                })();
+                self.scopes.pop();
+                Ok(Type::Function {
+                    parameters: parameters
+                        .iter()
+                        .map(|parameter| parameter.ty.clone())
+                        .collect(),
+                    result: Box::new(result?),
                 })
             }
+            ExprKind::Match { target, arms } => self.check_match(target, arms, expected),
             ExprKind::Index { target, index } => {
                 let target_type = self.check_expression(target, None)?;
                 let index_type = self.check_expression(index, None)?;
@@ -410,6 +1373,11 @@ impl Checker {
                 }
             }
             ExprKind::Property { target, name } => {
+                if let ExprKind::Variable(enum_name) = &target.kind {
+                    if self.enums.contains_key(enum_name) {
+                        return self.check_enum_unit(enum_name, name, expression, expected);
+                    }
+                }
                 if name != "length" {
                     return Err(CompileError::new(
                         format!("unknown property `{name}`"),
@@ -429,6 +1397,154 @@ impl Checker {
             }
         }
     }
+}
+
+fn contains_generic_parameter(ty: &Type, parameters: &[String]) -> bool {
+    match ty {
+        Type::Named { name, arguments } => {
+            (arguments.is_empty() && parameters.contains(name))
+                || arguments
+                    .iter()
+                    .any(|argument| contains_generic_parameter(argument, parameters))
+        }
+        Type::Array(inner) | Type::Nullable(inner) => {
+            contains_generic_parameter(inner, parameters)
+        }
+        Type::Function {
+            parameters: function_parameters,
+            result,
+        } => {
+            function_parameters
+                .iter()
+                .any(|parameter| contains_generic_parameter(parameter, parameters))
+                || contains_generic_parameter(result, parameters)
+        }
+        _ => false,
+    }
+}
+
+fn resolve_generics(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
+    match ty {
+        Type::Named { name, arguments: args } if args.is_empty() => {
+            arguments.get(name).cloned().unwrap_or_else(|| ty.clone())
+        }
+        Type::Named { name, arguments: args } => Type::Named {
+            name: name.clone(),
+            arguments: args
+                .iter()
+                .map(|argument| resolve_generics(argument, arguments))
+                .collect(),
+        },
+        Type::Array(inner) => Type::Array(Box::new(resolve_generics(inner, arguments))),
+        Type::Nullable(inner) => Type::Nullable(Box::new(resolve_generics(inner, arguments))),
+        Type::Function { parameters, result } => Type::Function {
+            parameters: parameters
+                .iter()
+                .map(|parameter| resolve_generics(parameter, arguments))
+                .collect(),
+            result: Box::new(resolve_generics(result, arguments)),
+        },
+        _ => ty.clone(),
+    }
+}
+
+fn infer_generics(
+    template: &Type,
+    actual: &Type,
+    parameters: &[String],
+    arguments: &mut HashMap<String, Type>,
+) {
+    match template {
+        Type::Named { name, arguments: args } if args.is_empty() && parameters.contains(name) => {
+            arguments.entry(name.clone()).or_insert_with(|| actual.clone());
+        }
+        Type::Array(template) => {
+            if let Type::Array(actual) = actual {
+                infer_generics(template, actual, parameters, arguments);
+            }
+        }
+        Type::Nullable(template) => {
+            if let Type::Nullable(actual) = actual {
+                infer_generics(template, actual, parameters, arguments);
+            }
+        }
+        Type::Named {
+            arguments: template_arguments,
+            ..
+        } => {
+            if let Type::Named {
+                arguments: actual_arguments,
+                ..
+            } = actual
+            {
+                for (template, actual) in template_arguments.iter().zip(actual_arguments) {
+                    infer_generics(template, actual, parameters, arguments);
+                }
+            }
+        }
+        Type::Function {
+            parameters: template_parameters,
+            result: template_result,
+        } => {
+            if let Type::Function {
+                parameters: actual_parameters,
+                result: actual_result,
+            } = actual
+            {
+                for (template, actual) in template_parameters.iter().zip(actual_parameters) {
+                    infer_generics(template, actual, parameters, arguments);
+                }
+                infer_generics(template_result, actual_result, parameters, arguments);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn guarantees_return(statements: &[Statement]) -> bool {
+    statements.iter().any(statement_guarantees_return)
+}
+
+fn statement_guarantees_return(statement: &Statement) -> bool {
+    match statement {
+        Statement::Return { .. } => true,
+        Statement::Block(statements) => guarantees_return(statements),
+        Statement::If {
+            then_branch,
+            else_branch: Some(else_branch),
+            ..
+        } => {
+            guarantees_return(then_branch) && statement_guarantees_return(else_branch)
+        }
+        Statement::For {
+            condition: None,
+            body,
+            ..
+        } => !loop_contains_break(body),
+        _ => false,
+    }
+}
+
+fn loop_contains_break(statements: &[Statement]) -> bool {
+    statements.iter().any(|statement| match statement {
+        Statement::Break { .. } => true,
+        Statement::Block(statements) => loop_contains_break(statements),
+        Statement::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            loop_contains_break(then_branch)
+                || else_branch
+                    .as_deref()
+                    .is_some_and(|branch| match branch {
+                        Statement::For { .. } => false,
+                        _ => loop_contains_break(std::slice::from_ref(branch)),
+                    })
+        }
+        Statement::For { .. } | Statement::Function { .. } => false,
+        _ => false,
+    })
 }
 
 fn type_mismatch(expected: &Type, actual: &Type, expression: &Expr) -> CompileError {

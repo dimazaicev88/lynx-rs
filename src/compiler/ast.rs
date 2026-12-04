@@ -10,6 +10,14 @@ pub(crate) enum Type {
     Null,
     Array(Box<Type>),
     Nullable(Box<Type>),
+    Function {
+        parameters: Vec<Type>,
+        result: Box<Type>,
+    },
+    Named {
+        name: String,
+        arguments: Vec<Type>,
+    },
     Void,
 }
 
@@ -24,9 +32,97 @@ impl fmt::Display for Type {
             Type::Null => write!(f, "Null"),
             Type::Array(element) => write!(f, "Array<{element}>"),
             Type::Nullable(inner) => write!(f, "{inner}?"),
+            Type::Function { parameters, result } => {
+                let parameters = parameters
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                write!(f, "({parameters}) -> {result}")
+            }
+            Type::Named { name, arguments } if arguments.is_empty() => write!(f, "{name}"),
+            Type::Named { name, arguments } => {
+                let arguments = arguments
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                write!(f, "{name}<{arguments}>")
+            }
             Type::Void => write!(f, "Void"),
         }
     }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Parameter {
+    pub(crate) name: String,
+    pub(crate) ty: Type,
+    pub(crate) default: Option<Expr>,
+    pub(crate) variadic: bool,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Argument {
+    pub(crate) name: Option<String>,
+    pub(crate) value: Expr,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum FunctionBody {
+    Block(Vec<Statement>),
+    Expression(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct EnumField {
+    pub(crate) name: String,
+    pub(crate) ty: Type,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum EnumVariantFields {
+    Unit,
+    Tuple(Vec<Type>),
+    Struct(Vec<EnumField>),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct EnumVariant {
+    pub(crate) name: String,
+    pub(crate) fields: EnumVariantFields,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct PatternBinding {
+    pub(crate) field: Option<String>,
+    pub(crate) name: Option<String>,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Pattern {
+    Wildcard,
+    Variant {
+        enum_name: String,
+        variant_name: String,
+        bindings: Vec<PatternBinding>,
+        line: usize,
+        column: usize,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct MatchArm {
+    pub(crate) pattern: Pattern,
+    pub(crate) body: Expr,
 }
 
 #[derive(Clone, Debug)]
@@ -55,7 +151,15 @@ pub(crate) enum ExprKind {
     },
     Call {
         callee: Box<Expr>,
-        arguments: Vec<Expr>,
+        arguments: Vec<Argument>,
+    },
+    Lambda {
+        parameters: Vec<Parameter>,
+        body: Box<Expr>,
+    },
+    Match {
+        target: Box<Expr>,
+        arms: Vec<MatchArm>,
     },
     Index {
         target: Box<Expr>,
@@ -69,6 +173,21 @@ pub(crate) enum ExprKind {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Statement {
+    Enum {
+        name: String,
+        type_parameters: Vec<String>,
+        variants: Vec<EnumVariant>,
+        line: usize,
+        column: usize,
+    },
+    Function {
+        name: String,
+        parameters: Vec<Parameter>,
+        return_type: Type,
+        body: FunctionBody,
+        line: usize,
+        column: usize,
+    },
     Declaration {
         name: String,
         mutable: bool,
@@ -80,6 +199,11 @@ pub(crate) enum Statement {
     Assignment {
         name: String,
         value: Expr,
+        line: usize,
+        column: usize,
+    },
+    Return {
+        value: Option<Expr>,
         line: usize,
         column: usize,
     },
