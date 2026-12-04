@@ -96,11 +96,12 @@ const customGreeting = makeGreeting("world");
   исчерпывающий `match`;
 - составные типы `type` с изменяемыми и неизменяемыми полями, значениями по
   умолчанию, generic-параметрами и литералами `Type { field: value }`;
+- блоки `extend type` с инициализаторами, методами экземпляра и static-методами;
 - арифметику, сравнения, логические операторы, массивы и безопасную индексацию;
 - встроенные функции `println` и `toString`;
 - вложенные области видимости и диагностику с указанием позиции в исходнике.
 
-`impl`, `contract`, импорты, `throws`, `raise` и `try`/`catch` пока не реализованы. Соответствующие разделы ниже описывают
+`contract`, импорты, `throws`, `raise` и `try`/`catch` пока не реализованы. Соответствующие разделы ниже описывают
 планируемые возможности.
 
 ## Командная строка
@@ -1310,11 +1311,10 @@ try {
 
 ## ООП
 
-> `type` поддерживается без `impl`: доступны поля, значения по умолчанию,
-> generic-параметры и литералы. `impl` и `contract` описаны как планируемые
-> возможности и пока не поддерживаются.
+> `type` и `extend type` поддерживаются. `contract` и реализация контрактов через
+> `extend type Type : Contract` описаны как планируемые возможности.
 
-`type`, `impl` и `contract` могут быть generic.
+`type`, `extend type` и `contract` могут быть generic.
 
 ### Составные типы
 
@@ -1338,15 +1338,15 @@ type File
 val file = File {}
 ```
 
-Generic-параметры `type` перечисляются после его имени. Generic `impl` объявляет
-те же параметры и применяется к параметризованному типу:
+Generic-параметры `type` перечисляются после его имени. Generic `extend type`
+повторяет параметры объявленного типа:
 
 ```lynx
 type Box<T> {
   value: T
 }
 
-impl<T> Box<T> {
+extend type Box<T> {
   init(value: T) {
     self.value = value
   }
@@ -1365,7 +1365,7 @@ val value: Number = box.get()
 инициализируются так:
 
 ```lynx
-impl User {
+extend type User {
   init(name: String, age: Number) {
     self.name = name
     self.age = age
@@ -1436,11 +1436,11 @@ val guest = Guest { age: 10 } // name = "Anonymous", age = 10
 
 ### Static-методы
 
-`impl` может содержать static-методы. Они вызываются через имя типа и оператор
+`extend type` может содержать static-методы. Они вызываются через имя типа и оператор
 `.`, без обращения к экземпляру:
 
 ```lynx
-impl User {
+extend type User {
   static fun someMethod(): String = "Hello from User"
 }
 
@@ -1457,7 +1457,7 @@ type User {
   var age: Number
 }
 
-impl User {
+extend type User {
   init(name: String, age: Number) {
     self.name = name
     self.age = age
@@ -1485,7 +1485,7 @@ class User {
 Правила генерации:
 
 - `init` преобразуется в `constructor`;
-- методы `impl` становятся методами класса;
+- методы `extend type` становятся методами класса;
 - `self` преобразуется в `this`;
 - именованные аргументы конструктора переставляются в позиционные;
 - значения полей по умолчанию присваиваются в начале конструктора;
@@ -1513,7 +1513,7 @@ contract Serializable {
   fun serialize(): String
 }
 
-impl User : Named {
+extend type User : Named {
   fun describe(): String = "named " + self.name
 }
 

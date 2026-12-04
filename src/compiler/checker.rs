@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use super::ast::{
-    Argument, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm, Pattern,
-    Statement, Type, TypeField,
+    Argument, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm, Parameter,
+    Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod,
 };
 use super::error::CompileError;
 
@@ -37,6 +37,8 @@ impl Callable {
 struct TypeInfo {
     type_parameters: Vec<String>,
     fields: Vec<TypeField>,
+    initializer: Option<TypeInitializer>,
+    methods: HashMap<String, TypeMethod>,
 }
 
 #[derive(Clone)]
@@ -59,6 +61,7 @@ pub(crate) struct Checker {
     enums: HashMap<String, EnumInfo>,
     loop_depth: usize,
     return_type: Option<Type>,
+    in_initializer: bool,
 }
 
 impl Checker {
@@ -69,6 +72,7 @@ impl Checker {
             enums: HashMap::new(),
             loop_depth: 0,
             return_type: None,
+            in_initializer: false,
         };
         for (name, result) in [("println", Type::Void), ("toString", Type::String)] {
             let callable = Callable {
@@ -130,6 +134,8 @@ impl Checker {
                 TypeInfo {
                     type_parameters: type_parameters.clone(),
                     fields: fields.clone(),
+                    initializer: None,
+                    methods: HashMap::new(),
                 },
             );
         }
@@ -186,6 +192,66 @@ impl Checker {
         }
 
         for statement in statements {
+            let Statement::ExtendType {
+                name,
+                type_parameters,
+                initializer,
+                methods,
+                line,
+                column,
+            } = statement
+            else {
+                continue;
+            };
+            let Some(info) = self.types.get(name) else {
+                return Err(CompileError::new(
+                    format!("unknown type `{name}`"),
+                    *line,
+                    *column,
+                ));
+            };
+            if info.type_parameters != *type_parameters {
+                return Err(CompileError::new(
+                    format!("type parameters must match the declaration of `{name}`"),
+                    *line,
+                    *column,
+                ));
+            }
+            if initializer.is_some() && info.initializer.is_some() {
+                return Err(CompileError::new(
+                    format!("type `{name}` already has an initializer"),
+                    *line,
+                    *column,
+                ));
+            }
+            for method in methods {
+                if info.methods.contains_key(&method.name)
+                    || methods
+                        .iter()
+                        .filter(|other| other.name == method.name)
+                        .count()
+                        > 1
+                {
+                    return Err(CompileError::new(
+                        format!(
+                            "method `{}` is already declared for type `{name}`",
+                            method.name
+                        ),
+                        method.line,
+                        method.column,
+                    ));
+                }
+            }
+            let info = self.types.get_mut(name).unwrap();
+            if let Some(initializer) = initializer {
+                info.initializer = Some(initializer.clone());
+            }
+            for method in methods {
+                info.methods.insert(method.name.clone(), method.clone());
+            }
+        }
+
+        for statement in statements {
             let Statement::Function {
                 name,
                 parameters,
@@ -232,6 +298,7 @@ impl Checker {
 
         for statement in statements {
             match statement {
+                Statement::ExtendType { .. } => self.check_extend_type(statement)?,
                 Statement::Type { .. } => self.check_type_declaration(statement)?,
                 Statement::Function { .. } => self.check_function(statement)?,
                 Statement::Enum { .. } => {}
@@ -239,6 +306,170 @@ impl Checker {
             }
         }
         Ok(())
+    }
+
+    fn check_extend_type(&mut self, statement: &Statement) -> Result<(), CompileError> {
+        let Statement::ExtendType {
+            name,
+            initializer,
+            methods,
+            ..
+        } = statement
+        else {
+            unreachable!();
+        };
+        let info = self.types.get(name).unwrap().clone();
+        if let Some(initializer) = initializer {
+            let body = FunctionBody::Block(initializer.body.clone());
+            self.check_type_callable(
+                name,
+                &info,
+                &initializer.parameters,
+                &Type::Void,
+                &body,
+                true,
+                true,
+                "init",
+                initializer.line,
+                initializer.column,
+            )?;
+        }
+        for method in methods {
+            self.check_type_callable(
+                name,
+                &info,
+                &method.parameters,
+                &method.return_type,
+                &method.body,
+                !method.is_static,
+                false,
+                &method.name,
+                method.line,
+                method.column,
+            )?;
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check_type_callable(
+        &mut self,
+        type_name: &str,
+        info: &TypeInfo,
+        parameters: &[Parameter],
+        return_type: &Type,
+        body: &FunctionBody,
+        has_self: bool,
+        is_initializer: bool,
+        name: &str,
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        let initial_scopes = self.scopes.clone();
+        let previous_return = self.return_type.replace(return_type.clone());
+        let previous_initializer = self.in_initializer;
+        self.in_initializer = is_initializer;
+        self.scopes.push(HashMap::new());
+        let result = (|| {
+            if has_self {
+                let self_type = Type::Named {
+                    name: type_name.to_string(),
+                    arguments: info
+                        .type_parameters
+                        .iter()
+                        .map(|name| Type::Named {
+                            name: name.clone(),
+                            arguments: Vec::new(),
+                        })
+                        .collect(),
+                };
+                self.scopes.last_mut().unwrap().insert(
+                    "self".to_string(),
+                    Variable {
+                        ty: self_type,
+                        mutable: false,
+                        initialized: true,
+                        callable: None,
+                    },
+                );
+            }
+            for parameter in parameters {
+                if parameter.ty == Type::Void {
+                    return Err(CompileError::new(
+                        "Void cannot be used as a parameter type",
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                if self
+                    .lookup(&parameter.name)
+                    .is_some_and(|variable| variable.callable.is_some())
+                {
+                    return Err(CompileError::new(
+                        format!("parameter `{}` conflicts with a function", parameter.name),
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                if self.scopes.last().unwrap().contains_key(&parameter.name) {
+                    return Err(CompileError::new(
+                        format!("parameter `{}` is already declared", parameter.name),
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                if let Some(default) = &parameter.default {
+                    let actual = self.check_expression(default, Some(&parameter.ty))?;
+                    if !is_assignable(&parameter.ty, &actual) {
+                        return Err(type_mismatch(&parameter.ty, &actual, default));
+                    }
+                }
+                let ty = if parameter.variadic {
+                    Type::Array(Box::new(parameter.ty.clone()))
+                } else {
+                    parameter.ty.clone()
+                };
+                self.scopes.last_mut().unwrap().insert(
+                    parameter.name.clone(),
+                    Variable {
+                        ty,
+                        mutable: false,
+                        initialized: true,
+                        callable: None,
+                    },
+                );
+            }
+            match body {
+                FunctionBody::Block(statements) => {
+                    self.check_statements(statements)?;
+                    if *return_type != Type::Void && !guarantees_return(statements) {
+                        return Err(CompileError::new(
+                            format!("method `{name}` must return a value on all paths"),
+                            line,
+                            column,
+                        ));
+                    }
+                }
+                FunctionBody::Expression(expression) => {
+                    let actual = self.check_expression(expression, Some(return_type))?;
+                    if *return_type == Type::Void || actual == Type::Void {
+                        return Err(CompileError::new(
+                            "an expression-bodied method must return a value",
+                            expression.line,
+                            expression.column,
+                        ));
+                    }
+                    if !is_assignable(return_type, &actual) {
+                        return Err(type_mismatch(return_type, &actual, expression));
+                    }
+                }
+            }
+            Ok(())
+        })();
+        self.return_type = previous_return;
+        self.in_initializer = previous_initializer;
+        self.scopes = initial_scopes;
+        result
     }
 
     fn check_type_declaration(&mut self, statement: &Statement) -> Result<(), CompileError> {
@@ -381,6 +612,11 @@ impl Checker {
 
     fn check_statement(&mut self, statement: &Statement) -> Result<(), CompileError> {
         match statement {
+            Statement::ExtendType { line, column, .. } => Err(CompileError::new(
+                "type extensions can only be declared at the top level",
+                *line,
+                *column,
+            )),
             Statement::Type { line, column, .. } => Err(CompileError::new(
                 "types can only be declared at the top level",
                 *line,
@@ -528,7 +764,9 @@ impl Checker {
                         *column,
                     ));
                 };
-                if !field.mutable {
+                let initializing_self = self.in_initializer
+                    && matches!(&target.kind, ExprKind::Variable(name) if name == "self");
+                if !field.mutable && !initializing_self {
                     return Err(CompileError::new(
                         format!("cannot assign to immutable field `{type_name}.{name}`"),
                         *line,
@@ -751,6 +989,15 @@ impl Checker {
                 expression.column,
             ));
         };
+        if info.initializer.is_some() {
+            return Err(CompileError::new(
+                format!(
+                    "type `{type_name}` with an initializer must be constructed with `{type_name}(...)`"
+                ),
+                expression.line,
+                expression.column,
+            ));
+        }
         let mut generic_arguments = HashMap::new();
         if let Some(Type::Named { name, arguments }) = expected
             && name == type_name
@@ -1041,8 +1288,8 @@ impl Checker {
         }
         infer_generics(template, &actual, type_parameters, generic_arguments);
         let resolved = resolve_generics(template, generic_arguments);
-        if contains_generic_parameter(&resolved, type_parameters)
-            || !is_assignable(&resolved, &actual)
+        if !is_assignable(&resolved, &actual)
+            || (resolved != actual && contains_generic_parameter(&resolved, type_parameters))
         {
             return Err(type_mismatch(&resolved, &actual, &argument.value));
         }
@@ -1276,11 +1523,35 @@ impl Checker {
         call: &Expr,
         expected: Option<&Type>,
     ) -> Result<Type, CompileError> {
+        if let ExprKind::Variable(type_name) = &callee.kind
+            && self.types.contains_key(type_name)
+        {
+            return self.check_type_constructor(type_name, arguments, call, expected);
+        }
         if let ExprKind::Property { target, name } = &callee.kind {
-            if let ExprKind::Variable(enum_name) = &target.kind {
-                if self.enums.contains_key(enum_name) {
-                    return self.check_enum_constructor(enum_name, name, arguments, call, expected);
-                }
+            if let ExprKind::Variable(enum_name) = &target.kind
+                && self.enums.contains_key(enum_name)
+            {
+                return self.check_enum_constructor(enum_name, name, arguments, call, expected);
+            }
+            if let ExprKind::Variable(type_name) = &target.kind
+                && self.types.contains_key(type_name)
+            {
+                return self.check_type_method_call(type_name, name, None, arguments, call);
+            }
+            let receiver_type = self.check_expression(target, None)?;
+            if let Type::Named {
+                name: type_name, ..
+            } = &receiver_type
+                && self.types.contains_key(type_name)
+            {
+                return self.check_type_method_call(
+                    type_name,
+                    name,
+                    Some(receiver_type.clone()),
+                    arguments,
+                    call,
+                );
             }
         }
         let ExprKind::Variable(name) = &callee.kind else {
@@ -1420,6 +1691,192 @@ impl Checker {
             }
             Ok(*result)
         }
+    }
+
+    fn check_type_constructor(
+        &mut self,
+        type_name: &str,
+        arguments: &[Argument],
+        call: &Expr,
+        expected: Option<&Type>,
+    ) -> Result<Type, CompileError> {
+        let info = self.types.get(type_name).unwrap().clone();
+        let Some(initializer) = info.initializer.clone() else {
+            return Err(CompileError::new(
+                format!("type `{type_name}` has no initializer; use a type literal"),
+                call.line,
+                call.column,
+            ));
+        };
+        let result = Type::Named {
+            name: type_name.to_string(),
+            arguments: info
+                .type_parameters
+                .iter()
+                .map(|name| Type::Named {
+                    name: name.clone(),
+                    arguments: Vec::new(),
+                })
+                .collect(),
+        };
+        let callable = callable_from_parameters(&initializer.parameters, result);
+        let mut generic_arguments = HashMap::new();
+        if let Some(Type::Named { name, arguments }) = expected
+            && name == type_name
+            && arguments.len() == info.type_parameters.len()
+        {
+            for (parameter, argument) in info.type_parameters.iter().zip(arguments) {
+                generic_arguments.insert(parameter.clone(), argument.clone());
+            }
+        }
+        self.check_generic_callable(
+            type_name,
+            &callable,
+            arguments,
+            call,
+            &info.type_parameters,
+            &mut generic_arguments,
+        )
+    }
+
+    fn check_type_method_call(
+        &mut self,
+        type_name: &str,
+        method_name: &str,
+        receiver: Option<Type>,
+        arguments: &[Argument],
+        call: &Expr,
+    ) -> Result<Type, CompileError> {
+        let info = self.types.get(type_name).unwrap().clone();
+        let Some(method) = info.methods.get(method_name).cloned() else {
+            return Err(CompileError::new(
+                format!("type `{type_name}` has no method `{method_name}`"),
+                call.line,
+                call.column,
+            ));
+        };
+        if receiver.is_none() && !method.is_static {
+            return Err(CompileError::new(
+                format!("method `{type_name}.{method_name}` requires an instance"),
+                call.line,
+                call.column,
+            ));
+        }
+        if receiver.is_some() && method.is_static {
+            return Err(CompileError::new(
+                format!(
+                    "static method `{type_name}.{method_name}` must be called through the type"
+                ),
+                call.line,
+                call.column,
+            ));
+        }
+        let mut generic_arguments = HashMap::new();
+        if let Some(Type::Named { arguments, .. }) = receiver {
+            for (parameter, argument) in info.type_parameters.iter().zip(arguments) {
+                generic_arguments.insert(parameter.clone(), argument);
+            }
+        }
+        let callable = callable_from_parameters(&method.parameters, method.return_type.clone());
+        self.check_generic_callable(
+            method_name,
+            &callable,
+            arguments,
+            call,
+            &info.type_parameters,
+            &mut generic_arguments,
+        )
+    }
+
+    fn check_generic_callable(
+        &mut self,
+        name: &str,
+        callable: &Callable,
+        arguments: &[Argument],
+        call: &Expr,
+        type_parameters: &[String],
+        generic_arguments: &mut HashMap<String, Type>,
+    ) -> Result<Type, CompileError> {
+        let mut assigned = vec![false; callable.parameters.len()];
+        let mut positional_index = 0;
+        let mut saw_named = false;
+        for argument in arguments {
+            let index = if let Some(argument_name) = &argument.name {
+                saw_named = true;
+                let Some(index) = callable
+                    .parameters
+                    .iter()
+                    .position(|parameter| parameter.name == *argument_name)
+                else {
+                    return Err(CompileError::new(
+                        format!("unknown parameter `{argument_name}`"),
+                        argument.line,
+                        argument.column,
+                    ));
+                };
+                if callable.parameters[index].variadic {
+                    return Err(CompileError::new(
+                        "a variadic parameter cannot be passed by name",
+                        argument.line,
+                        argument.column,
+                    ));
+                }
+                index
+            } else {
+                if saw_named {
+                    return Err(CompileError::new(
+                        "positional arguments cannot follow named arguments",
+                        argument.line,
+                        argument.column,
+                    ));
+                }
+                if positional_index >= callable.parameters.len() {
+                    return Err(CompileError::new(
+                        format!("too many arguments in call to `{name}`"),
+                        argument.line,
+                        argument.column,
+                    ));
+                }
+                positional_index
+            };
+            if assigned[index] {
+                return Err(CompileError::new(
+                    format!(
+                        "parameter `{}` is passed more than once",
+                        callable.parameters[index].name
+                    ),
+                    argument.line,
+                    argument.column,
+                ));
+            }
+            let parameter = &callable.parameters[index];
+            self.check_enum_argument(argument, &parameter.ty, type_parameters, generic_arguments)?;
+            if !parameter.variadic {
+                assigned[index] = true;
+            }
+            if argument.name.is_none() && !parameter.variadic {
+                positional_index += 1;
+            }
+        }
+        for (index, parameter) in callable.parameters.iter().enumerate() {
+            if !assigned[index] && !parameter.has_default && !parameter.variadic {
+                return Err(CompileError::new(
+                    format!("missing argument for parameter `{}`", parameter.name),
+                    call.line,
+                    call.column,
+                ));
+            }
+        }
+        for parameter in type_parameters {
+            if !generic_arguments.contains_key(parameter) {
+                return Err(CompileError::new(
+                    format!("cannot infer generic argument `{parameter}`"),
+                    call.line,
+                    call.column,
+                ));
+            }
+        }
+        Ok(resolve_generics(&callable.result, generic_arguments))
     }
 
     fn check_argument(
@@ -1660,6 +2117,21 @@ impl Checker {
                 ))
             }
         }
+    }
+}
+
+fn callable_from_parameters(parameters: &[Parameter], result: Type) -> Callable {
+    Callable {
+        parameters: parameters
+            .iter()
+            .map(|parameter| CallableParameter {
+                name: parameter.name.clone(),
+                ty: parameter.ty.clone(),
+                has_default: parameter.default.is_some(),
+                variadic: parameter.variadic,
+            })
+            .collect(),
+        result,
     }
 }
 

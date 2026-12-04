@@ -569,6 +569,51 @@ mod tests {
     }
 
     #[test]
+    fn generates_extend_type_initializer_and_methods() {
+        assert_transpiles(
+            "type User {\n    name: String\n    var age: Number = 0\n}\nextend type User {\n    init(name: String, age: Number) {\n        self.name = name\n        self.age = age\n    }\n    fun describe(): String = self.name + \": \" + toString(self.age)\n    static fun someMethod(): String = \"static\"\n}\nval user = User(name = \"Lynx\", age = 3)\nuser.age = 4\nprintln(user.describe())\nprintln(User.someMethod())",
+            "class User {\n    constructor(name, age) {\n        this.age = 0;\n        this.name = name;\n        this.age = age;\n    }\n    describe() {\n        return this.name + \": \" + String(this.age);\n    }\n    static someMethod() {\n        return \"static\";\n    }\n}\nconst user = new User(\"Lynx\", 3);\nuser.age = 4;\nconsole.log(user.describe());\nconsole.log(User.someMethod());\n",
+        );
+    }
+
+    #[test]
+    fn supports_generic_extend_type_and_static_constructor() {
+        assert_transpiles(
+            "type Box<T> {\n    value: T\n}\nextend type Box<T> {\n    init(value: T) {\n        self.value = value\n    }\n    fun get(): T = self.value\n    static fun of(value: T): Box<T> = Box(value = value)\n}\nval box = Box.of(value = 42)\nval value: Number = box.get()",
+            "class Box {\n    constructor(value) {\n        this.value = value;\n    }\n    get() {\n        return this.value;\n    }\n    static of(value) {\n        return new Box(value);\n    }\n}\nconst box = Box.of(42);\nconst value = box.get();\n",
+        );
+    }
+
+    #[test]
+    fn rejects_type_literal_when_initializer_is_declared() {
+        assert_compile_error(
+            "type User { name: String }\nextend type User {\n    init(name: String) { self.name = name }\n}\nval user = User { name: \"Lynx\" }",
+            "type `User` with an initializer must be constructed with `User(...)`",
+        );
+    }
+
+    #[test]
+    fn validates_extend_type_declarations_and_calls() {
+        for (source, message) in [
+            ("extend type Missing {}", "unknown type `Missing`"),
+            (
+                "type User { name: String }\nextend type User {\n    fun name(): String = self.name\n    fun name(): String = self.name\n}",
+                "method `name` is already declared for type `User`",
+            ),
+            (
+                "type User { name: String }\nextend type User {\n    static fun invalid(): String = self\n}",
+                "unknown variable `self`",
+            ),
+            (
+                "type User { name: String }\nval user = User { name: \"Lynx\" }\nuser.missing()",
+                "type `User` has no method `missing`",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
     fn generates_enum_variant_classes_and_unit_singleton() {
         assert_transpiles(
             "enum Result {\n    Ok(Number),\n    Err(String),\n    Empty,\n}",

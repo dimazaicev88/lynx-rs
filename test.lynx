@@ -189,6 +189,49 @@ val factorialResult = factorial(5)
 val evenResult = isEven(10)
 val oddResult = isOdd(7)
 
+// Составной тип с неизменяемым и изменяемым полями.
+type User {
+    name: String
+    var age: Number = 0
+}
+
+val user = User { name: "Lynx" }
+user.age = 4
+val userName: String = user.name
+
+extend type User {
+    fun describe(): String = "named " + self.name
+
+    static fun someMethod(): String = "static method"
+}
+
+val userDescription = user.describe()
+val staticMethodResult = User.someMethod()
+
+// Generic type и тип без полей.
+type Box<T> {
+    value: T
+}
+
+val numberBox = Box { value: 42 }
+val boxedNumber: Number = numberBox.value
+
+type File
+val file = File {}
+
+// Планируемые контракты: компилятор пока не поддерживает contract.
+/*
+contract Named {
+    fun describe(): String
+}
+
+extend type User : Named {
+    fun describe(): String = "named " + self.name
+}
+
+val description = user.describe()
+*/
+
 // Все формы вариантов enum.
 enum Message {
     Quit,

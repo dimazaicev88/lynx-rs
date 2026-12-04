@@ -2,14 +2,22 @@ use std::collections::HashMap;
 
 use super::ast::{
     Argument, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm, Parameter,
-    Pattern, Statement, TypeField,
+    Pattern, Statement, TypeField, TypeInitializer, TypeMethod,
 };
 use super::parser::binary_precedence;
+
+#[derive(Clone, Default)]
+struct TypeExtension {
+    initializer: Option<TypeInitializer>,
+    methods: Vec<TypeMethod>,
+}
 
 #[derive(Default)]
 struct Context {
     functions: HashMap<String, Vec<Parameter>>,
     types: HashMap<String, Vec<TypeField>>,
+    extensions: HashMap<String, TypeExtension>,
+    method_parameters: HashMap<String, Vec<Parameter>>,
     enums: HashMap<String, Vec<EnumVariant>>,
 }
 
@@ -45,6 +53,30 @@ impl Generator {
                 _ => None,
             })
             .collect();
+        for statement in statements {
+            let Statement::ExtendType {
+                name,
+                initializer,
+                methods,
+                ..
+            } = statement
+            else {
+                continue;
+            };
+            let extension = self.context.extensions.entry(name.clone()).or_default();
+            if initializer.is_some() {
+                extension.initializer = initializer.clone();
+            }
+            extension.methods.extend(methods.clone());
+            for method in methods {
+                self.context
+                    .method_parameters
+                    .insert(method.name.clone(), method.parameters.clone());
+                self.context
+                    .method_parameters
+                    .insert(format!("{name}.{}", method.name), method.parameters.clone());
+            }
+        }
         self.context.enums = statements
             .iter()
             .filter_map(|statement| match statement {
@@ -65,6 +97,7 @@ impl Generator {
     fn statement(&mut self, statement: &Statement) {
         let padding = "    ".repeat(self.indent);
         match statement {
+            Statement::ExtendType { .. } => {}
             Statement::Type { name, fields, .. } => self.type_declaration(name, fields),
             Statement::Enum { name, variants, .. } => self.enum_declaration(name, variants),
             Statement::Function {
@@ -157,27 +190,81 @@ impl Generator {
 
     fn type_declaration(&mut self, name: &str, fields: &[TypeField]) {
         let padding = "    ".repeat(self.indent);
-        let parameters = fields
-            .iter()
-            .map(|field| {
-                let default = field
-                    .default
-                    .as_ref()
-                    .map(|default| format!(" = {}", expression(default, 0, &self.context)))
-                    .unwrap_or_default();
-                format!("{}{default}", field.name)
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.output.push_str(&format!(
-            "{padding}class {name} {{\n{padding}    constructor({parameters}) {{\n"
-        ));
-        for field in fields {
+        let extension = self
+            .context
+            .extensions
+            .get(name)
+            .cloned()
+            .unwrap_or_default();
+        self.output.push_str(&format!("{padding}class {name} {{\n"));
+        if let Some(initializer) = extension.initializer {
+            let parameters = js_parameters(&initializer.parameters, &self.context);
             self.output
-                .push_str(&format!("{padding}        this.{0} = {0};\n", field.name));
+                .push_str(&format!("{padding}    constructor({parameters}) {{\n"));
+            self.indent += 2;
+            for field in fields {
+                if let Some(default) = &field.default {
+                    self.output.push_str(&format!(
+                        "{}this.{} = {};\n",
+                        "    ".repeat(self.indent),
+                        field.name,
+                        expression(default, 0, &self.context)
+                    ));
+                }
+            }
+            self.statements(&initializer.body);
+            self.indent -= 2;
+            self.output.push_str(&format!("{padding}    }}\n"));
+        } else {
+            let parameters = fields
+                .iter()
+                .map(|field| {
+                    let default = field
+                        .default
+                        .as_ref()
+                        .map(|default| format!(" = {}", expression(default, 0, &self.context)))
+                        .unwrap_or_default();
+                    format!("{}{default}", field.name)
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.output
+                .push_str(&format!("{padding}    constructor({parameters}) {{\n"));
+            for field in fields {
+                self.output
+                    .push_str(&format!("{padding}        this.{0} = {0};\n", field.name));
+            }
+            self.output.push_str(&format!("{padding}    }}\n"));
         }
-        self.output
-            .push_str(&format!("{padding}    }}\n{padding}}}\n"));
+        self.indent += 1;
+        for method in extension.methods {
+            self.type_method(&method);
+        }
+        self.indent -= 1;
+        self.output.push_str(&format!("{padding}}}\n"));
+    }
+
+    fn type_method(&mut self, method: &TypeMethod) {
+        let padding = "    ".repeat(self.indent);
+        let parameters = js_parameters(&method.parameters, &self.context);
+        let static_keyword = if method.is_static { "static " } else { "" };
+        self.output.push_str(&format!(
+            "{padding}{static_keyword}{}({parameters}) {{\n",
+            method.name
+        ));
+        self.indent += 1;
+        match &method.body {
+            FunctionBody::Block(statements) => self.statements(statements),
+            FunctionBody::Expression(expression_body) => {
+                let padding = "    ".repeat(self.indent);
+                self.output.push_str(&format!(
+                    "{padding}return {};\n",
+                    expression(expression_body, 0, &self.context)
+                ));
+            }
+        }
+        self.indent -= 1;
+        self.output.push_str(&format!("{padding}}}\n"));
     }
 
     fn enum_declaration(&mut self, enum_name: &str, variants: &[EnumVariant]) {
@@ -344,6 +431,25 @@ impl Generator {
     }
 }
 
+fn js_parameters(parameters: &[Parameter], context: &Context) -> String {
+    parameters
+        .iter()
+        .map(|parameter| {
+            let mut result = String::new();
+            if parameter.variadic {
+                result.push_str("...");
+            }
+            result.push_str(&parameter.name);
+            if let Some(default) = &parameter.default {
+                result.push_str(" = ");
+                result.push_str(&expression(default, 0, context));
+            }
+            result
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn for_component(statement: &Statement, context: &Context) -> String {
     match statement {
         Statement::Declaration {
@@ -385,6 +491,7 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
         ExprKind::Number(value) | ExprKind::String(value) => value.clone(),
         ExprKind::Boolean(value) => value.to_string(),
         ExprKind::Null => "null".to_string(),
+        ExprKind::Variable(name) if name == "self" => "this".to_string(),
         ExprKind::Variable(name) => name.clone(),
         ExprKind::Array(elements) => format!(
             "[{}]",
@@ -420,6 +527,17 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
             }
         }
         ExprKind::Call { callee, arguments } => {
+            if let ExprKind::Variable(type_name) = &callee.kind
+                && let Some(initializer) = context
+                    .extensions
+                    .get(type_name)
+                    .and_then(|extension| extension.initializer.as_ref())
+            {
+                return format!(
+                    "new {type_name}({})",
+                    call_arguments(arguments, Some(&initializer.parameters), context)
+                );
+            }
             if let ExprKind::Property { target, name } = &callee.kind {
                 if let ExprKind::Variable(enum_name) = &target.kind {
                     if let Some(variants) = context.enums.get(enum_name) {
@@ -432,11 +550,21 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                     }
                 }
             }
-            let function_name = match &callee.kind {
-                ExprKind::Variable(name) => Some(name),
+            let parameters = match &callee.kind {
+                ExprKind::Variable(name) => context.functions.get(name),
+                ExprKind::Property { target, name } => {
+                    if let ExprKind::Variable(type_name) = &target.kind {
+                        let key = format!("{type_name}.{name}");
+                        context
+                            .method_parameters
+                            .get(&key)
+                            .or_else(|| context.method_parameters.get(name))
+                    } else {
+                        context.method_parameters.get(name)
+                    }
+                }
                 _ => None,
             };
-            let parameters = function_name.and_then(|name| context.functions.get(name));
             let callee = match &callee.kind {
                 ExprKind::Variable(name) if name == "println" => "console.log".to_string(),
                 ExprKind::Variable(name) if name == "toString" => "String".to_string(),

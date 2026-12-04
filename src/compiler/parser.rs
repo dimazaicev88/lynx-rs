@@ -1,6 +1,6 @@
 use super::ast::{
     Argument, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
-    Parameter, Pattern, PatternBinding, Statement, Type, TypeField,
+    Parameter, Pattern, PatternBinding, Statement, Type, TypeField, TypeInitializer, TypeMethod,
 };
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
@@ -78,7 +78,9 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, CompileError> {
-        if self.at("type") {
+        if self.at("extend") {
+            self.parse_extend_type()
+        } else if self.at("type") {
             self.parse_type_declaration()
         } else if self.at("enum") {
             self.parse_enum()
@@ -211,6 +213,100 @@ impl Parser {
             Statement::Block(statements) => Ok(statements),
             _ => unreachable!(),
         }
+    }
+
+    fn parse_extend_type(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.advance().clone();
+        self.expect("type")?;
+        let name = self.expect_identifier()?;
+        let mut type_parameters = Vec::new();
+        if self.consume("<") {
+            loop {
+                type_parameters.push(self.expect_identifier()?.text);
+                if self.consume(">") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        if self.at(":") {
+            return Err(self.error_current("contract implementations are not supported yet"));
+        }
+        self.expect("{")?;
+        let mut initializer = None;
+        let mut methods = Vec::new();
+        while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+            while self.consume(";") {}
+            if self.at("}") {
+                break;
+            }
+            let is_static = self.consume("static");
+            if self.at("fun") {
+                methods.push(self.parse_type_method(is_static)?);
+            } else if !is_static && self.at("init") {
+                let init_keyword = self.advance().clone();
+                let parameters = self.parse_parameters()?;
+                let body = match self.parse_block()? {
+                    Statement::Block(statements) => statements,
+                    _ => unreachable!(),
+                };
+                if initializer.is_some() {
+                    return Err(CompileError::new(
+                        "a type can have only one initializer",
+                        init_keyword.line,
+                        init_keyword.column,
+                    ));
+                }
+                initializer = Some(TypeInitializer {
+                    parameters,
+                    body,
+                    line: init_keyword.line,
+                    column: init_keyword.column,
+                });
+            } else {
+                return Err(self.error_current("expected `init`, `fun` or `static fun`"));
+            }
+        }
+        self.expect("}")?;
+        Ok(Statement::ExtendType {
+            name: name.text,
+            type_parameters,
+            initializer,
+            methods,
+            line: keyword.line,
+            column: keyword.column,
+        })
+    }
+
+    fn parse_type_method(&mut self, is_static: bool) -> Result<TypeMethod, CompileError> {
+        let keyword = self.advance().clone();
+        let name = self.expect_identifier()?;
+        let parameters = self.parse_parameters()?;
+        let return_type = if self.consume(":") {
+            self.parse_type()?
+        } else {
+            Type::Void
+        };
+        let body = if self.at("{") {
+            match self.parse_block()? {
+                Statement::Block(statements) => FunctionBody::Block(statements),
+                _ => unreachable!(),
+            }
+        } else {
+            self.expect("=")?;
+            let body = FunctionBody::Expression(self.parse_expression(0)?);
+            self.finish_statement()?;
+            body
+        };
+        Ok(TypeMethod {
+            name: name.text,
+            parameters,
+            return_type,
+            body,
+            is_static,
+            line: keyword.line,
+            column: keyword.column,
+        })
     }
 
     fn parse_type_declaration(&mut self) -> Result<Statement, CompileError> {
@@ -1001,6 +1097,7 @@ fn is_reserved_word(name: &str) -> bool {
             | "else"
             | "enum"
             | "export"
+            | "extend"
             | "extends"
             | "fallthrough"
             | "false"
@@ -1008,8 +1105,8 @@ fn is_reserved_word(name: &str) -> bool {
             | "fun"
             | "function"
             | "if"
-            | "impl"
             | "implements"
+            | "init"
             | "import"
             | "in"
             | "instanceof"

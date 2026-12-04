@@ -33,3 +33,7 @@
     - [x] type
 13.
     - [x] написать тесты для type
+14.
+    - [x] extend type
+15.
+    - [x] написать тесты для extend type

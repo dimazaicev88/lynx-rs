@@ -79,6 +79,25 @@ pub(crate) enum FunctionBody {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct TypeInitializer {
+    pub(crate) parameters: Vec<Parameter>,
+    pub(crate) body: Vec<Statement>,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct TypeMethod {
+    pub(crate) name: String,
+    pub(crate) parameters: Vec<Parameter>,
+    pub(crate) return_type: Type,
+    pub(crate) body: FunctionBody,
+    pub(crate) is_static: bool,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct TypeField {
     pub(crate) name: String,
     pub(crate) ty: Type,
@@ -187,6 +206,14 @@ pub(crate) enum ExprKind {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Statement {
+    ExtendType {
+        name: String,
+        type_parameters: Vec<String>,
+        initializer: Option<TypeInitializer>,
+        methods: Vec<TypeMethod>,
+        line: usize,
+        column: usize,
+    },
     Type {
         name: String,
         type_parameters: Vec<String>,
