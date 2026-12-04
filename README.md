@@ -1311,6 +1311,8 @@ try {
 
 > `type` и `contract` описаны как планируемые возможности. Текущая версия компилятора их ещё не поддерживает.
 
+`type`, `impl` и `contract` могут быть generic.
+
 ### Составные типы
 
 Составной тип объявляется через `type`. Поле без модификатора неизменяемо,
@@ -1322,6 +1324,26 @@ type User {
   name: String
   var age: Number
 }
+```
+
+Generic-параметры `type` перечисляются после его имени. Generic `impl` объявляет
+те же параметры и применяется к параметризованному типу:
+
+```lynx
+type Box<T> {
+  value: T
+}
+
+impl<T> Box<T> {
+  init(value: T) {
+    self.value = value
+  }
+
+  fun get(): T = self.value
+}
+
+val box = Box<Number>(value = 42)
+val value: Number = box.get()
 ```
 
 Неизменяемое поле инициализируется при создании значения. Если у него нет
@@ -1400,6 +1422,19 @@ val guest = Guest { age: 10 } // name = "Anonymous", age = 10
 Литерал такого типа не разрешён, чтобы было невозможно обойти проверки
 инвариантов в `init`.
 
+### Static-методы
+
+`impl` может содержать static-методы. Они вызываются через имя типа и оператор
+`.`, без обращения к экземпляру:
+
+```lynx
+impl User {
+  static fun someMethod(): String = "Hello from User"
+}
+
+val message = User.someMethod()
+```
+
 ### Генерация JavaScript
 
 Составной тип генерируется в JavaScript-класс. Например:
@@ -1472,6 +1507,16 @@ impl User : Named {
 
 val user = User("Lynx", 3)
 val description = user.describe() // "named Lynx"
+```
+
+Контракт также может иметь generic-параметры и использовать их в сигнатурах
+методов:
+
+```lynx
+contract Repository<T> {
+  fun save(value: T)
+  fun find(id: Number): T?
+}
 ```
 
 Правила:

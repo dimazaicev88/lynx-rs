@@ -1,12 +1,276 @@
-var a = true
+// Комментарии и необязательные точки с запятой.
+/* Блочный
+   комментарий. */
 
-if a {
-   val b=10
+// val, var, вывод типов и явные аннотации.
+val inferredNumber = 42
+val explicitString: String = "Lynx";
+var mutableNumber = 0
+mutableNumber = mutableNumber + 1
+
+// Все поддерживаемые скалярные и специальные типы.
+val booleanValue: Boolean = true
+val dynamicValue: Any = 40
+val dynamicResult = dynamicValue + 2
+val unknownValue: Unknown = "external data"
+val nullValue: Null = null //Запретить.
+val nullableNumber: Number? = null
+
+// Массивы, пустые и смешанные литералы, сокращённая запись типа.
+val numbers: Array<Number> = [1, 2, 3]
+val emptyNumbers: Array<Number> = []
+val nullableNumbers: Array<Number?> = [1, null]
+val mixedValues = [1, "two"]
+val unknownArray: Array = [1, "two"]
+val stringArray: [String] = ["one", "two"]
+
+// Безопасная индексация и length для массивов и строк.
+val firstNumber = numbers[0]
+val outsideArray = numbers[100]
+val arrayLength = numbers.length
+val firstCharacter = explicitString[0]
+val stringLength = explicitString.length
+
+// Вложенные блоки, собственные области видимости и затенение имён.
+val scopedValue = 1
+{
+    val scopedValue = 2
+    println("Block: " + toString(scopedValue))
+}
+println("Outer block: " + toString(scopedValue))
+
+// Отложенная инициализация var на всех ветвях if.
+var deferredNumber: Number
+if booleanValue {
+    deferredNumber = 10
+} else {
+    deferredNumber = 20
 }
 
-
-val fn={item:Number -> item + 1 }
-
-fun test(number1:Number=1, number2:Number=2, fn:(Number) -> Void){
-  fn(number1)
+// if, else if и else.
+if inferredNumber < 0 {
+    println("Negative")
+} else if inferredNumber == 0 {
+    println("Zero")
+} else {
+    println("Positive")
 }
+
+// Арифметика, приоритеты, унарные операторы и строковая конкатенация.
+val arithmetic = -(1 + 2) * 3 + 10 / 2 % 2
+val unaryPlus = +inferredNumber
+val comparison = inferredNumber >= 42 && mutableNumber < 10
+val logical = !false || comparison
+val equalValues = inferredNumber == 42
+val unequalValues = inferredNumber != 0
+val strictEqualValues = inferredNumber === 42
+val strictUnequalValues = inferredNumber !== 0
+val greeting = "Hello, " + explicitString + "!"
+
+// Цикл с условием.
+var conditionIndex = 0
+var conditionSum = 0
+for conditionIndex < 4 {
+    conditionSum = conditionSum + conditionIndex
+    conditionIndex = conditionIndex + 1
+}
+
+// Бесконечный цикл и break.
+var infiniteIndex = 0
+for {
+    infiniteIndex = infiniteIndex + 1
+    if infiniteIndex == 3 {
+        break
+    }
+}
+
+// Трёхчастный цикл, continue и break.
+var loopSum = 0
+for var i = 0; i < 6; i = i + 1 {
+    if i == 2 {
+        continue
+    }
+    if i == 5 {
+        break
+    }
+    loopSum = loopSum + i
+}
+
+// Присваивание в инициализаторе цикла.
+var loopInitialized: Number
+for loopInitialized = 0; loopInitialized < 1; loopInitialized = loopInitialized + 1 {
+    println("Loop initializer: " + toString(loopInitialized))
+}
+
+// Функция без результата и пустой return.
+fun printNumber(value: Number) {
+    println("Void function: " + toString(value))
+    return
+}
+
+// Функция с блочным телом и функция с телом-выражением.
+fun multiply(a: Number, b: Number): Number {
+    return a * b
+}
+
+fun add(a: Number, b: Number): Number = a + b
+
+// Значения по умолчанию, ссылка на предыдущий параметр и именованные аргументы.
+fun greet(name: String = "Lynx"): String {
+    return "Hello, " + name + "!"
+}
+
+fun wrap(prefix: String, value: String = prefix): String {
+    return prefix + value
+}
+
+val defaultGreeting = greet()
+val namedGreeting = greet(name = "world")
+val wrappedValue = wrap(prefix = "id")
+
+// Вариадический параметр и безопасное обращение к первому элементу.
+fun first(numbers: Number...): Number? {
+    return numbers[0]
+}
+
+val firstVariadic = first(10, 20, 30)
+val emptyVariadic = first()
+
+// Функциональный тип, передача именованной функции как значения.
+fun applyNumber(action: (Number) -> Number, value: Number): Number {
+    return action(value)
+}
+
+fun applyAction(action: (Number) -> Void, value: Number) {
+    action(value)
+}
+
+fun increment(value: Number): Number = value + 1
+
+val incrementReference = increment
+val appliedIncrement = applyNumber(incrementReference, 41)
+applyAction(action = printNumber, value = 7)
+
+// Лямбды, явный функциональный тип, лямбда без параметров и замыкания.
+val sumLambda = { x: Number, y: Number -> x + y }
+val typedLambda: (Number) -> Number = { value: Number -> value * 2 }
+val zeroArgumentLambda = { -> 42 }
+val outer = { x: Number -> { y: Number -> x + y } }
+val addOne = outer(1)
+val closureResult = addOne(41)
+val lambdaResult = sumLambda(2, 3)
+val typedLambdaResult = typedLambda(21)
+val zeroArgumentResult = zeroArgumentLambda()
+
+// Рекурсия.
+fun factorial(n: Number): Number {
+    if n <= 1 {
+        return 1
+    }
+    return n * factorial(n - 1)
+}
+
+// Взаимные вызовы функций, объявленных ниже.
+fun isEven(n: Number): Boolean {
+    if n == 0 {
+        return true
+    }
+    return isOdd(n - 1)
+}
+
+fun isOdd(n: Number): Boolean {
+    if n == 0 {
+        return false
+    }
+    return isEven(n - 1)
+}
+
+val factorialResult = factorial(5)
+val evenResult = isEven(10)
+val oddResult = isOdd(7)
+
+// Все формы вариантов enum.
+enum Message {
+    Quit,
+    Move { x: Number, y: Number },
+    Write(String),
+    ChangeColor(Number, Number, Number),
+}
+
+val quit = Message.Quit
+val move = Message.Move(x = 10, y = 20)
+val write = Message.Write("Hello from enum")
+val color = Message.ChangeColor(255, 128, 0)
+
+// Исчерпывающий match, сокращённые структурные поля и игнорирование полей через _.
+fun renderMessage(message: Message): String {
+    return match message {
+        Message.Quit -> "quit",
+        Message.Move { x, y } -> "move: " + toString(x) + ", " + toString(y),
+        Message.Write(text) -> text,
+        Message.ChangeColor(_, _, blue) -> "blue: " + toString(blue),
+    }
+}
+
+// Переименование полей структурного варианта и универсальный образец _.
+fun describeMove(message: Message): String {
+    return match message {
+        Message.Move { x = horizontal, y = vertical } -> "point: " + toString(horizontal) + ", " + toString(vertical),
+        _ -> "not a move",
+    }
+}
+
+// Generic enum и вывод его аргументов из ожидаемого типа.
+enum Either<L, R> {
+    Left(L),
+    Right(R),
+}
+
+fun describeEither(value: Either<Number, String>): String {
+    return match value {
+        Either.Left(number) -> "number: " + toString(number),
+        Either.Right(text) -> "string: " + text,
+    }
+}
+
+val left: Either<Number, String> = Either.Left(42)
+val right: Either<Number, String> = Either.Right("ok")
+
+// Результаты примеров и встроенные println/toString.
+println(greeting)
+println("Arithmetic: " + toString(arithmetic))
+println("Logical: " + toString(logical))
+println("Deferred: " + toString(deferredNumber))
+println("Dynamic: " + toString(dynamicResult))
+println("Unknown: " + toString(unknownValue))
+println("Null: " + toString(nullValue))
+println("Nullable: " + toString(nullableNumber))
+println("First array element: " + toString(firstNumber))
+println("Outside array: " + toString(outsideArray))
+println("Array length: " + toString(arrayLength))
+println("First character: " + toString(firstCharacter))
+println("String length: " + toString(stringLength))
+println("Condition sum: " + toString(conditionSum))
+println("Infinite loop iterations: " + toString(infiniteIndex))
+println("Three-part loop sum: " + toString(loopSum))
+println(defaultGreeting)
+println(namedGreeting)
+println(wrappedValue)
+println("First variadic: " + toString(firstVariadic))
+println("Empty variadic: " + toString(emptyVariadic))
+println("Applied function: " + toString(appliedIncrement))
+println("Lambda: " + toString(lambdaResult))
+println("Typed lambda: " + toString(typedLambdaResult))
+println("Zero-argument lambda: " + toString(zeroArgumentResult))
+println("Closure: " + toString(closureResult))
+println("Factorial: " + toString(factorialResult))
+println("Even: " + toString(evenResult))
+println("Odd: " + toString(oddResult))
+println(renderMessage(quit))
+println(renderMessage(move))
+println(renderMessage(write))
+println(renderMessage(color))
+println(describeMove(move))
+println(describeMove(write))
+println(describeEither(left))
+println(describeEither(right))
