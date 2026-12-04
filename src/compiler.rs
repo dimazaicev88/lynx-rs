@@ -724,4 +724,79 @@ mod tests {
             "unknown variable `text`",
         );
     }
+
+    #[test]
+    fn generates_raise_and_erases_checked_propagation_operator() {
+        assert_transpiles(
+            "enum IoError { NotFound }\nfun fail(): String throws { IoError } {\n    raise IoError.NotFound\n}\nfun load(): String throws { IoError } {\n    return fail()?\n}",
+            "const IoError$NotFound = Object.freeze({ $tag: 0 });\n\nfunction fail() {\n    throw IoError$NotFound;\n}\nfunction load() {\n    return fail();\n}\n",
+        );
+    }
+
+    #[test]
+    fn generates_try_catch_for_enum_variant() {
+        assert_generated_contains(
+            "enum ParseError { InvalidNumber(String) }\nfun parse(): Number throws { ParseError } {\n    raise ParseError.InvalidNumber(\"x\")\n}\ntry {\n    val value = parse()\n    println(toString(value))\n} catch (error: ParseError.InvalidNumber(text)) {\n    println(text)\n}",
+            "if ($error instanceof ParseError$InvalidNumber) {\n        const error = $error;\n        const text = $error._0;\n        console.log(text);",
+        );
+    }
+
+    #[test]
+    fn generates_context_error_wrapper() {
+        let source = "enum ParseError { InvalidNumber(String) }\nfun parse(): Number throws { ParseError } {\n    raise ParseError.InvalidNumber(\"x\")\n}\nfun load(): Number throws { ParseError } {\n    return parse().context(\"loading\")?\n}";
+        assert_generated_contains(source, "function $context(action, message)");
+        assert_generated_contains(source, "$context(() => parse(), \"loading\")");
+    }
+
+    #[test]
+    fn infers_throws_for_lambda_and_functional_type() {
+        assert_transpiles(
+            "enum ParseError { InvalidNumber(String) }\nfun parse(text: String): Number throws { ParseError } {\n    raise ParseError.InvalidNumber(text)\n}\nval parser: (String) -> Number throws { ParseError } = { text: String -> parse(text)? }",
+            "class ParseError$InvalidNumber {\n    constructor(_0) {\n        this.$tag = 0;\n        this._0 = _0;\n    }\n}\n\nfunction parse(text) {\n    throw new ParseError$InvalidNumber(text);\n}\nconst parser = (text) => parse(text);\n",
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_error_declarations_and_propagation() {
+        for (source, message) in [
+            (
+                "fun fail(): Number throws { Number } = 1",
+                "throws requires an enum type, found Number",
+            ),
+            (
+                "enum IoError { NotFound }\nfun fail(): String {\n    raise IoError.NotFound\n}",
+                "error type `IoError` is not declared in throws",
+            ),
+            (
+                "fun fail(): String {\n    raise 42\n}",
+                "raise requires an enum error, found Number",
+            ),
+            (
+                "enum IoError { NotFound }\nfun fail(): String throws { IoError } {\n    raise IoError.NotFound\n}\nfun load(): String {\n    return fail()\n}",
+                "errors from this call must be propagated with `?` or handled with try/catch",
+            ),
+            (
+                "enum IoError { NotFound }\nfun fail(): String throws { IoError } {\n    raise IoError.NotFound\n}\nfun load(): String {\n    return fail()?\n}",
+                "error type `IoError` is not declared in throws",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn requires_exhaustive_error_catches() {
+        assert_compile_error(
+            "enum IoError { NotFound, PermissionDenied }\nfun fail(): String throws { IoError } {\n    raise IoError.NotFound\n}\ntry {\n    val text = fail()\n} catch (error: IoError.NotFound) {\n    println(\"missing\")\n}",
+            "error type `IoError` is not declared in throws",
+        );
+    }
+
+    #[test]
+    fn accepts_exhaustive_variant_catches() {
+        assert_generated_contains(
+            "enum IoError { NotFound, PermissionDenied }\nfun fail(): String throws { IoError } {\n    raise IoError.NotFound\n}\ntry {\n    val text = fail()\n} catch (error: IoError.NotFound) {\n    println(\"missing\")\n} catch (error: IoError.PermissionDenied) {\n    println(\"denied\")\n}",
+            "else if ($error === IoError$PermissionDenied || $error.rootCause === IoError$PermissionDenied)",
+        );
+    }
 }

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use super::ast::{
-    Argument, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm, Parameter,
-    Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod,
+    Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
+    Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod,
 };
 use super::error::CompileError;
 
@@ -18,6 +18,7 @@ struct CallableParameter {
 struct Callable {
     parameters: Vec<CallableParameter>,
     result: Type,
+    throws: Vec<Type>,
 }
 
 impl Callable {
@@ -29,6 +30,7 @@ impl Callable {
                 .map(|parameter| parameter.ty.clone())
                 .collect(),
             result: Box::new(self.result.clone()),
+            throws: self.throws.clone(),
         }
     }
 }
@@ -61,6 +63,10 @@ pub(crate) struct Checker {
     enums: HashMap<String, EnumInfo>,
     loop_depth: usize,
     return_type: Option<Type>,
+    current_throws: Vec<Type>,
+    try_errors: Vec<Vec<Type>>,
+    suppressed_errors: Vec<Vec<Type>>,
+    collected_errors: Option<Vec<Type>>,
     in_initializer: bool,
 }
 
@@ -72,6 +78,10 @@ impl Checker {
             enums: HashMap::new(),
             loop_depth: 0,
             return_type: None,
+            current_throws: Vec::new(),
+            try_errors: Vec::new(),
+            suppressed_errors: Vec::new(),
+            collected_errors: None,
             in_initializer: false,
         };
         for (name, result) in [("println", Type::Void), ("toString", Type::String)] {
@@ -83,6 +93,7 @@ impl Checker {
                     variadic: false,
                 }],
                 result,
+                throws: Vec::new(),
             };
             checker.scopes[0].insert(
                 name.to_string(),
@@ -256,6 +267,7 @@ impl Checker {
                 name,
                 parameters,
                 return_type,
+                throws,
                 line,
                 column,
                 ..
@@ -284,6 +296,7 @@ impl Checker {
                     })
                     .collect(),
                 result: return_type.clone(),
+                throws: throws.clone(),
             };
             self.scopes[0].insert(
                 name.clone(),
@@ -326,6 +339,7 @@ impl Checker {
                 &info,
                 &initializer.parameters,
                 &Type::Void,
+                &[],
                 &body,
                 true,
                 true,
@@ -340,6 +354,7 @@ impl Checker {
                 &info,
                 &method.parameters,
                 &method.return_type,
+                &method.throws,
                 &method.body,
                 !method.is_static,
                 false,
@@ -358,6 +373,7 @@ impl Checker {
         info: &TypeInfo,
         parameters: &[Parameter],
         return_type: &Type,
+        throws: &[Type],
         body: &FunctionBody,
         has_self: bool,
         is_initializer: bool,
@@ -367,10 +383,12 @@ impl Checker {
     ) -> Result<(), CompileError> {
         let initial_scopes = self.scopes.clone();
         let previous_return = self.return_type.replace(return_type.clone());
+        let previous_throws = std::mem::replace(&mut self.current_throws, throws.to_vec());
         let previous_initializer = self.in_initializer;
         self.in_initializer = is_initializer;
         self.scopes.push(HashMap::new());
         let result = (|| {
+            self.validate_throws(throws, line, column)?;
             if has_self {
                 let self_type = Type::Named {
                     name: type_name.to_string(),
@@ -467,6 +485,7 @@ impl Checker {
             Ok(())
         })();
         self.return_type = previous_return;
+        self.current_throws = previous_throws;
         self.in_initializer = previous_initializer;
         self.scopes = initial_scopes;
         result
@@ -501,11 +520,44 @@ impl Checker {
         Ok(())
     }
 
+    fn validate_throws(
+        &self,
+        throws: &[Type],
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        for (index, error) in throws.iter().enumerate() {
+            let Type::Named { name, .. } = error else {
+                return Err(CompileError::new(
+                    format!("throws requires an enum type, found {error}"),
+                    line,
+                    column,
+                ));
+            };
+            if !self.enums.contains_key(name) {
+                return Err(CompileError::new(
+                    format!("throws requires an enum type, found {error}"),
+                    line,
+                    column,
+                ));
+            }
+            if throws[..index].contains(error) {
+                return Err(CompileError::new(
+                    format!("error type `{error}` is listed more than once in throws"),
+                    line,
+                    column,
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn check_function(&mut self, statement: &Statement) -> Result<(), CompileError> {
         let Statement::Function {
             name,
             parameters,
             return_type,
+            throws,
             body,
             line,
             column,
@@ -516,7 +568,9 @@ impl Checker {
         let initial_scopes = self.scopes.clone();
         self.scopes.push(HashMap::new());
         let previous_return = self.return_type.replace(return_type.clone());
+        let previous_throws = std::mem::replace(&mut self.current_throws, throws.clone());
         let result = (|| {
+            self.validate_throws(throws, *line, *column)?;
             for parameter in parameters {
                 if parameter.ty == Type::Void {
                     return Err(CompileError::new(
@@ -599,6 +653,7 @@ impl Checker {
             Ok(())
         })();
         self.return_type = previous_return;
+        self.current_throws = previous_throws;
         self.scopes = initial_scopes;
         result
     }
@@ -826,6 +881,27 @@ impl Checker {
                     }
                 }
             }
+            Statement::Raise {
+                value,
+                line,
+                column,
+            } => {
+                let actual = self.check_expression(value, None)?;
+                if !self.is_enum_type(&actual) {
+                    return Err(CompileError::new(
+                        format!("raise requires an enum error, found {actual}"),
+                        value.line,
+                        value.column,
+                    ));
+                }
+                self.record_or_require_errors(vec![actual], *line, *column)
+            }
+            Statement::Try {
+                body,
+                catches,
+                line,
+                column,
+            } => self.check_try(body, catches, *line, *column),
             Statement::Expression(expression) => {
                 self.check_expression(expression, None)?;
                 Ok(())
@@ -962,6 +1038,238 @@ impl Checker {
         let result = self.check_statements(statements);
         self.scopes.pop();
         result
+    }
+
+    fn is_enum_type(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Named { name, .. } if self.enums.contains_key(name))
+    }
+
+    fn record_or_require_errors(
+        &mut self,
+        errors: Vec<Type>,
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        if let Some(try_errors) = self.try_errors.last_mut() {
+            for error in errors {
+                if !try_errors.contains(&error) {
+                    try_errors.push(error);
+                }
+            }
+            Ok(())
+        } else {
+            self.require_errors(errors, line, column)
+        }
+    }
+
+    fn require_errors(
+        &mut self,
+        errors: Vec<Type>,
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        for error in errors {
+            if let Some(collected) = &mut self.collected_errors {
+                if !collected.contains(&error) {
+                    collected.push(error);
+                }
+            } else if !self.current_throws.contains(&error) {
+                return Err(CompileError::new(
+                    format!("error type `{error}` is not declared in throws"),
+                    line,
+                    column,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn handle_call_result(
+        &mut self,
+        result: Type,
+        errors: Vec<Type>,
+        call: &Expr,
+    ) -> Result<Type, CompileError> {
+        if errors.is_empty() {
+            return Ok(result);
+        }
+        if let Some(try_errors) = self.try_errors.last_mut() {
+            for error in errors {
+                if !try_errors.contains(&error) {
+                    try_errors.push(error);
+                }
+            }
+            return Ok(result);
+        }
+        if let Some(suppressed) = self.suppressed_errors.last_mut() {
+            for error in errors {
+                if !suppressed.contains(&error) {
+                    suppressed.push(error);
+                }
+            }
+            return Ok(result);
+        }
+        Err(CompileError::new(
+            "errors from this call must be propagated with `?` or handled with try/catch",
+            call.line,
+            call.column,
+        ))
+    }
+
+    fn check_propagate(&mut self, value: &Expr, expression: &Expr) -> Result<Type, CompileError> {
+        self.suppressed_errors.push(Vec::new());
+        let result = self.check_expression(value, None);
+        let errors = self.suppressed_errors.pop().unwrap();
+        let ty = result?;
+        self.record_or_require_errors(errors, expression.line, expression.column)?;
+        Ok(ty)
+    }
+
+    fn check_try(
+        &mut self,
+        body: &[Statement],
+        catches: &[CatchClause],
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        self.try_errors.push(Vec::new());
+        let body_result = self.check_block(body);
+        let errors = self.try_errors.pop().unwrap();
+        body_result?;
+
+        let mut seen = Vec::new();
+        let mut fully_caught = Vec::new();
+        let mut caught_variants = Vec::new();
+        for catch in catches {
+            let key = (catch.error_type.clone(), catch.variant.clone());
+            if seen.contains(&key) {
+                return Err(CompileError::new(
+                    "duplicate catch clause",
+                    catch.line,
+                    catch.column,
+                ));
+            }
+            seen.push(key);
+            let Some(info) = self.enums.get(&catch.error_type).cloned() else {
+                return Err(CompileError::new(
+                    format!("catch requires an enum error, found `{}`", catch.error_type),
+                    catch.line,
+                    catch.column,
+                ));
+            };
+            self.scopes.push(HashMap::new());
+            let result = (|| {
+                self.bind_pattern_variable(
+                    &catch.error_name,
+                    &Type::Named {
+                        name: catch.error_type.clone(),
+                        arguments: Vec::new(),
+                    },
+                    catch.line,
+                    catch.column,
+                )?;
+                if let Some(variant_name) = &catch.variant {
+                    caught_variants.push((catch.error_type.clone(), variant_name.clone()));
+                    let Some(variant) = info
+                        .variants
+                        .iter()
+                        .find(|variant| variant.name == *variant_name)
+                    else {
+                        return Err(CompileError::new(
+                            format!(
+                                "enum `{}` has no variant `{variant_name}`",
+                                catch.error_type
+                            ),
+                            catch.line,
+                            catch.column,
+                        ));
+                    };
+                    match &variant.fields {
+                        EnumVariantFields::Unit if !catch.bindings.is_empty() => {
+                            return Err(CompileError::new(
+                                "unit variant catch cannot have bindings",
+                                catch.line,
+                                catch.column,
+                            ));
+                        }
+                        EnumVariantFields::Unit => {}
+                        EnumVariantFields::Tuple(fields) => {
+                            if fields.len() != catch.bindings.len() {
+                                return Err(CompileError::new(
+                                    format!(
+                                        "variant `{variant_name}` catch expects {} bindings",
+                                        fields.len()
+                                    ),
+                                    catch.line,
+                                    catch.column,
+                                ));
+                            }
+                            for (binding, field) in catch.bindings.iter().zip(fields) {
+                                if let Some(name) = &binding.name {
+                                    self.bind_pattern_variable(
+                                        name,
+                                        field,
+                                        binding.line,
+                                        binding.column,
+                                    )?;
+                                }
+                            }
+                        }
+                        EnumVariantFields::Struct(fields) => {
+                            for binding in &catch.bindings {
+                                let Some(field_name) = &binding.field else {
+                                    return Err(CompileError::new(
+                                        "struct variant catch requires named fields",
+                                        binding.line,
+                                        binding.column,
+                                    ));
+                                };
+                                let Some(field) =
+                                    fields.iter().find(|field| field.name == *field_name)
+                                else {
+                                    return Err(CompileError::new(
+                                        format!("unknown field `{field_name}`"),
+                                        binding.line,
+                                        binding.column,
+                                    ));
+                                };
+                                if let Some(name) = &binding.name {
+                                    self.bind_pattern_variable(
+                                        name,
+                                        &field.ty,
+                                        binding.line,
+                                        binding.column,
+                                    )?;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    fully_caught.push(catch.error_type.clone());
+                }
+                self.check_statements(&catch.body)
+            })();
+            self.scopes.pop();
+            result?;
+        }
+
+        let uncovered = errors
+            .into_iter()
+            .filter(|error| {
+                let Type::Named { name, .. } = error else {
+                    return true;
+                };
+                if fully_caught.contains(name) {
+                    return false;
+                }
+                self.enums.get(name).is_some_and(|info| {
+                    info.variants.iter().any(|variant| {
+                        !caught_variants.contains(&(name.clone(), variant.name.clone()))
+                    })
+                })
+            })
+            .collect();
+        self.require_errors(uncovered, line, column)
     }
 
     fn lookup(&self, name: &str) -> Option<&Variable> {
@@ -1523,6 +1831,19 @@ impl Checker {
         call: &Expr,
         expected: Option<&Type>,
     ) -> Result<Type, CompileError> {
+        if let ExprKind::Property { target, name } = &callee.kind
+            && name == "error"
+        {
+            if arguments.len() != 1 || arguments[0].name.is_some() {
+                return Err(CompileError::new(
+                    "context expects one positional String argument",
+                    call.line,
+                    call.column,
+                ));
+            }
+            self.check_argument(&arguments[0], Some(&Type::String))?;
+            return self.check_expression(target, expected);
+        }
         if let ExprKind::Variable(type_name) = &callee.kind
             && self.types.contains_key(type_name)
         {
@@ -1592,7 +1913,12 @@ impl Checker {
             return Ok(Type::Any);
         }
 
-        let Type::Function { parameters, result } = ty else {
+        let Type::Function {
+            parameters,
+            result,
+            throws,
+        } = ty
+        else {
             return Err(CompileError::new(
                 format!("type `{ty}` is not callable"),
                 callee.line,
@@ -1666,7 +1992,7 @@ impl Checker {
                     ));
                 }
             }
-            Ok(callable.result)
+            self.handle_call_result(callable.result, callable.throws, call)
         } else {
             if arguments.len() != parameters.len() {
                 return Err(CompileError::new(
@@ -1689,7 +2015,7 @@ impl Checker {
                 }
                 self.check_argument(argument, Some(parameter))?;
             }
-            Ok(*result)
+            self.handle_call_result(*result, throws, call)
         }
     }
 
@@ -1719,7 +2045,7 @@ impl Checker {
                 })
                 .collect(),
         };
-        let callable = callable_from_parameters(&initializer.parameters, result);
+        let callable = callable_from_parameters(&initializer.parameters, result, Vec::new());
         let mut generic_arguments = HashMap::new();
         if let Some(Type::Named { name, arguments }) = expected
             && name == type_name
@@ -1777,7 +2103,11 @@ impl Checker {
                 generic_arguments.insert(parameter.clone(), argument);
             }
         }
-        let callable = callable_from_parameters(&method.parameters, method.return_type.clone());
+        let callable = callable_from_parameters(
+            &method.parameters,
+            method.return_type.clone(),
+            method.throws.clone(),
+        );
         self.check_generic_callable(
             method_name,
             &callable,
@@ -1876,7 +2206,13 @@ impl Checker {
                 ));
             }
         }
-        Ok(resolve_generics(&callable.result, generic_arguments))
+        let result = resolve_generics(&callable.result, generic_arguments);
+        let errors = callable
+            .throws
+            .iter()
+            .map(|error| resolve_generics(error, generic_arguments))
+            .collect();
+        self.handle_call_result(result, errors, call)
     }
 
     fn check_argument(
@@ -1996,6 +2332,7 @@ impl Checker {
             }
             ExprKind::Lambda { parameters, body } => {
                 self.scopes.push(HashMap::new());
+                let previous_collected = self.collected_errors.replace(Vec::new());
                 let result = (|| {
                     for parameter in parameters {
                         if parameter.ty == Type::Void {
@@ -2042,6 +2379,8 @@ impl Checker {
                     }
                     Ok(actual)
                 })();
+                let throws = self.collected_errors.take().unwrap();
+                self.collected_errors = previous_collected;
                 self.scopes.pop();
                 Ok(Type::Function {
                     parameters: parameters
@@ -2049,9 +2388,11 @@ impl Checker {
                         .map(|parameter| parameter.ty.clone())
                         .collect(),
                     result: Box::new(result?),
+                    throws,
                 })
             }
             ExprKind::Match { target, arms } => self.check_match(target, arms, expected),
+            ExprKind::Propagate { value } => self.check_propagate(value, expression),
             ExprKind::StructLiteral { name, arguments } => {
                 self.check_struct_literal(name, arguments, expression, expected)
             }
@@ -2120,7 +2461,7 @@ impl Checker {
     }
 }
 
-fn callable_from_parameters(parameters: &[Parameter], result: Type) -> Callable {
+fn callable_from_parameters(parameters: &[Parameter], result: Type, throws: Vec<Type>) -> Callable {
     Callable {
         parameters: parameters
             .iter()
@@ -2132,6 +2473,7 @@ fn callable_from_parameters(parameters: &[Parameter], result: Type) -> Callable 
             })
             .collect(),
         result,
+        throws,
     }
 }
 
@@ -2165,11 +2507,15 @@ fn contains_generic_parameter(ty: &Type, parameters: &[String]) -> bool {
         Type::Function {
             parameters: function_parameters,
             result,
+            throws,
         } => {
             function_parameters
                 .iter()
                 .any(|parameter| contains_generic_parameter(parameter, parameters))
                 || contains_generic_parameter(result, parameters)
+                || throws
+                    .iter()
+                    .any(|error| contains_generic_parameter(error, parameters))
         }
         _ => false,
     }
@@ -2193,12 +2539,20 @@ fn resolve_generics(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
         },
         Type::Array(inner) => Type::Array(Box::new(resolve_generics(inner, arguments))),
         Type::Nullable(inner) => Type::Nullable(Box::new(resolve_generics(inner, arguments))),
-        Type::Function { parameters, result } => Type::Function {
+        Type::Function {
+            parameters,
+            result,
+            throws,
+        } => Type::Function {
             parameters: parameters
                 .iter()
                 .map(|parameter| resolve_generics(parameter, arguments))
                 .collect(),
             result: Box::new(resolve_generics(result, arguments)),
+            throws: throws
+                .iter()
+                .map(|error| resolve_generics(error, arguments))
+                .collect(),
         },
         _ => ty.clone(),
     }
@@ -2246,10 +2600,12 @@ fn infer_generics(
         Type::Function {
             parameters: template_parameters,
             result: template_result,
+            ..
         } => {
             if let Type::Function {
                 parameters: actual_parameters,
                 result: actual_result,
+                ..
             } = actual
             {
                 for (template, actual) in template_parameters.iter().zip(actual_parameters) {
@@ -2268,7 +2624,7 @@ fn guarantees_return(statements: &[Statement]) -> bool {
 
 fn statement_guarantees_return(statement: &Statement) -> bool {
     match statement {
-        Statement::Return { .. } => true,
+        Statement::Return { .. } | Statement::Raise { .. } => true,
         Statement::Block(statements) => guarantees_return(statements),
         Statement::If {
             then_branch,
@@ -2280,6 +2636,9 @@ fn statement_guarantees_return(statement: &Statement) -> bool {
             body,
             ..
         } => !loop_contains_break(body),
+        Statement::Try { body, catches, .. } => {
+            guarantees_return(body) && catches.iter().all(|catch| guarantees_return(&catch.body))
+        }
         _ => false,
     }
 }

@@ -1,10 +1,13 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use super::ast::{
-    Argument, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm, Parameter,
-    Pattern, Statement, TypeField, TypeInitializer, TypeMethod,
+    Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
+    Parameter, Pattern, Statement, TypeField, TypeInitializer, TypeMethod,
 };
 use super::parser::binary_precedence;
+
+const CONTEXT_HELPER: &str = "function $context(action, message) {\n    try {\n        return action();\n    } catch (error) {\n        const wrapped = Object.assign(Object.create(Object.getPrototypeOf(error)), error);\n        wrapped.rootCause = error.rootCause ?? error;\n        wrapped.context = error.context === undefined ? [message] : [...error.context, message];\n        throw wrapped;\n    }\n}\n";
 
 #[derive(Clone, Default)]
 struct TypeExtension {
@@ -19,6 +22,7 @@ struct Context {
     extensions: HashMap<String, TypeExtension>,
     method_parameters: HashMap<String, Vec<Parameter>>,
     enums: HashMap<String, Vec<EnumVariant>>,
+    context_used: Cell<bool>,
 }
 
 pub(crate) struct Generator {
@@ -85,7 +89,11 @@ impl Generator {
             })
             .collect();
         self.statements(statements);
-        self.output
+        if self.context.context_used.get() {
+            format!("{CONTEXT_HELPER}\n{}", self.output)
+        } else {
+            self.output
+        }
     }
 
     fn statements(&mut self, statements: &[Statement]) {
@@ -152,6 +160,13 @@ impl Generator {
                 }
                 self.output.push_str(";\n");
             }
+            Statement::Raise { value, .. } => {
+                self.output.push_str(&format!(
+                    "{padding}throw {};\n",
+                    expression(value, 0, &self.context)
+                ));
+            }
+            Statement::Try { body, catches, .. } => self.try_statement(body, catches),
             Statement::Expression(expr) => {
                 self.output.push_str(&format!(
                     "{padding}{};\n",
@@ -351,6 +366,65 @@ impl Generator {
         self.output.push_str(&format!("{padding}}}\n"));
     }
 
+    fn try_statement(&mut self, body: &[Statement], catches: &[CatchClause]) {
+        let padding = "    ".repeat(self.indent);
+        self.output.push_str(&format!("{padding}try {{\n"));
+        self.indent += 1;
+        self.statements(body);
+        self.indent -= 1;
+        self.output
+            .push_str(&format!("{padding}}} catch ($error) {{\n"));
+        self.indent += 1;
+        for (index, catch) in catches.iter().enumerate() {
+            let padding = "    ".repeat(self.indent);
+            let keyword = if index == 0 { "if" } else { "else if" };
+            let condition = catch_condition(catch, &self.context);
+            self.output
+                .push_str(&format!("{padding}{keyword} ({condition}) {{\n"));
+            self.indent += 1;
+            let binding_padding = "    ".repeat(self.indent);
+            self.output.push_str(&format!(
+                "{binding_padding}const {} = $error;\n",
+                catch.error_name
+            ));
+            if let Some(variant_name) = &catch.variant {
+                let variant = self
+                    .context
+                    .enums
+                    .get(&catch.error_type)
+                    .and_then(|variants| {
+                        variants
+                            .iter()
+                            .find(|variant| variant.name == *variant_name)
+                    })
+                    .unwrap();
+                for (index, binding) in catch.bindings.iter().enumerate() {
+                    let Some(name) = &binding.name else {
+                        continue;
+                    };
+                    let field = match (&variant.fields, &binding.field) {
+                        (EnumVariantFields::Tuple(_), _) => format!("_{index}"),
+                        (EnumVariantFields::Struct(_), Some(field)) => field.clone(),
+                        _ => continue,
+                    };
+                    self.output.push_str(&format!(
+                        "{binding_padding}const {name} = $error.{field};\n"
+                    ));
+                }
+            }
+            self.statements(&catch.body);
+            self.indent -= 1;
+            self.output.push_str(&format!("{padding}}}\n"));
+        }
+        let padding = "    ".repeat(self.indent);
+        self.output.push_str(&format!(
+            "{padding}else {{\n{padding}    throw $error;\n{padding}}}\n"
+        ));
+        self.indent -= 1;
+        self.output
+            .push_str(&format!("{}}}\n", "    ".repeat(self.indent)));
+    }
+
     fn for_statement(
         &mut self,
         initializer: Option<&Statement>,
@@ -428,6 +502,34 @@ impl Generator {
             }
         }
         self.output.push('\n');
+    }
+}
+
+fn catch_condition(catch: &CatchClause, context: &Context) -> String {
+    let variants = context.enums.get(&catch.error_type).unwrap();
+    if let Some(variant_name) = &catch.variant {
+        let variant = variants
+            .iter()
+            .find(|variant| variant.name == *variant_name)
+            .unwrap();
+        return variant_catch_condition(&catch.error_type, variant);
+    }
+    if variants.is_empty() {
+        return "false".to_string();
+    }
+    variants
+        .iter()
+        .map(|variant| variant_catch_condition(&catch.error_type, variant))
+        .collect::<Vec<_>>()
+        .join(" || ")
+}
+
+fn variant_catch_condition(enum_name: &str, variant: &EnumVariant) -> String {
+    let name = format!("{enum_name}${}", variant.name);
+    if matches!(variant.fields, EnumVariantFields::Unit) {
+        format!("$error === {name} || $error.rootCause === {name}")
+    } else {
+        format!("$error instanceof {name}")
     }
 }
 
@@ -527,6 +629,16 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
             }
         }
         ExprKind::Call { callee, arguments } => {
+            if let ExprKind::Property { target, name } = &callee.kind
+                && name == "context"
+            {
+                context.context_used.set(true);
+                return format!(
+                    "$context(() => {}, {})",
+                    expression(target, 0, context),
+                    expression(&arguments[0].value, 0, context)
+                );
+            }
             if let ExprKind::Variable(type_name) = &callee.kind
                 && let Some(initializer) = context
                     .extensions
@@ -589,6 +701,7 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
             }
         }
         ExprKind::Match { target, arms } => match_expression(expr, target, arms, context),
+        ExprKind::Propagate { value } => expression(value, parent_precedence, context),
         ExprKind::StructLiteral { name, arguments } => {
             let fields = context.types.get(name).unwrap();
             format!(

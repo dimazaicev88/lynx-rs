@@ -13,6 +13,7 @@ pub(crate) enum Type {
     Function {
         parameters: Vec<Type>,
         result: Box<Type>,
+        throws: Vec<Type>,
     },
     Named {
         name: String,
@@ -32,13 +33,26 @@ impl fmt::Display for Type {
             Type::Null => write!(f, "Null"),
             Type::Array(element) => write!(f, "Array<{element}>"),
             Type::Nullable(inner) => write!(f, "{inner}?"),
-            Type::Function { parameters, result } => {
+            Type::Function {
+                parameters,
+                result,
+                throws,
+            } => {
                 let parameters = parameters
                     .iter()
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join(", ");
-                write!(f, "({parameters}) -> {result}")
+                write!(f, "({parameters}) -> {result}")?;
+                if !throws.is_empty() {
+                    let throws = throws
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    write!(f, " throws {{ {throws} }}")?;
+                }
+                Ok(())
             }
             Type::Named { name, arguments } if arguments.is_empty() => write!(f, "{name}"),
             Type::Named { name, arguments } => {
@@ -91,6 +105,7 @@ pub(crate) struct TypeMethod {
     pub(crate) name: String,
     pub(crate) parameters: Vec<Parameter>,
     pub(crate) return_type: Type,
+    pub(crate) throws: Vec<Type>,
     pub(crate) body: FunctionBody,
     pub(crate) is_static: bool,
     pub(crate) line: usize,
@@ -155,6 +170,17 @@ pub(crate) struct MatchArm {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct CatchClause {
+    pub(crate) error_name: String,
+    pub(crate) error_type: String,
+    pub(crate) variant: Option<String>,
+    pub(crate) bindings: Vec<PatternBinding>,
+    pub(crate) body: Vec<Statement>,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Expr {
     pub(crate) kind: ExprKind,
     pub(crate) line: usize,
@@ -189,6 +215,9 @@ pub(crate) enum ExprKind {
     Match {
         target: Box<Expr>,
         arms: Vec<MatchArm>,
+    },
+    Propagate {
+        value: Box<Expr>,
     },
     StructLiteral {
         name: String,
@@ -232,6 +261,7 @@ pub(crate) enum Statement {
         name: String,
         parameters: Vec<Parameter>,
         return_type: Type,
+        throws: Vec<Type>,
         body: FunctionBody,
         line: usize,
         column: usize,
@@ -259,6 +289,17 @@ pub(crate) enum Statement {
     },
     Return {
         value: Option<Expr>,
+        line: usize,
+        column: usize,
+    },
+    Raise {
+        value: Expr,
+        line: usize,
+        column: usize,
+    },
+    Try {
+        body: Vec<Statement>,
+        catches: Vec<CatchClause>,
         line: usize,
         column: usize,
     },

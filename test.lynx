@@ -279,6 +279,34 @@ fun describeEither(value: Either<Number, String>): String {
 val left: Either<Number, String> = Either.Left(42)
 val right: Either<Number, String> = Either.Right("ok")
 
+// Проверяемые ошибки, распространение, контекст и обработка варианта enum.
+enum ParseError {
+    InvalidNumber(String),
+}
+
+fun parseNumber(text: String): Number throws { ParseError } {
+    if text == "42" {
+        return 42
+    }
+    raise ParseError.InvalidNumber(text)
+}
+
+fun loadNumber(text: String): Number throws { ParseError } {
+    return parseNumber(text).context("loading number")?
+}
+
+fun describeNumber(text: String): String {
+    try {
+        val number = loadNumber(text)
+        return "Parsed number: " + toString(number)
+    } catch (error: ParseError.InvalidNumber(value)) {
+        return "Invalid number: " + value
+    }
+}
+
+val validNumberDescription = describeNumber("42")
+val invalidNumberDescription = describeNumber("wrong")
+
 // Результаты примеров и встроенные println/toString.
 println(greeting)
 println("Arithmetic: " + toString(arithmetic))
@@ -317,3 +345,5 @@ println(describeMove(move))
 println(describeMove(write))
 println(describeEither(left))
 println(describeEither(right))
+println(validNumberDescription)
+println(invalidNumberDescription)

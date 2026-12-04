@@ -1,6 +1,7 @@
 use super::ast::{
-    Argument, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
-    Parameter, Pattern, PatternBinding, Statement, Type, TypeField, TypeInitializer, TypeMethod,
+    Argument, CatchClause, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody,
+    MatchArm, Parameter, Pattern, PatternBinding, Statement, Type, TypeField, TypeInitializer,
+    TypeMethod,
 };
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
@@ -86,6 +87,17 @@ impl Parser {
             self.parse_enum()
         } else if self.at("fun") {
             self.parse_function()
+        } else if self.at("raise") {
+            let keyword = self.advance().clone();
+            let value = self.parse_expression(0)?;
+            self.finish_statement()?;
+            Ok(Statement::Raise {
+                value,
+                line: keyword.line,
+                column: keyword.column,
+            })
+        } else if self.at("try") {
+            self.parse_try()
         } else if self.at("return") {
             let keyword = self.advance().clone();
             let value = if self.at(";")
@@ -278,6 +290,24 @@ impl Parser {
         })
     }
 
+    fn parse_throws(&mut self) -> Result<Vec<Type>, CompileError> {
+        if !self.consume("throws") {
+            return Ok(Vec::new());
+        }
+        self.expect("{")?;
+        let mut errors = Vec::new();
+        if !self.consume("}") {
+            loop {
+                errors.push(self.parse_type()?);
+                if self.consume("}") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        Ok(errors)
+    }
+
     fn parse_type_method(&mut self, is_static: bool) -> Result<TypeMethod, CompileError> {
         let keyword = self.advance().clone();
         let name = self.expect_identifier()?;
@@ -287,6 +317,7 @@ impl Parser {
         } else {
             Type::Void
         };
+        let throws = self.parse_throws()?;
         let body = if self.at("{") {
             match self.parse_block()? {
                 Statement::Block(statements) => FunctionBody::Block(statements),
@@ -302,6 +333,7 @@ impl Parser {
             name: name.text,
             parameters,
             return_type,
+            throws,
             body,
             is_static,
             line: keyword.line,
@@ -464,6 +496,7 @@ impl Parser {
         } else {
             Type::Void
         };
+        let throws = self.parse_throws()?;
         let body = if self.at("{") {
             match self.parse_block()? {
                 Statement::Block(statements) => FunctionBody::Block(statements),
@@ -479,6 +512,7 @@ impl Parser {
             name: name.text,
             parameters,
             return_type,
+            throws,
             body,
             line: keyword.line,
             column: keyword.column,
@@ -532,6 +566,105 @@ impl Parser {
             }
         }
         Ok(parameters)
+    }
+
+    fn parse_try(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.advance().clone();
+        let body = match self.parse_block()? {
+            Statement::Block(statements) => statements,
+            _ => unreachable!(),
+        };
+        let mut catches = Vec::new();
+        while self.consume("catch") {
+            self.expect("(")?;
+            let error_name = self.expect_identifier()?;
+            self.expect(":")?;
+            let error_type = self.expect_identifier()?;
+            let variant = if self.consume(".") {
+                Some(self.expect_identifier()?.text)
+            } else {
+                None
+            };
+            let mut bindings = Vec::new();
+            if self.consume("(") {
+                if !self.consume(")") {
+                    loop {
+                        let binding = self.expect_identifier()?;
+                        bindings.push(PatternBinding {
+                            field: None,
+                            name: if binding.text == "_" {
+                                None
+                            } else {
+                                Some(binding.text)
+                            },
+                            line: binding.line,
+                            column: binding.column,
+                        });
+                        if self.consume(")") {
+                            break;
+                        }
+                        self.expect(",")?;
+                    }
+                }
+            } else if self.consume("{") {
+                while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+                    let field = self.expect_identifier()?;
+                    let binding = if self.consume("=") {
+                        self.expect_identifier()?
+                    } else {
+                        field.clone()
+                    };
+                    bindings.push(PatternBinding {
+                        field: Some(field.text),
+                        name: if binding.text == "_" {
+                            None
+                        } else {
+                            Some(binding.text)
+                        },
+                        line: field.line,
+                        column: field.column,
+                    });
+                    if !self.consume(",") {
+                        break;
+                    }
+                }
+                self.expect("}")?;
+            }
+            self.expect(")")?;
+            if variant.is_none() && !bindings.is_empty() {
+                return Err(CompileError::new(
+                    "catch bindings require an enum variant",
+                    error_name.line,
+                    error_name.column,
+                ));
+            }
+            let catch_body = match self.parse_block()? {
+                Statement::Block(statements) => statements,
+                _ => unreachable!(),
+            };
+            catches.push(CatchClause {
+                error_name: error_name.text,
+                error_type: error_type.text,
+                variant,
+                bindings,
+                body: catch_body,
+                line: error_type.line,
+                column: error_type.column,
+            });
+        }
+        if catches.is_empty() {
+            return Err(CompileError::new(
+                "try requires at least one catch clause",
+                keyword.line,
+                keyword.column,
+            ));
+        }
+        Ok(Statement::Try {
+            body,
+            catches,
+            line: keyword.line,
+            column: keyword.column,
+        })
     }
 
     fn parse_if_statement(&mut self) -> Result<Statement, CompileError> {
@@ -660,9 +793,12 @@ impl Parser {
                 }
             }
             self.expect("->")?;
+            let result = self.parse_type()?;
+            let throws = self.parse_throws()?;
             Type::Function {
                 parameters,
-                result: Box::new(self.parse_type()?),
+                result: Box::new(result),
+                throws,
             }
         } else {
             let name = self.expect_identifier()?;
@@ -934,6 +1070,16 @@ impl Parser {
                     kind: ExprKind::Property {
                         target: Box::new(expression),
                         name: name.text,
+                    },
+                    line,
+                    column,
+                };
+            } else if self.consume("?") {
+                let line = expression.line;
+                let column = expression.column;
+                expression = Expr {
+                    kind: ExprKind::Propagate {
+                        value: Box::new(expression),
                     },
                     line,
                     column,
