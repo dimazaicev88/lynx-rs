@@ -65,7 +65,51 @@ impl Generator {
                 then_branch,
                 else_branch,
             } => self.if_statement(condition, then_branch, else_branch.as_deref(), false),
+            Statement::For {
+                initializer,
+                condition,
+                post,
+                body,
+            } => self.for_statement(
+                initializer.as_deref(),
+                condition.as_ref(),
+                post.as_deref(),
+                body,
+            ),
+            Statement::Break { .. } => self.output.push_str(&format!("{padding}break;\n")),
+            Statement::Continue { .. } => {
+                self.output.push_str(&format!("{padding}continue;\n"));
+            }
         }
+    }
+
+    fn for_statement(
+        &mut self,
+        initializer: Option<&Statement>,
+        condition: Option<&Expr>,
+        post: Option<&Statement>,
+        body: &[Statement],
+    ) {
+        let padding = "    ".repeat(self.indent);
+        self.output.push_str(&padding);
+        if initializer.is_none() && post.is_none() {
+            let condition = condition
+                .map(|condition| expression(condition, 0))
+                .unwrap_or_else(|| "true".to_string());
+            self.output.push_str(&format!("while ({condition}) {{\n"));
+        } else {
+            let initializer = initializer.map(for_component).unwrap_or_default();
+            let condition = condition
+                .map(|condition| expression(condition, 0))
+                .unwrap_or_default();
+            let post = post.map(for_component).unwrap_or_default();
+            self.output
+                .push_str(&format!("for ({initializer}; {condition}; {post}) {{\n"));
+        }
+        self.indent += 1;
+        self.statements(body);
+        self.indent -= 1;
+        self.output.push_str(&format!("{padding}}}\n"));
     }
 
     fn if_statement(
@@ -115,6 +159,29 @@ impl Generator {
             }
         }
         self.output.push('\n');
+    }
+}
+
+fn for_component(statement: &Statement) -> String {
+    match statement {
+        Statement::Declaration {
+            name,
+            mutable,
+            initializer,
+            ..
+        } => {
+            let keyword = if *mutable { "let" } else { "const" };
+            let initializer = initializer
+                .as_ref()
+                .map(|initializer| format!(" = {}", expression(initializer, 0)))
+                .unwrap_or_default();
+            format!("{keyword} {name}{initializer}")
+        }
+        Statement::Assignment { name, value, .. } => {
+            format!("{name} = {}", expression(value, 0))
+        }
+        Statement::Expression(expr) => expression(expr, 0),
+        _ => unreachable!(),
     }
 }
 

@@ -90,4 +90,18 @@ pub(crate) enum Statement {
         then_branch: Vec<Statement>,
         else_branch: Option<Box<Statement>>,
     },
+    For {
+        initializer: Option<Box<Statement>>,
+        condition: Option<Expr>,
+        post: Option<Box<Statement>>,
+        body: Vec<Statement>,
+    },
+    Break {
+        line: usize,
+        column: usize,
+    },
+    Continue {
+        line: usize,
+        column: usize,
+    },
 }

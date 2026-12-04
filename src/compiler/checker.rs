@@ -12,12 +12,14 @@ struct Variable {
 
 pub(crate) struct Checker {
     scopes: Vec<HashMap<String, Variable>>,
+    loop_depth: usize,
 }
 
 impl Checker {
     pub(crate) fn new() -> Self {
         Self {
             scopes: vec![HashMap::new()],
+            loop_depth: 0,
         }
     }
 
@@ -154,7 +156,95 @@ impl Checker {
                 }
                 Ok(())
             }
+            Statement::For {
+                initializer,
+                condition,
+                post,
+                body,
+            } => self.check_for(
+                initializer.as_deref(),
+                condition.as_ref(),
+                post.as_deref(),
+                body,
+            ),
+            Statement::Break { line, column } => {
+                if self.loop_depth == 0 {
+                    Err(CompileError::new(
+                        "break can only be used inside a loop",
+                        *line,
+                        *column,
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
+            Statement::Continue { line, column } => {
+                if self.loop_depth == 0 {
+                    Err(CompileError::new(
+                        "continue can only be used inside a loop",
+                        *line,
+                        *column,
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
         }
+    }
+
+    fn check_for(
+        &mut self,
+        initializer: Option<&Statement>,
+        condition: Option<&Expr>,
+        post: Option<&Statement>,
+        body: &[Statement],
+    ) -> Result<(), CompileError> {
+        self.scopes.push(HashMap::new());
+        let result = (|| {
+            if let Some(initializer) = initializer {
+                self.check_statement(initializer)?;
+            }
+            if let Some(condition) = condition {
+                let condition_type = self.check_expression(condition, None)?;
+                if condition_type != Type::Boolean && condition_type != Type::Any {
+                    return Err(CompileError::new(
+                        format!("for condition must be Boolean, found {condition_type}"),
+                        condition.line,
+                        condition.column,
+                    ));
+                }
+            }
+
+            let initial_scopes = self.scopes.clone();
+            self.loop_depth += 1;
+            let body_result = self.check_block(body);
+            self.loop_depth -= 1;
+            body_result?;
+            self.scopes = initial_scopes.clone();
+
+            if let Some(post) = post {
+                match post {
+                    Statement::Assignment { .. } => self.check_statement(post)?,
+                    Statement::Expression(expression)
+                        if matches!(&expression.kind, ExprKind::Call { .. }) =>
+                    {
+                        self.check_statement(post)?;
+                    }
+                    Statement::Expression(expression) => {
+                        return Err(CompileError::new(
+                            "for post-statement must be an assignment or function call",
+                            expression.line,
+                            expression.column,
+                        ));
+                    }
+                    _ => unreachable!(),
+                }
+                self.scopes = initial_scopes;
+            }
+            Ok(())
+        })();
+        self.scopes.pop();
+        result
     }
 
     fn check_block(&mut self, statements: &[Statement]) -> Result<(), CompileError> {

@@ -190,4 +190,105 @@ mod tests {
             "let value;\nif (false) {\n    value = 1;\n} else if (true) {\n    value = 2;\n} else {\n    value = 3;\n}\nconst copy = value;\n",
         );
     }
+
+    #[test]
+    fn generates_condition_for_loop() {
+        assert_transpiles(
+            "var i = 0\nfor i < 3 {\n    i = i + 1\n}",
+            "let i = 0;\nwhile (i < 3) {\n    i = i + 1;\n}\n",
+        );
+    }
+
+    #[test]
+    fn generates_infinite_for_loop() {
+        assert_transpiles(
+            "for {\n    break\n}",
+            "while (true) {\n    break;\n}\n",
+        );
+    }
+
+    #[test]
+    fn generates_three_part_for_loop() {
+        assert_transpiles(
+            "for var i = 0; i < 3; i = i + 1 {\n    println(toString(i))\n}",
+            "for (let i = 0; i < 3; i = i + 1) {\n    console.log(String(i));\n}\n",
+        );
+    }
+
+    #[test]
+    fn supports_empty_for_condition_and_post_call() {
+        assert_transpiles(
+            "for var i = 0;; println(toString(i)) {\n    if i >= 2 {\n        break\n    }\n    i = i + 1\n}",
+            "for (let i = 0; ; console.log(String(i))) {\n    if (i >= 2) {\n        break;\n    }\n    i = i + 1;\n}\n",
+        );
+    }
+
+    #[test]
+    fn generates_break_and_continue_inside_nested_if() {
+        assert_transpiles(
+            "for true {\n    if true {\n        continue\n    }\n    if false {\n        break\n    }\n}",
+            "while (true) {\n    if (true) {\n        continue;\n    }\n    if (false) {\n        break;\n    }\n}\n",
+        );
+    }
+
+    #[test]
+    fn rejects_non_boolean_for_condition() {
+        assert_compile_error(
+            "for 1 {}",
+            "for condition must be Boolean, found Number",
+        );
+    }
+
+    #[test]
+    fn rejects_break_outside_loop() {
+        assert_compile_error("break", "break can only be used inside a loop");
+    }
+
+    #[test]
+    fn rejects_continue_outside_loop() {
+        assert_compile_error(
+            "continue",
+            "continue can only be used inside a loop",
+        );
+    }
+
+    #[test]
+    fn for_initializer_variable_is_scoped_to_loop() {
+        assert_compile_error(
+            "for var i = 0; i < 3; i = i + 1 {}\nprintln(i)",
+            "unknown variable `i`",
+        );
+    }
+
+    #[test]
+    fn for_body_has_separate_scope() {
+        assert_compile_error(
+            "for {\n    val inside = 1\n    break\n}\nprintln(inside)",
+            "unknown variable `inside`",
+        );
+    }
+
+    #[test]
+    fn for_body_assignment_does_not_guarantee_initialization() {
+        assert_compile_error(
+            "var value: Number\nfor false {\n    value = 1\n}\nval copy = value",
+            "variable `value` is used before initialization",
+        );
+    }
+
+    #[test]
+    fn for_initializer_assignment_initializes_var() {
+        assert_transpiles(
+            "var i: Number\nfor i = 0; i < 1; i = i + 1 {}\nval copy = i",
+            "let i;\nfor (i = 0; i < 1; i = i + 1) {\n}\nconst copy = i;\n",
+        );
+    }
+
+    #[test]
+    fn rejects_expression_as_for_post_statement() {
+        assert_compile_error(
+            "for var i = 0; i < 3; i + 1 {}",
+            "for post-statement must be an assignment or function call",
+        );
+    }
 }

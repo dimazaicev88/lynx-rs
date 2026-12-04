@@ -77,11 +77,30 @@ impl Parser {
     fn parse_statement(&mut self) -> Result<Statement, CompileError> {
         if self.at("if") {
             self.parse_if_statement()
+        } else if self.at("for") {
+            self.parse_for_statement()
+        } else if self.at("break") || self.at("continue") {
+            let keyword = self.advance().clone();
+            self.finish_statement()?;
+            let (line, column) = (keyword.line, keyword.column);
+            if keyword.text == "break" {
+                Ok(Statement::Break { line, column })
+            } else {
+                Ok(Statement::Continue { line, column })
+            }
         } else if self.at("val") || self.at("var") {
             self.parse_declaration()
         } else if self.at("{") {
             self.parse_block()
-        } else if self.at_kind(TokenKind::Ident)
+        } else {
+            let statement = self.parse_simple_statement()?;
+            self.finish_statement()?;
+            Ok(statement)
+        }
+    }
+
+    fn parse_simple_statement(&mut self) -> Result<Statement, CompileError> {
+        if self.at_kind(TokenKind::Ident)
             && self
                 .tokens
                 .get(self.position + 1)
@@ -90,7 +109,6 @@ impl Parser {
             let name = self.advance().clone();
             self.advance();
             let value = self.parse_expression(0)?;
-            self.finish_statement()?;
             Ok(Statement::Assignment {
                 name: name.text,
                 value,
@@ -98,9 +116,68 @@ impl Parser {
                 column: name.column,
             })
         } else {
-            let expression = self.parse_expression(0)?;
-            self.finish_statement()?;
-            Ok(Statement::Expression(expression))
+            Ok(Statement::Expression(self.parse_expression(0)?))
+        }
+    }
+
+    fn parse_for_statement(&mut self) -> Result<Statement, CompileError> {
+        self.expect("for")?;
+        if self.at("{") {
+            return Ok(Statement::For {
+                initializer: None,
+                condition: None,
+                post: None,
+                body: self.parse_for_body()?,
+            });
+        }
+
+        let initializer = if self.consume(";") {
+            None
+        } else if self.at("val") || self.at("var") {
+            let declaration = self.parse_declaration_statement()?;
+            self.expect(";")?;
+            Some(Box::new(declaration))
+        } else {
+            let statement = self.parse_simple_statement()?;
+            if self.consume(";") {
+                Some(Box::new(statement))
+            } else {
+                let Statement::Expression(condition) = statement else {
+                    return Err(self.error_current("expected `;` after for initializer"));
+                };
+                return Ok(Statement::For {
+                    initializer: None,
+                    condition: Some(condition),
+                    post: None,
+                    body: self.parse_for_body()?,
+                });
+            }
+        };
+
+        let condition = if self.consume(";") {
+            None
+        } else {
+            let condition = self.parse_expression(0)?;
+            self.expect(";")?;
+            Some(condition)
+        };
+        let post = if self.at("{") {
+            None
+        } else {
+            Some(Box::new(self.parse_simple_statement()?))
+        };
+        Ok(Statement::For {
+            initializer,
+            condition,
+            post,
+            body: self.parse_for_body()?,
+        })
+    }
+
+    fn parse_for_body(&mut self) -> Result<Vec<Statement>, CompileError> {
+        match self.parse_block()? {
+            Statement::Block(statements) => Ok(statements),
+            _ => unreachable!(),
         }
     }
 
@@ -140,6 +217,12 @@ impl Parser {
     }
 
     fn parse_declaration(&mut self) -> Result<Statement, CompileError> {
+        let declaration = self.parse_declaration_statement()?;
+        self.finish_statement()?;
+        Ok(declaration)
+    }
+
+    fn parse_declaration_statement(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let mutable = keyword.text == "var";
         let name = self.expect_identifier()?;
@@ -182,7 +265,6 @@ impl Parser {
             ));
         }
 
-        self.finish_statement()?;
         Ok(Statement::Declaration {
             name: name.text,
             mutable,

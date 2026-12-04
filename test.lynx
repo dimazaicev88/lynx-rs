@@ -1,0 +1,5 @@
+var a = true true
+
+if a {
+   val b=10
+}
