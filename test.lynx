@@ -216,21 +216,35 @@ type Box<T> {
 val numberBox = Box { value: 42 }
 val boxedNumber: Number = numberBox.value
 
+contract Boxed<T> {
+    value: T
+    fun get(): T = self.value
+}
+
+extend type Box<T> : Boxed<T> {}
+
+fun readBoxed(value: Boxed<Number>): Number = value.get()
+val genericContractValue = readBoxed(numberBox)
+
 type File
 val file = File {}
 
-// Планируемые контракты: компилятор пока не поддерживает contract.
-/*
+// Контракты, наследование и default-метод.
 contract Named {
+    name: String
     fun describe(): String
 }
 
-extend type User : Named {
-    fun describe(): String = "named " + self.name
+contract Serializable : Named {
+    fun serialize(): String = self.describe()
 }
 
-val description = user.describe()
-*/
+extend type User : Serializable {}
+
+fun renderNamed(value: Named): String = value.describe()
+
+val contractDescription = renderNamed(user)
+val serializedUser = user.serialize()
 
 // Все формы вариантов enum.
 enum Message {
@@ -292,7 +306,7 @@ fun parseNumber(text: String): Number throws { ParseError } {
 }
 
 fun loadNumber(text: String): Number throws { ParseError } {
-    return parseNumber(text).context("loading number")?
+    return parseNumber(text).error("loading number")?
 }
 
 fun describeNumber(text: String): String {
@@ -347,3 +361,6 @@ println(describeEither(left))
 println(describeEither(right))
 println(validNumberDescription)
 println(invalidNumberDescription)
+println(contractDescription)
+println(serializedUser)
+println("Generic contract: " + toString(genericContractValue))

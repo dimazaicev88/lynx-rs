@@ -97,13 +97,15 @@ const customGreeting = makeGreeting("world");
 - составные типы `type` с изменяемыми и неизменяемыми полями, значениями по
   умолчанию, generic-параметрами и литералами `Type { field: value }`;
 - блоки `extend type` с инициализаторами, методами экземпляра и static-методами;
-- проверяемые ошибки через `throws`, `raise`, `?`, `.context(...)` и `try`/`catch`;
+- контракты со свойствами, наследованием, generic-параметрами, abstract- и
+  default-методами;
+- проверяемые ошибки через `throws`, `raise`, `?`, `.error(...)` и `try`/`catch`;
 - арифметику, сравнения, логические операторы, массивы и безопасную индексацию;
 - встроенные функции `println` и `toString`;
 - вложенные области видимости и диагностику с указанием позиции в исходнике.
 
-`contract` и импорты пока не реализованы. Соответствующие разделы ниже описывают
-планируемые возможности.
+Импорты пока не реализованы. Соответствующий раздел ниже описывает планируемую
+возможность.
 
 ## Командная строка
 
@@ -1171,7 +1173,7 @@ JS-движка, выравнивания объектов и количеств
 
 ## Возврат ошибок из функций
 
-> `throws`, `raise`, `try`/`catch`, `.context(...)` и оператор распространения
+> `throws`, `raise`, `try`/`catch`, `.error(...)` и оператор распространения
 > ошибки `?` поддерживаются. В JavaScript ошибки представляются исключениями:
 > `raise` преобразуется в `throw`, а аннотации `throws` стираются.
 
@@ -1225,8 +1227,8 @@ type Config {
 }
 
 fun load(path: String): Config throws { IoError, ParseError, ConfigError } {
-  val text = readFile(path).context("reading config")?
-  val port = parseInt(findField(text, "port")).context("parsing port")?
+  val text = readFile(path).error("reading config")?
+  val port = parseInt(findField(text, "port")).error("parsing port")?
 
   if port < 1 || port > 65535 {
     raise ConfigError.InvalidPort(port)
@@ -1274,16 +1276,16 @@ val text = readFile(path)?
 
 ### Контекст ошибки
 
-Метод `.context(message)` добавляет человекочитаемое описание к возможной
+Метод `.error(message)` добавляет человекочитаемое описание к возможной
 ошибке, сохраняя её исходный тип:
 
 ```lynx
-val text = readFile(path).context("reading config")?
-val port = parseInt(input).context("parsing port")?
+val text = readFile(path).error("reading config")?
+val port = parseInt(input).error("parsing port")?
 ```
 
 При ошибке `readFile` наружу распространяется исходная `IoError`, дополненная
-контекстом `reading config`. Несколько вложенных вызовов `.context(...)` образуют
+контекстом `reading config`. Несколько вложенных вызовов `.error(...)` образуют
 цепочку контекстов; вариант ошибки и её данные при этом не меняются.
 
 ### Обработка через `try`/`catch`
@@ -1310,8 +1312,8 @@ try {
 
 ## ООП
 
-> `type` и `extend type` поддерживаются. `contract` и реализация контрактов через
-> `extend type Type : Contract` описаны как планируемые возможности.
+> `type`, `extend type` и `contract` поддерживаются. Реализация контракта
+> объявляется через `extend type Type : Contract`.
 
 `type`, `extend type` и `contract` могут быть generic.
 
@@ -1504,20 +1506,23 @@ class User {
 
 ```lynx
 contract Named {
-  
-  fun describe(): String 
+  name: String
+  fun describe(): String
 }
 
-contract Serializable {
-  fun serialize(): String
+contract Serializable : Named {
+  fun serialize(): String = self.describe()
 }
 
-extend type User : Named {
+extend type User : Serializable {
   fun describe(): String = "named " + self.name
 }
 
+fun render(value: Named): String = value.describe()
+
 val user = User("Lynx", 3)
 val description = user.describe() // "named Lynx"
+val rendered = render(user) // User можно передать как Named
 ```
 
 Контракт также может иметь generic-параметры и использовать их в сигнатурах
@@ -1532,6 +1537,10 @@ contract Repository<T> {
 
 Правила:
 
+- контракт наследует свойства и методы родительских контрактов; реализация
+  дочернего контракта автоматически является реализацией родительских;
+- конкретный тип можно присваивать переменной и передавать в параметр реализованного
+  контракта; доступ к полям и методам контракта сохраняется;
 - методы с телом можно не переопределять; методы без тела тип обязан
   реализовать; ключевое слово `override` при реализации или переопределении
   методов контракта не используется;

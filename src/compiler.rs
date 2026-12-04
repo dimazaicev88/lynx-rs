@@ -614,6 +614,66 @@ mod tests {
     }
 
     #[test]
+    fn generates_contract_default_methods_with_inheritance() {
+        assert_transpiles(
+            "contract Named {\n    name: String\n    fun describe(): String = \"named \" + self.name\n}\ncontract Serializable : Named {\n    fun serialize(): String = self.describe()\n}\ntype User {\n    name: String\n}\nextend type User : Serializable {}\nval user = User { name: \"Lynx\" }\nfun render(value: Named): String = value.describe()\nprintln(render(user))\nprintln(user.serialize())",
+            "class User {\n    constructor(name) {\n        this.name = name;\n    }\n    describe() {\n        return \"named \" + this.name;\n    }\n    serialize() {\n        return this.describe();\n    }\n}\nconst user = new User(\"Lynx\");\nfunction render(value) {\n    return value.describe();\n}\nconsole.log(render(user));\nconsole.log(user.serialize());\n",
+        );
+    }
+
+    #[test]
+    fn supports_generic_contracts() {
+        assert_transpiles(
+            "contract Boxed<T> {\n    value: T\n    fun get(): T = self.value\n}\ntype Box<T> {\n    value: T\n}\nextend type Box<T> : Boxed<T> {}\nval box = Box { value: 42 }\nfun read(value: Boxed<Number>): Number = value.get()\nprintln(toString(read(box)))",
+            "class Box {\n    constructor(value) {\n        this.value = value;\n    }\n    get() {\n        return this.value;\n    }\n}\nconst box = new Box(42);\nfunction read(value) {\n    return value.get();\n}\nconsole.log(String(read(box)));\n",
+        );
+    }
+
+    #[test]
+    fn concrete_method_overrides_contract_default() {
+        assert_generated_contains(
+            "contract Named {\n    fun describe(): String = \"default\"\n}\ntype User {}\nextend type User : Named {\n    fun describe(): String = \"custom\"\n}\nval user = User {}\nprintln(user.describe())",
+            "describe() {\n        return \"custom\";",
+        );
+    }
+
+    #[test]
+    fn rejects_missing_contract_members() {
+        for (source, message) in [
+            (
+                "contract Named { fun describe(): String }\ntype User {}\nextend type User : Named {}",
+                "type `User` does not implement method `describe` required by contract `Named`",
+            ),
+            (
+                "contract Named { name: String }\ntype User {}\nextend type User : Named {}",
+                "type `User` does not provide property `name` required by contract `Named`",
+            ),
+            (
+                "contract Named { fun describe(): String }\ntype User {}\nextend type User : Named {\n    fun describe(): Number = 42\n}",
+                "method `describe` of type `User` has an incompatible contract signature",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn rejects_conflicting_contract_default_methods() {
+        assert_compile_error(
+            "contract First { fun value(): Number = 1 }\ncontract Second { fun value(): Number = 2 }\ntype Empty\nextend type Empty : First, Second {}",
+            "conflicting default implementations of method `value` for type `Empty`",
+        );
+    }
+
+    #[test]
+    fn rejects_cyclic_contract_inheritance() {
+        assert_compile_error(
+            "contract First : Second {}\ncontract Second : First {}",
+            "cyclic contract inheritance involving",
+        );
+    }
+
+    #[test]
     fn generates_enum_variant_classes_and_unit_singleton() {
         assert_transpiles(
             "enum Result {\n    Ok(Number),\n    Err(String),\n    Empty,\n}",
@@ -742,10 +802,10 @@ mod tests {
     }
 
     #[test]
-    fn generates_context_error_wrapper() {
-        let source = "enum ParseError { InvalidNumber(String) }\nfun parse(): Number throws { ParseError } {\n    raise ParseError.InvalidNumber(\"x\")\n}\nfun load(): Number throws { ParseError } {\n    return parse().context(\"loading\")?\n}";
-        assert_generated_contains(source, "function $context(action, message)");
-        assert_generated_contains(source, "$context(() => parse(), \"loading\")");
+    fn generates_error_context_wrapper() {
+        let source = "enum ParseError { InvalidNumber(String) }\nfun parse(): Number throws { ParseError } {\n    raise ParseError.InvalidNumber(\"x\")\n}\nfun load(): Number throws { ParseError } {\n    return parse().error(\"loading\")?\n}";
+        assert_generated_contains(source, "function $withError(action, message)");
+        assert_generated_contains(source, "$withError(() => parse(), \"loading\")");
     }
 
     #[test]

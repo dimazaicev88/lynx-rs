@@ -90,6 +90,7 @@ pub(crate) struct Argument {
 pub(crate) enum FunctionBody {
     Block(Vec<Statement>),
     Expression(Expr),
+    Abstract,
 }
 
 #[derive(Clone, Debug)]
@@ -235,9 +236,19 @@ pub(crate) enum ExprKind {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Statement {
+    Contract {
+        name: String,
+        type_parameters: Vec<String>,
+        parents: Vec<Type>,
+        properties: Vec<TypeField>,
+        methods: Vec<TypeMethod>,
+        line: usize,
+        column: usize,
+    },
     ExtendType {
         name: String,
         type_parameters: Vec<String>,
+        contracts: Vec<Type>,
         initializer: Option<TypeInitializer>,
         methods: Vec<TypeMethod>,
         line: usize,

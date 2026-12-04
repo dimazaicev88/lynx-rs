@@ -36,11 +36,21 @@ impl Callable {
 }
 
 #[derive(Clone)]
+struct ContractInfo {
+    type_parameters: Vec<String>,
+    parents: Vec<Type>,
+    properties: Vec<TypeField>,
+    methods: HashMap<String, TypeMethod>,
+}
+
+#[derive(Clone)]
 struct TypeInfo {
     type_parameters: Vec<String>,
     fields: Vec<TypeField>,
     initializer: Option<TypeInitializer>,
     methods: HashMap<String, TypeMethod>,
+    default_methods: HashMap<String, String>,
+    implemented_contracts: Vec<Type>,
 }
 
 #[derive(Clone)]
@@ -60,6 +70,7 @@ struct Variable {
 pub(crate) struct Checker {
     scopes: Vec<HashMap<String, Variable>>,
     types: HashMap<String, TypeInfo>,
+    contracts: HashMap<String, ContractInfo>,
     enums: HashMap<String, EnumInfo>,
     loop_depth: usize,
     return_type: Option<Type>,
@@ -75,6 +86,7 @@ impl Checker {
         let mut checker = Self {
             scopes: vec![HashMap::new()],
             types: HashMap::new(),
+            contracts: HashMap::new(),
             enums: HashMap::new(),
             loop_depth: 0,
             return_type: None,
@@ -121,6 +133,7 @@ impl Checker {
                 continue;
             };
             if self.types.contains_key(name)
+                || self.contracts.contains_key(name)
                 || self.enums.contains_key(name)
                 || self.scopes[0].contains_key(name)
             {
@@ -147,6 +160,69 @@ impl Checker {
                     fields: fields.clone(),
                     initializer: None,
                     methods: HashMap::new(),
+                    default_methods: HashMap::new(),
+                    implemented_contracts: Vec::new(),
+                },
+            );
+        }
+
+        for statement in statements {
+            let Statement::Contract {
+                name,
+                type_parameters,
+                parents,
+                properties,
+                methods,
+                line,
+                column,
+            } = statement
+            else {
+                continue;
+            };
+            if self.types.contains_key(name)
+                || self.contracts.contains_key(name)
+                || self.enums.contains_key(name)
+                || self.scopes[0].contains_key(name)
+            {
+                return Err(CompileError::new(
+                    format!("name `{name}` is already declared in this scope"),
+                    *line,
+                    *column,
+                ));
+            }
+            check_unique_names(type_parameters, "type parameter", *line, *column)?;
+            for (index, property) in properties.iter().enumerate() {
+                if properties[..index]
+                    .iter()
+                    .any(|other| other.name == property.name)
+                {
+                    return Err(CompileError::new(
+                        format!("property `{}` is already declared", property.name),
+                        property.line,
+                        property.column,
+                    ));
+                }
+            }
+            let mut method_map = HashMap::new();
+            for method in methods {
+                if method_map
+                    .insert(method.name.clone(), method.clone())
+                    .is_some()
+                {
+                    return Err(CompileError::new(
+                        format!("method `{}` is already declared", method.name),
+                        method.line,
+                        method.column,
+                    ));
+                }
+            }
+            self.contracts.insert(
+                name.clone(),
+                ContractInfo {
+                    type_parameters: type_parameters.clone(),
+                    parents: parents.clone(),
+                    properties: properties.clone(),
+                    methods: method_map,
                 },
             );
         }
@@ -163,6 +239,7 @@ impl Checker {
                 continue;
             };
             if self.types.contains_key(name)
+                || self.contracts.contains_key(name)
                 || self.enums.contains_key(name)
                 || self.scopes[0].contains_key(name)
             {
@@ -206,6 +283,7 @@ impl Checker {
             let Statement::ExtendType {
                 name,
                 type_parameters,
+                contracts,
                 initializer,
                 methods,
                 line,
@@ -253,12 +331,17 @@ impl Checker {
                     ));
                 }
             }
-            let info = self.types.get_mut(name).unwrap();
-            if let Some(initializer) = initializer {
-                info.initializer = Some(initializer.clone());
+            {
+                let info = self.types.get_mut(name).unwrap();
+                if let Some(initializer) = initializer {
+                    info.initializer = Some(initializer.clone());
+                }
+                for method in methods {
+                    info.methods.insert(method.name.clone(), method.clone());
+                }
             }
-            for method in methods {
-                info.methods.insert(method.name.clone(), method.clone());
+            for contract in contracts {
+                self.implement_contract(name, contract, *line, *column)?;
             }
         }
 
@@ -277,6 +360,7 @@ impl Checker {
             };
             if self.scopes[0].contains_key(name)
                 || self.types.contains_key(name)
+                || self.contracts.contains_key(name)
                 || self.enums.contains_key(name)
             {
                 return Err(CompileError::new(
@@ -311,12 +395,253 @@ impl Checker {
 
         for statement in statements {
             match statement {
+                Statement::Contract { .. } => self.check_contract(statement)?,
                 Statement::ExtendType { .. } => self.check_extend_type(statement)?,
                 Statement::Type { .. } => self.check_type_declaration(statement)?,
                 Statement::Function { .. } => self.check_function(statement)?,
                 Statement::Enum { .. } => {}
                 _ => self.check_statement(statement)?,
             }
+        }
+        Ok(())
+    }
+
+    fn check_contract(&mut self, statement: &Statement) -> Result<(), CompileError> {
+        let Statement::Contract {
+            name,
+            type_parameters,
+            properties,
+            methods,
+            line,
+            column,
+            ..
+        } = statement
+        else {
+            unreachable!();
+        };
+        let contract_type = Type::Named {
+            name: name.clone(),
+            arguments: type_parameters
+                .iter()
+                .map(|parameter| Type::Named {
+                    name: parameter.clone(),
+                    arguments: Vec::new(),
+                })
+                .collect(),
+        };
+        let (properties_with_parents, methods_with_parents) =
+            self.collect_contract_members(&contract_type, *line, *column)?;
+        for property in properties {
+            if property.ty == Type::Void {
+                return Err(CompileError::new(
+                    "Void cannot be used as a property type",
+                    property.line,
+                    property.column,
+                ));
+            }
+        }
+        let info = TypeInfo {
+            type_parameters: type_parameters.clone(),
+            fields: properties_with_parents,
+            initializer: None,
+            methods: methods_with_parents
+                .iter()
+                .map(|method| (method.name.clone(), method.clone()))
+                .collect(),
+            default_methods: HashMap::new(),
+            implemented_contracts: Vec::new(),
+        };
+        for method in methods {
+            if matches!(method.body, FunctionBody::Abstract) {
+                continue;
+            }
+            self.check_type_callable(
+                name,
+                &info,
+                &method.parameters,
+                &method.return_type,
+                &method.throws,
+                &method.body,
+                true,
+                false,
+                &method.name,
+                method.line,
+                method.column,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn collect_contract_members(
+        &self,
+        contract: &Type,
+        line: usize,
+        column: usize,
+    ) -> Result<(Vec<TypeField>, Vec<TypeMethod>), CompileError> {
+        self.collect_contract_members_inner(contract, line, column, &mut Vec::new())
+    }
+
+    fn collect_contract_members_inner(
+        &self,
+        contract: &Type,
+        line: usize,
+        column: usize,
+        visiting: &mut Vec<String>,
+    ) -> Result<(Vec<TypeField>, Vec<TypeMethod>), CompileError> {
+        let Type::Named { name, arguments } = contract else {
+            return Err(CompileError::new(
+                format!("expected a contract type, found {contract}"),
+                line,
+                column,
+            ));
+        };
+        let Some(info) = self.contracts.get(name) else {
+            return Err(CompileError::new(
+                format!("unknown contract `{name}`"),
+                line,
+                column,
+            ));
+        };
+        if visiting.contains(name) {
+            return Err(CompileError::new(
+                format!("cyclic contract inheritance involving `{name}`"),
+                line,
+                column,
+            ));
+        }
+        if arguments.len() != info.type_parameters.len() {
+            return Err(CompileError::new(
+                format!("wrong number of generic arguments for contract `{name}`"),
+                line,
+                column,
+            ));
+        }
+        visiting.push(name.clone());
+        let generic_arguments: HashMap<String, Type> = info
+            .type_parameters
+            .iter()
+            .cloned()
+            .zip(arguments.iter().cloned())
+            .collect();
+        let mut properties = Vec::new();
+        let mut methods = Vec::new();
+        for parent in &info.parents {
+            let parent = resolve_generics(parent, &generic_arguments);
+            let (parent_properties, parent_methods) =
+                self.collect_contract_members_inner(&parent, line, column, visiting)?;
+            properties.extend(parent_properties);
+            methods.extend(parent_methods);
+        }
+        for property in &info.properties {
+            let mut property = property.clone();
+            property.ty = resolve_generics(&property.ty, &generic_arguments);
+            properties.retain(|other| other.name != property.name);
+            properties.push(property);
+        }
+        for method in info.methods.values() {
+            let method = resolve_method_generics(method, &generic_arguments);
+            methods.retain(|other| other.name != method.name);
+            methods.push(method);
+        }
+        visiting.pop();
+        Ok((properties, methods))
+    }
+
+    fn implement_contract(
+        &mut self,
+        type_name: &str,
+        contract: &Type,
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        let contract_name = match contract {
+            Type::Named { name, .. } => name.clone(),
+            _ => unreachable!(),
+        };
+        let (properties, methods) = self.collect_contract_members(contract, line, column)?;
+        let info = self.types.get(type_name).unwrap().clone();
+        for property in properties {
+            let Some(field) = info.fields.iter().find(|field| field.name == property.name) else {
+                return Err(CompileError::new(
+                    format!(
+                        "type `{type_name}` does not provide property `{}` required by contract `{contract_name}`",
+                        property.name
+                    ),
+                    property.line,
+                    property.column,
+                ));
+            };
+            if field.ty != property.ty {
+                return Err(CompileError::new(
+                    format!(
+                        "property `{}` has type {}, expected {}",
+                        property.name, field.ty, property.ty
+                    ),
+                    field.line,
+                    field.column,
+                ));
+            }
+        }
+
+        let mut names = methods
+            .iter()
+            .map(|method| method.name.clone())
+            .collect::<Vec<_>>();
+        names.sort();
+        names.dedup();
+        for name in names {
+            let requirements = methods
+                .iter()
+                .filter(|method| method.name == name)
+                .cloned()
+                .collect::<Vec<_>>();
+            let existing = info.methods.get(&name).cloned();
+            let existing_is_default = info.default_methods.contains_key(&name);
+            let defaults = requirements
+                .iter()
+                .filter(|method| !matches!(method.body, FunctionBody::Abstract))
+                .cloned()
+                .collect::<Vec<_>>();
+            let chosen = if let Some(existing) = existing.clone()
+                && (!existing_is_default || defaults.is_empty())
+            {
+                existing
+            } else {
+                if defaults.len() > 1 || (existing_is_default && !defaults.is_empty()) {
+                    return Err(CompileError::new(
+                        format!(
+                            "conflicting default implementations of method `{name}` for type `{type_name}`"
+                        ),
+                        line,
+                        column,
+                    ));
+                }
+                if let Some(method) = defaults.into_iter().next() {
+                    method
+                } else if let Some(existing) = existing {
+                    existing
+                } else {
+                    return Err(CompileError::new(
+                        format!(
+                            "type `{type_name}` does not implement method `{name}` required by contract `{contract_name}`"
+                        ),
+                        line,
+                        column,
+                    ));
+                }
+            };
+            for required in requirements {
+                check_method_signature(type_name, &chosen, &required)?;
+            }
+            let info = self.types.get_mut(type_name).unwrap();
+            if !info.methods.contains_key(&name) {
+                info.methods.insert(name.clone(), chosen);
+                info.default_methods.insert(name, contract_name.clone());
+            }
+        }
+        let info = self.types.get_mut(type_name).unwrap();
+        if !info.implemented_contracts.contains(contract) {
+            info.implemented_contracts.push(contract.clone());
         }
         Ok(())
     }
@@ -438,7 +763,7 @@ impl Checker {
                 }
                 if let Some(default) = &parameter.default {
                     let actual = self.check_expression(default, Some(&parameter.ty))?;
-                    if !is_assignable(&parameter.ty, &actual) {
+                    if !self.is_assignable(&parameter.ty, &actual) {
                         return Err(type_mismatch(&parameter.ty, &actual, default));
                     }
                 }
@@ -477,10 +802,11 @@ impl Checker {
                             expression.column,
                         ));
                     }
-                    if !is_assignable(return_type, &actual) {
+                    if !self.is_assignable(return_type, &actual) {
                         return Err(type_mismatch(return_type, &actual, expression));
                     }
                 }
+                FunctionBody::Abstract => {}
             }
             Ok(())
         })();
@@ -512,7 +838,7 @@ impl Checker {
                         default.column,
                     ));
                 }
-                if !is_assignable(&field.ty, &actual) {
+                if !self.is_assignable(&field.ty, &actual) {
                     return Err(type_mismatch(&field.ty, &actual, default));
                 }
             }
@@ -605,7 +931,7 @@ impl Checker {
                             default.column,
                         ));
                     }
-                    if !is_assignable(&parameter.ty, &actual) {
+                    if !self.is_assignable(&parameter.ty, &actual) {
                         return Err(type_mismatch(&parameter.ty, &actual, default));
                     }
                 }
@@ -645,10 +971,11 @@ impl Checker {
                             expression.column,
                         ));
                     }
-                    if !is_assignable(return_type, &actual) {
+                    if !self.is_assignable(return_type, &actual) {
                         return Err(type_mismatch(return_type, &actual, expression));
                     }
                 }
+                FunctionBody::Abstract => unreachable!(),
             }
             Ok(())
         })();
@@ -667,6 +994,11 @@ impl Checker {
 
     fn check_statement(&mut self, statement: &Statement) -> Result<(), CompileError> {
         match statement {
+            Statement::Contract { line, column, .. } => Err(CompileError::new(
+                "contracts can only be declared at the top level",
+                *line,
+                *column,
+            )),
             Statement::ExtendType { line, column, .. } => Err(CompileError::new(
                 "type extensions can only be declared at the top level",
                 *line,
@@ -696,6 +1028,7 @@ impl Checker {
                 column,
             } => {
                 if self.types.contains_key(name)
+                    || self.contracts.contains_key(name)
                     || self.enums.contains_key(name)
                     || self
                         .lookup(name)
@@ -732,7 +1065,7 @@ impl Checker {
                         ));
                     }
                     if let Some(annotation) = annotation {
-                        if !is_assignable(annotation, &inferred) {
+                        if !self.is_assignable(annotation, &inferred) {
                             return Err(type_mismatch(annotation, &inferred, initializer));
                         }
                         (annotation.clone(), true)
@@ -776,7 +1109,7 @@ impl Checker {
                 }
                 let ty = variable.ty.clone();
                 let value_type = self.check_expression(value, Some(&ty))?;
-                if !is_assignable(&ty, &value_type) {
+                if !self.is_assignable(&ty, &value_type) {
                     return Err(type_mismatch(&ty, &value_type, value));
                 }
                 self.lookup_mut(name).unwrap().initialized = true;
@@ -836,7 +1169,7 @@ impl Checker {
                     .collect();
                 let field_type = resolve_generics(&field.ty, &generic_arguments);
                 let value_type = self.check_expression(value, Some(&field_type))?;
-                if !is_assignable(&field_type, &value_type) {
+                if !self.is_assignable(&field_type, &value_type) {
                     return Err(type_mismatch(&field_type, &value_type, value));
                 }
                 Ok(())
@@ -874,7 +1207,7 @@ impl Checker {
                                 value.column,
                             ));
                         }
-                        if !is_assignable(&return_type, &actual) {
+                        if !self.is_assignable(&return_type, &actual) {
                             return Err(type_mismatch(&return_type, &actual, value));
                         }
                         Ok(())
@@ -1037,6 +1370,92 @@ impl Checker {
         self.scopes.push(HashMap::new());
         let result = self.check_statements(statements);
         self.scopes.pop();
+        result
+    }
+
+    fn is_assignable(&self, target: &Type, source: &Type) -> bool {
+        if is_assignable(target, source) {
+            return true;
+        }
+        let Type::Named {
+            name: contract_name,
+            arguments: contract_arguments,
+        } = target
+        else {
+            return false;
+        };
+        if !self.contracts.contains_key(contract_name) {
+            return false;
+        }
+        match source {
+            Type::Named {
+                name: source_name,
+                arguments: source_arguments,
+            } if self.types.contains_key(source_name) => {
+                let info = self.types.get(source_name).unwrap();
+                let generic_arguments: HashMap<String, Type> = info
+                    .type_parameters
+                    .iter()
+                    .cloned()
+                    .zip(source_arguments.iter().cloned())
+                    .collect();
+                info.implemented_contracts.iter().any(|implemented| {
+                    let implemented = resolve_generics(implemented, &generic_arguments);
+                    self.contract_matches(
+                        &implemented,
+                        contract_name,
+                        contract_arguments,
+                        &mut Vec::new(),
+                    )
+                })
+            }
+            Type::Named {
+                name: source_name,
+                arguments: source_arguments,
+            } if self.contracts.contains_key(source_name) => self.contract_matches(
+                &Type::Named {
+                    name: source_name.clone(),
+                    arguments: source_arguments.clone(),
+                },
+                contract_name,
+                contract_arguments,
+                &mut Vec::new(),
+            ),
+            _ => false,
+        }
+    }
+
+    fn contract_matches(
+        &self,
+        source: &Type,
+        target_name: &str,
+        target_arguments: &[Type],
+        visiting: &mut Vec<String>,
+    ) -> bool {
+        let Type::Named { name, arguments } = source else {
+            return false;
+        };
+        if name == target_name && arguments == target_arguments {
+            return true;
+        }
+        if visiting.contains(name) {
+            return false;
+        }
+        let Some(info) = self.contracts.get(name) else {
+            return false;
+        };
+        visiting.push(name.clone());
+        let generic_arguments: HashMap<String, Type> = info
+            .type_parameters
+            .iter()
+            .cloned()
+            .zip(arguments.iter().cloned())
+            .collect();
+        let result = info.parents.iter().any(|parent| {
+            let parent = resolve_generics(parent, &generic_arguments);
+            self.contract_matches(&parent, target_name, target_arguments, visiting)
+        });
+        visiting.pop();
         result
     }
 
@@ -1596,7 +2015,7 @@ impl Checker {
         }
         infer_generics(template, &actual, type_parameters, generic_arguments);
         let resolved = resolve_generics(template, generic_arguments);
-        if !is_assignable(&resolved, &actual)
+        if !self.is_assignable(&resolved, &actual)
             || (resolved != actual && contains_generic_parameter(&resolved, type_parameters))
         {
             return Err(type_mismatch(&resolved, &actual, &argument.value));
@@ -1836,7 +2255,7 @@ impl Checker {
         {
             if arguments.len() != 1 || arguments[0].name.is_some() {
                 return Err(CompileError::new(
-                    "context expects one positional String argument",
+                    "error expects one positional String argument",
                     call.line,
                     call.column,
                 ));
@@ -1873,6 +2292,10 @@ impl Checker {
                     arguments,
                     call,
                 );
+            }
+            if matches!(&receiver_type, Type::Named { name, .. } if self.contracts.contains_key(name))
+            {
+                return self.check_contract_method_call(&receiver_type, name, arguments, call);
             }
         }
         let ExprKind::Variable(name) = &callee.kind else {
@@ -2065,6 +2488,36 @@ impl Checker {
         )
     }
 
+    fn check_contract_method_call(
+        &mut self,
+        receiver: &Type,
+        method_name: &str,
+        arguments: &[Argument],
+        call: &Expr,
+    ) -> Result<Type, CompileError> {
+        let (_, methods) = self.collect_contract_members(receiver, call.line, call.column)?;
+        let Some(method) = methods.iter().find(|method| method.name == method_name) else {
+            return Err(CompileError::new(
+                format!("contract has no method `{method_name}`"),
+                call.line,
+                call.column,
+            ));
+        };
+        let callable = callable_from_parameters(
+            &method.parameters,
+            method.return_type.clone(),
+            method.throws.clone(),
+        );
+        self.check_generic_callable(
+            method_name,
+            &callable,
+            arguments,
+            call,
+            &[],
+            &mut HashMap::new(),
+        )
+    }
+
     fn check_type_method_call(
         &mut self,
         type_name: &str,
@@ -2229,7 +2682,7 @@ impl Checker {
             ));
         }
         if let Some(expected) = expected {
-            if !is_assignable(expected, &actual) {
+            if !self.is_assignable(expected, &actual) {
                 return Err(type_mismatch(expected, &actual, &argument.value));
             }
         }
@@ -2441,6 +2894,23 @@ impl Checker {
                         .collect();
                     return Ok(resolve_generics(&field.ty, &generic_arguments));
                 }
+                if matches!(&target_type, Type::Named { name, .. } if self.contracts.contains_key(name))
+                {
+                    let (properties, _) = self.collect_contract_members(
+                        &target_type,
+                        expression.line,
+                        expression.column,
+                    )?;
+                    let Some(property) = properties.iter().find(|property| property.name == *name)
+                    else {
+                        return Err(CompileError::new(
+                            format!("contract has no property `{name}`"),
+                            expression.line,
+                            expression.column,
+                        ));
+                    };
+                    return Ok(property.ty.clone());
+                }
                 if name == "length" {
                     return match target_type {
                         Type::Array(_) | Type::String | Type::Any => Ok(Type::Number),
@@ -2459,6 +2929,51 @@ impl Checker {
             }
         }
     }
+}
+
+fn resolve_method_generics(method: &TypeMethod, arguments: &HashMap<String, Type>) -> TypeMethod {
+    let mut method = method.clone();
+    for parameter in &mut method.parameters {
+        parameter.ty = resolve_generics(&parameter.ty, arguments);
+    }
+    method.return_type = resolve_generics(&method.return_type, arguments);
+    method.throws = method
+        .throws
+        .iter()
+        .map(|error| resolve_generics(error, arguments))
+        .collect();
+    method
+}
+
+fn check_method_signature(
+    type_name: &str,
+    actual: &TypeMethod,
+    required: &TypeMethod,
+) -> Result<(), CompileError> {
+    let compatible = actual.parameters.len() == required.parameters.len()
+        && actual
+            .parameters
+            .iter()
+            .zip(&required.parameters)
+            .all(|(actual, required)| {
+                actual.name == required.name
+                    && actual.ty == required.ty
+                    && actual.variadic == required.variadic
+                    && actual.default.is_some() == required.default.is_some()
+            })
+        && actual.return_type == required.return_type
+        && actual.throws == required.throws;
+    if compatible {
+        return Ok(());
+    }
+    Err(CompileError::new(
+        format!(
+            "method `{}` of type `{type_name}` has an incompatible contract signature",
+            required.name
+        ),
+        required.line,
+        required.column,
+    ))
 }
 
 fn callable_from_parameters(parameters: &[Parameter], result: Type, throws: Vec<Type>) -> Callable {

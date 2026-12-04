@@ -79,7 +79,9 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, CompileError> {
-        if self.at("extend") {
+        if self.at("contract") {
+            self.parse_contract()
+        } else if self.at("extend") {
             self.parse_extend_type()
         } else if self.at("type") {
             self.parse_type_declaration()
@@ -227,6 +229,72 @@ impl Parser {
         }
     }
 
+    fn parse_contract(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.advance().clone();
+        let name = self.expect_identifier()?;
+        let mut type_parameters = Vec::new();
+        if self.consume("<") {
+            loop {
+                type_parameters.push(self.expect_identifier()?.text);
+                if self.consume(">") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        let mut parents = Vec::new();
+        if self.consume(":") {
+            loop {
+                parents.push(self.parse_type()?);
+                if !self.consume(",") {
+                    break;
+                }
+            }
+        }
+        self.expect("{")?;
+        let mut properties = Vec::new();
+        let mut methods = Vec::new();
+        while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+            while self.consume(";") {}
+            if self.at("}") {
+                break;
+            }
+            if self.at("fun") {
+                methods.push(self.parse_type_method(false, true)?);
+                continue;
+            }
+            let property_name = self.expect_identifier()?;
+            self.expect(":")?;
+            let ty = self.parse_type()?;
+            properties.push(TypeField {
+                name: property_name.text,
+                ty,
+                mutable: false,
+                default: None,
+                line: property_name.line,
+                column: property_name.column,
+            });
+            if !self.consume(",")
+                && !self.consume(";")
+                && !self.at("}")
+                && !self.at("fun")
+                && !self.current().newline_before
+            {
+                return Err(self.error_current("expected a line break between contract members"));
+            }
+        }
+        self.expect("}")?;
+        Ok(Statement::Contract {
+            name: name.text,
+            type_parameters,
+            parents,
+            properties,
+            methods,
+            line: keyword.line,
+            column: keyword.column,
+        })
+    }
+
     fn parse_extend_type(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         self.expect("type")?;
@@ -241,8 +309,14 @@ impl Parser {
                 self.expect(",")?;
             }
         }
-        if self.at(":") {
-            return Err(self.error_current("contract implementations are not supported yet"));
+        let mut contracts = Vec::new();
+        if self.consume(":") {
+            loop {
+                contracts.push(self.parse_type()?);
+                if !self.consume(",") {
+                    break;
+                }
+            }
         }
         self.expect("{")?;
         let mut initializer = None;
@@ -254,7 +328,7 @@ impl Parser {
             }
             let is_static = self.consume("static");
             if self.at("fun") {
-                methods.push(self.parse_type_method(is_static)?);
+                methods.push(self.parse_type_method(is_static, false)?);
             } else if !is_static && self.at("init") {
                 let init_keyword = self.advance().clone();
                 let parameters = self.parse_parameters()?;
@@ -283,6 +357,7 @@ impl Parser {
         Ok(Statement::ExtendType {
             name: name.text,
             type_parameters,
+            contracts,
             initializer,
             methods,
             line: keyword.line,
@@ -308,7 +383,11 @@ impl Parser {
         Ok(errors)
     }
 
-    fn parse_type_method(&mut self, is_static: bool) -> Result<TypeMethod, CompileError> {
+    fn parse_type_method(
+        &mut self,
+        is_static: bool,
+        allow_abstract: bool,
+    ) -> Result<TypeMethod, CompileError> {
         let keyword = self.advance().clone();
         let name = self.expect_identifier()?;
         let parameters = self.parse_parameters()?;
@@ -323,11 +402,15 @@ impl Parser {
                 Statement::Block(statements) => FunctionBody::Block(statements),
                 _ => unreachable!(),
             }
-        } else {
-            self.expect("=")?;
+        } else if self.consume("=") {
             let body = FunctionBody::Expression(self.parse_expression(0)?);
             self.finish_statement()?;
             body
+        } else if allow_abstract {
+            self.finish_statement()?;
+            FunctionBody::Abstract
+        } else {
+            return Err(self.error_current("expected a method body"));
         };
         Ok(TypeMethod {
             name: name.text,

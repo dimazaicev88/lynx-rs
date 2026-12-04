@@ -3,11 +3,18 @@ use std::collections::HashMap;
 
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
-    Parameter, Pattern, Statement, TypeField, TypeInitializer, TypeMethod,
+    Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod,
 };
 use super::parser::binary_precedence;
 
-const CONTEXT_HELPER: &str = "function $context(action, message) {\n    try {\n        return action();\n    } catch (error) {\n        const wrapped = Object.assign(Object.create(Object.getPrototypeOf(error)), error);\n        wrapped.rootCause = error.rootCause ?? error;\n        wrapped.context = error.context === undefined ? [message] : [...error.context, message];\n        throw wrapped;\n    }\n}\n";
+const ERROR_HELPER: &str = "function $withError(action, message) {\n    try {\n        return action();\n    } catch (error) {\n        const wrapped = Object.assign(Object.create(Object.getPrototypeOf(error)), error);\n        wrapped.rootCause = error.rootCause ?? error;\n        wrapped.context = error.context === undefined ? [message] : [...error.context, message];\n        throw wrapped;\n    }\n}\n";
+
+#[derive(Clone)]
+struct ContractDefinition {
+    type_parameters: Vec<String>,
+    parents: Vec<Type>,
+    methods: Vec<TypeMethod>,
+}
 
 #[derive(Clone, Default)]
 struct TypeExtension {
@@ -20,9 +27,10 @@ struct Context {
     functions: HashMap<String, Vec<Parameter>>,
     types: HashMap<String, Vec<TypeField>>,
     extensions: HashMap<String, TypeExtension>,
+    contracts: HashMap<String, ContractDefinition>,
     method_parameters: HashMap<String, Vec<Parameter>>,
     enums: HashMap<String, Vec<EnumVariant>>,
-    context_used: Cell<bool>,
+    error_helper_used: Cell<bool>,
 }
 
 pub(crate) struct Generator {
@@ -57,9 +65,30 @@ impl Generator {
                 _ => None,
             })
             .collect();
+        self.context.contracts = statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Contract {
+                    name,
+                    type_parameters,
+                    parents,
+                    methods,
+                    ..
+                } => Some((
+                    name.clone(),
+                    ContractDefinition {
+                        type_parameters: type_parameters.clone(),
+                        parents: parents.clone(),
+                        methods: methods.clone(),
+                    },
+                )),
+                _ => None,
+            })
+            .collect();
         for statement in statements {
             let Statement::ExtendType {
                 name,
+                contracts,
                 initializer,
                 methods,
                 ..
@@ -67,12 +96,22 @@ impl Generator {
             else {
                 continue;
             };
+            let mut all_methods = methods.clone();
+            for contract in contracts {
+                for method in contract_methods(contract, &self.context) {
+                    if !matches!(method.body, FunctionBody::Abstract)
+                        && !all_methods.iter().any(|other| other.name == method.name)
+                    {
+                        all_methods.push(method);
+                    }
+                }
+            }
             let extension = self.context.extensions.entry(name.clone()).or_default();
             if initializer.is_some() {
                 extension.initializer = initializer.clone();
             }
-            extension.methods.extend(methods.clone());
-            for method in methods {
+            extension.methods.extend(all_methods.clone());
+            for method in all_methods {
                 self.context
                     .method_parameters
                     .insert(method.name.clone(), method.parameters.clone());
@@ -89,8 +128,8 @@ impl Generator {
             })
             .collect();
         self.statements(statements);
-        if self.context.context_used.get() {
-            format!("{CONTEXT_HELPER}\n{}", self.output)
+        if self.context.error_helper_used.get() {
+            format!("{ERROR_HELPER}\n{}", self.output)
         } else {
             self.output
         }
@@ -105,7 +144,7 @@ impl Generator {
     fn statement(&mut self, statement: &Statement) {
         let padding = "    ".repeat(self.indent);
         match statement {
-            Statement::ExtendType { .. } => {}
+            Statement::Contract { .. } | Statement::ExtendType { .. } => {}
             Statement::Type { name, fields, .. } => self.type_declaration(name, fields),
             Statement::Enum { name, variants, .. } => self.enum_declaration(name, variants),
             Statement::Function {
@@ -277,6 +316,7 @@ impl Generator {
                     expression(expression_body, 0, &self.context)
                 ));
             }
+            FunctionBody::Abstract => unreachable!(),
         }
         self.indent -= 1;
         self.output.push_str(&format!("{padding}}}\n"));
@@ -361,6 +401,7 @@ impl Generator {
                     expression(expression_body, 0, &self.context)
                 ));
             }
+            FunctionBody::Abstract => unreachable!(),
         }
         self.indent -= 1;
         self.output.push_str(&format!("{padding}}}\n"));
@@ -505,6 +546,81 @@ impl Generator {
     }
 }
 
+fn contract_methods(contract: &Type, context: &Context) -> Vec<TypeMethod> {
+    let Type::Named { name, arguments } = contract else {
+        unreachable!();
+    };
+    let definition = context.contracts.get(name).unwrap();
+    let generic_arguments: HashMap<String, Type> = definition
+        .type_parameters
+        .iter()
+        .cloned()
+        .zip(arguments.iter().cloned())
+        .collect();
+    let mut methods = Vec::new();
+    for parent in &definition.parents {
+        let parent = resolve_type(parent, &generic_arguments);
+        methods.extend(contract_methods(&parent, context));
+    }
+    for method in &definition.methods {
+        let method = resolve_method(method, &generic_arguments);
+        methods.retain(|other| other.name != method.name);
+        methods.push(method);
+    }
+    methods
+}
+
+fn resolve_method(method: &TypeMethod, arguments: &HashMap<String, Type>) -> TypeMethod {
+    let mut method = method.clone();
+    for parameter in &mut method.parameters {
+        parameter.ty = resolve_type(&parameter.ty, arguments);
+    }
+    method.return_type = resolve_type(&method.return_type, arguments);
+    method.throws = method
+        .throws
+        .iter()
+        .map(|error| resolve_type(error, arguments))
+        .collect();
+    method
+}
+
+fn resolve_type(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
+    match ty {
+        Type::Named {
+            name,
+            arguments: args,
+        } if args.is_empty() => arguments.get(name).cloned().unwrap_or_else(|| ty.clone()),
+        Type::Named {
+            name,
+            arguments: args,
+        } => Type::Named {
+            name: name.clone(),
+            arguments: args
+                .iter()
+                .map(|argument| resolve_type(argument, arguments))
+                .collect(),
+        },
+        Type::Array(inner) => Type::Array(Box::new(resolve_type(inner, arguments))),
+        Type::Nullable(inner) => Type::Nullable(Box::new(resolve_type(inner, arguments))),
+        Type::Function {
+            parameters,
+            result,
+            throws,
+        } => Type::Function {
+            parameters: parameters
+                .iter()
+                .map(|parameter| resolve_type(parameter, arguments))
+                .collect(),
+            result: Box::new(resolve_type(result, arguments)),
+            throws: throws
+                .iter()
+                .map(|error| resolve_type(error, arguments))
+                .collect(),
+        },
+        _ => ty.clone(),
+    }
+}
+
 fn catch_condition(catch: &CatchClause, context: &Context) -> String {
     let variants = context.enums.get(&catch.error_type).unwrap();
     if let Some(variant_name) = &catch.variant {
@@ -630,11 +746,11 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
         }
         ExprKind::Call { callee, arguments } => {
             if let ExprKind::Property { target, name } = &callee.kind
-                && name == "context"
+                && name == "error"
             {
-                context.context_used.set(true);
+                context.error_helper_used.set(true);
                 return format!(
-                    "$context(() => {}, {})",
+                    "$withError(() => {}, {})",
                     expression(target, 0, context),
                     expression(&arguments[0].value, 0, context)
                 );
