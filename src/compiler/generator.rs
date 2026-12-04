@@ -962,6 +962,15 @@ fn match_expression(
     arms: &[MatchArm],
     context: &Context,
 ) -> String {
+    if arms
+        .iter()
+        .any(|arm| matches!(arm.pattern, Pattern::Value(_)))
+        || !arms
+            .iter()
+            .any(|arm| matches!(arm.pattern, Pattern::Variant { .. }))
+    {
+        return value_match_expression(expression_node, target, arms, context);
+    }
     let temporary = format!("$match_{}_{}", expression_node.line, expression_node.column);
     let mut output = format!(
         "(() => {{\n    const {temporary} = {};\n    switch ({temporary}.$tag) {{\n",
@@ -970,6 +979,7 @@ fn match_expression(
     for arm in arms {
         match &arm.pattern {
             Pattern::Wildcard => output.push_str("        default: {\n"),
+            Pattern::Value(_) => unreachable!(),
             Pattern::Variant {
                 enum_name,
                 variant_name,
@@ -1004,5 +1014,49 @@ fn match_expression(
         ));
     }
     output.push_str("    }\n})()");
+    output
+}
+
+fn value_match_expression(
+    expression_node: &Expr,
+    target: &Expr,
+    arms: &[MatchArm],
+    context: &Context,
+) -> String {
+    let temporary = format!("$match_{}_{}", expression_node.line, expression_node.column);
+    let mut output = format!(
+        "(() => {{\n    const {temporary} = {};\n",
+        expression(target, 0, context)
+    );
+    let mut has_conditions = false;
+    for arm in arms {
+        match &arm.pattern {
+            Pattern::Value(pattern) => {
+                let keyword = if has_conditions { "else if" } else { "if" };
+                output.push_str(&format!(
+                    "    {keyword} ({temporary} === {}) {{\n",
+                    expression(pattern, 4, context)
+                ));
+                output.push_str(&format!(
+                    "        return {};\n    }}\n",
+                    expression(&arm.body, 0, context)
+                ));
+                has_conditions = true;
+            }
+            Pattern::Wildcard => {
+                if has_conditions {
+                    output.push_str("    else {\n");
+                } else {
+                    output.push_str("    {\n");
+                }
+                output.push_str(&format!(
+                    "        return {};\n    }}\n",
+                    expression(&arm.body, 0, context)
+                ));
+            }
+            Pattern::Variant { .. } => unreachable!(),
+        }
+    }
+    output.push_str("})()");
     output
 }

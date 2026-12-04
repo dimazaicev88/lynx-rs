@@ -2023,6 +2023,64 @@ impl Checker {
         Ok(())
     }
 
+    fn check_value_match(
+        &mut self,
+        target: &Expr,
+        target_type: &Type,
+        arms: &[MatchArm],
+        expected: Option<&Type>,
+    ) -> Result<Type, CompileError> {
+        let mut result_type = None;
+        let mut wildcard = false;
+        for (index, arm) in arms.iter().enumerate() {
+            self.scopes.push(HashMap::new());
+            let arm_result = (|| {
+                match &arm.pattern {
+                    Pattern::Wildcard => {
+                        if index + 1 != arms.len() {
+                            return Err(CompileError::new(
+                                "wildcard match arm must be last",
+                                arm.body.line,
+                                arm.body.column,
+                            ));
+                        }
+                        wildcard = true;
+                    }
+                    Pattern::Value(pattern) => {
+                        let pattern_type = self.check_expression(pattern, Some(target_type))?;
+                        if !self.is_assignable(target_type, &pattern_type) {
+                            return Err(type_mismatch(target_type, &pattern_type, pattern));
+                        }
+                    }
+                    Pattern::Variant { line, column, .. } => {
+                        return Err(CompileError::new(
+                            format!(
+                                "enum variant pattern cannot match a value of type {target_type}"
+                            ),
+                            *line,
+                            *column,
+                        ));
+                    }
+                }
+                self.check_expression(&arm.body, expected)
+            })();
+            self.scopes.pop();
+            let arm_type = arm_result?;
+            result_type = Some(match result_type {
+                None => arm_type,
+                Some(current) => common_type(&current, &arm_type),
+            });
+        }
+        if !wildcard {
+            return Err(CompileError::new(
+                "match with value patterns requires a wildcard arm",
+                target.line,
+                target.column,
+            ));
+        }
+        Ok(result_type.unwrap_or(Type::Unknown))
+    }
+
     fn check_match(
         &mut self,
         target: &Expr,
@@ -2030,6 +2088,14 @@ impl Checker {
         expected: Option<&Type>,
     ) -> Result<Type, CompileError> {
         let target_type = self.check_expression(target, None)?;
+        let is_enum =
+            matches!(&target_type, Type::Named { name, .. } if self.enums.contains_key(name));
+        let has_value_patterns = arms
+            .iter()
+            .any(|arm| matches!(arm.pattern, Pattern::Value(_)));
+        if !is_enum || has_value_patterns {
+            return self.check_value_match(target, &target_type, arms, expected);
+        }
         let Type::Named {
             name: enum_name,
             arguments: enum_arguments,
@@ -2063,6 +2129,7 @@ impl Checker {
             let arm_result = (|| {
                 match &arm.pattern {
                     Pattern::Wildcard => wildcard = true,
+                    Pattern::Value(_) => unreachable!(),
                     Pattern::Variant {
                         enum_name: pattern_enum,
                         variant_name,

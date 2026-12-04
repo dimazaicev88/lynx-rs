@@ -770,10 +770,42 @@ mod tests {
     }
 
     #[test]
-    fn rejects_match_on_non_enum() {
+    fn requires_wildcard_for_value_match() {
         assert_compile_error(
-            "val value = 1\nval result = match value {\n    _ -> 0,\n}",
-            "match requires an enum value, found Number",
+            "val value = 1\nval result = match value {\n    1 -> 0,\n}",
+            "match with value patterns requires a wildcard arm",
+        );
+    }
+
+    #[test]
+    fn supports_number_and_string_value_patterns() {
+        assert_transpiles(
+            "fun describe(value: Number): String {\n    return match value {\n        0 -> \"zero\",\n        -260 -> \"negative\",\n        _ -> \"other\",\n    }\n}\nfun word(value: String): String {\n    return match value {\n        \"one\" -> \"1\",\n        _ -> \"other\",\n    }\n}\nval number = describe(-260)\nval text = word(\"one\")",
+            "function describe(value) {\n    return (() => {\n    const $match_2_12 = value;\n    if ($match_2_12 === 0) {\n        return \"zero\";\n    }\n    else if ($match_2_12 === -260) {\n        return \"negative\";\n    }\n    else {\n        return \"other\";\n    }\n})();\n}\nfunction word(value) {\n    return (() => {\n    const $match_9_12 = value;\n    if ($match_9_12 === \"one\") {\n        return \"1\";\n    }\n    else {\n        return \"other\";\n    }\n})();\n}\nconst number = describe(-260);\nconst text = word(\"one\");\n",
+        );
+    }
+
+    #[test]
+    fn supports_expression_value_patterns() {
+        assert_generated_contains(
+            "type Encodings { raw: Number = 0 }\nval encodings = Encodings {}\nfun isRaw(value: Number): Boolean {\n    return match value {\n        encodings.raw -> true,\n        _ -> false,\n    }\n}",
+            "if ($match_4_12 === encodings.raw)",
+        );
+    }
+
+    #[test]
+    fn supports_boolean_and_null_value_patterns() {
+        assert_generated_contains(
+            "fun describe(value: Boolean?): String {\n    return match value {\n        true -> \"yes\",\n        false -> \"no\",\n        null -> \"missing\",\n        _ -> \"other\",\n    }\n}",
+            "else if ($match_2_12 === null)",
+        );
+    }
+
+    #[test]
+    fn rejects_incompatible_value_pattern() {
+        assert_compile_error(
+            "val value = 1\nval result = match value {\n    \"one\" -> 1,\n    _ -> 0,\n}",
+            "cannot assign a value of type String to a location of type Number",
         );
     }
 

@@ -155,6 +155,7 @@ pub(crate) struct PatternBinding {
 #[derive(Clone, Debug)]
 pub(crate) enum Pattern {
     Wildcard,
+    Value(Expr),
     Variant {
         enum_name: String,
         variant_name: String,

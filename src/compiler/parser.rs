@@ -994,10 +994,25 @@ impl Parser {
     }
 
     fn parse_pattern(&mut self) -> Result<Pattern, CompileError> {
-        let name = self.expect_identifier()?;
-        if name.text == "_" {
+        if self.at("_") {
+            self.advance();
             return Ok(Pattern::Wildcard);
         }
+        let is_variant = self.at_kind(TokenKind::Ident)
+            && self
+                .current()
+                .text
+                .chars()
+                .next()
+                .is_some_and(char::is_uppercase)
+            && self
+                .tokens
+                .get(self.position + 1)
+                .is_some_and(|token| token.text == ".");
+        if !is_variant {
+            return Ok(Pattern::Value(self.parse_expression(0)?));
+        }
+        let name = self.expect_identifier()?;
         self.expect(".")?;
         let variant = self.expect_identifier()?;
         let bindings = if self.consume("(") {
