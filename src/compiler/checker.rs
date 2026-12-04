@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::ast::{
     Argument, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm, Pattern,
-    Statement, Type,
+    Statement, Type, TypeField,
 };
 use super::error::CompileError;
 
@@ -34,6 +34,12 @@ impl Callable {
 }
 
 #[derive(Clone)]
+struct TypeInfo {
+    type_parameters: Vec<String>,
+    fields: Vec<TypeField>,
+}
+
+#[derive(Clone)]
 struct EnumInfo {
     type_parameters: Vec<String>,
     variants: Vec<EnumVariant>,
@@ -49,6 +55,7 @@ struct Variable {
 
 pub(crate) struct Checker {
     scopes: Vec<HashMap<String, Variable>>,
+    types: HashMap<String, TypeInfo>,
     enums: HashMap<String, EnumInfo>,
     loop_depth: usize,
     return_type: Option<Type>,
@@ -58,6 +65,7 @@ impl Checker {
     pub(crate) fn new() -> Self {
         let mut checker = Self {
             scopes: vec![HashMap::new()],
+            types: HashMap::new(),
             enums: HashMap::new(),
             loop_depth: 0,
             return_type: None,
@@ -87,6 +95,46 @@ impl Checker {
 
     pub(crate) fn check_program(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         for statement in statements {
+            let Statement::Type {
+                name,
+                type_parameters,
+                fields,
+                line,
+                column,
+            } = statement
+            else {
+                continue;
+            };
+            if self.types.contains_key(name)
+                || self.enums.contains_key(name)
+                || self.scopes[0].contains_key(name)
+            {
+                return Err(CompileError::new(
+                    format!("name `{name}` is already declared in this scope"),
+                    *line,
+                    *column,
+                ));
+            }
+            check_unique_names(type_parameters, "type parameter", *line, *column)?;
+            for (index, field) in fields.iter().enumerate() {
+                if fields[..index].iter().any(|other| other.name == field.name) {
+                    return Err(CompileError::new(
+                        format!("field `{}` is already declared", field.name),
+                        field.line,
+                        field.column,
+                    ));
+                }
+            }
+            self.types.insert(
+                name.clone(),
+                TypeInfo {
+                    type_parameters: type_parameters.clone(),
+                    fields: fields.clone(),
+                },
+            );
+        }
+
+        for statement in statements {
             let Statement::Enum {
                 name,
                 type_parameters,
@@ -97,7 +145,10 @@ impl Checker {
             else {
                 continue;
             };
-            if self.enums.contains_key(name) || self.scopes[0].contains_key(name) {
+            if self.types.contains_key(name)
+                || self.enums.contains_key(name)
+                || self.scopes[0].contains_key(name)
+            {
                 return Err(CompileError::new(
                     format!("name `{name}` is already declared in this scope"),
                     *line,
@@ -114,7 +165,10 @@ impl Checker {
                 }
             }
             for (index, variant) in variants.iter().enumerate() {
-                if variants[..index].iter().any(|other| other.name == variant.name) {
+                if variants[..index]
+                    .iter()
+                    .any(|other| other.name == variant.name)
+                {
                     return Err(CompileError::new(
                         format!("variant `{}` is already declared", variant.name),
                         variant.line,
@@ -143,7 +197,10 @@ impl Checker {
             else {
                 continue;
             };
-            if self.scopes[0].contains_key(name) || self.enums.contains_key(name) {
+            if self.scopes[0].contains_key(name)
+                || self.types.contains_key(name)
+                || self.enums.contains_key(name)
+            {
                 return Err(CompileError::new(
                     format!("name `{name}` is already declared in this scope"),
                     *line,
@@ -175,9 +232,39 @@ impl Checker {
 
         for statement in statements {
             match statement {
+                Statement::Type { .. } => self.check_type_declaration(statement)?,
                 Statement::Function { .. } => self.check_function(statement)?,
                 Statement::Enum { .. } => {}
                 _ => self.check_statement(statement)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn check_type_declaration(&mut self, statement: &Statement) -> Result<(), CompileError> {
+        let Statement::Type { fields, .. } = statement else {
+            unreachable!();
+        };
+        for field in fields {
+            if field.ty == Type::Void {
+                return Err(CompileError::new(
+                    "Void cannot be used as a field type",
+                    field.line,
+                    field.column,
+                ));
+            }
+            if let Some(default) = &field.default {
+                let actual = self.check_expression(default, Some(&field.ty))?;
+                if actual == Type::Void {
+                    return Err(CompileError::new(
+                        "a Void expression cannot be used as a default value",
+                        default.line,
+                        default.column,
+                    ));
+                }
+                if !is_assignable(&field.ty, &actual) {
+                    return Err(type_mismatch(&field.ty, &actual, default));
+                }
             }
         }
         Ok(())
@@ -294,6 +381,11 @@ impl Checker {
 
     fn check_statement(&mut self, statement: &Statement) -> Result<(), CompileError> {
         match statement {
+            Statement::Type { line, column, .. } => Err(CompileError::new(
+                "types can only be declared at the top level",
+                *line,
+                *column,
+            )),
             Statement::Enum { line, column, .. } => Err(CompileError::new(
                 "enums can only be declared at the top level",
                 *line,
@@ -312,7 +404,8 @@ impl Checker {
                 line,
                 column,
             } => {
-                if self.enums.contains_key(name)
+                if self.types.contains_key(name)
+                    || self.enums.contains_key(name)
                     || self
                         .lookup(name)
                         .is_some_and(|variable| variable.callable.is_some())
@@ -398,7 +491,68 @@ impl Checker {
                 self.lookup_mut(name).unwrap().initialized = true;
                 Ok(())
             }
-            Statement::Return { value, line, column } => {
+            Statement::FieldAssignment {
+                target,
+                name,
+                value,
+                line,
+                column,
+            } => {
+                let target_type = self.check_expression(target, None)?;
+                if target_type == Type::Any {
+                    self.check_expression(value, None)?;
+                    return Ok(());
+                }
+                let Type::Named {
+                    name: type_name,
+                    arguments,
+                } = &target_type
+                else {
+                    return Err(CompileError::new(
+                        format!("type `{target_type}` has no field `{name}`"),
+                        *line,
+                        *column,
+                    ));
+                };
+                let Some(info) = self.types.get(type_name).cloned() else {
+                    return Err(CompileError::new(
+                        format!("type `{target_type}` has no field `{name}`"),
+                        *line,
+                        *column,
+                    ));
+                };
+                let Some(field) = info.fields.iter().find(|field| field.name == *name) else {
+                    return Err(CompileError::new(
+                        format!("type `{type_name}` has no field `{name}`"),
+                        *line,
+                        *column,
+                    ));
+                };
+                if !field.mutable {
+                    return Err(CompileError::new(
+                        format!("cannot assign to immutable field `{type_name}.{name}`"),
+                        *line,
+                        *column,
+                    ));
+                }
+                let generic_arguments: HashMap<String, Type> = info
+                    .type_parameters
+                    .iter()
+                    .cloned()
+                    .zip(arguments.iter().cloned())
+                    .collect();
+                let field_type = resolve_generics(&field.ty, &generic_arguments);
+                let value_type = self.check_expression(value, Some(&field_type))?;
+                if !is_assignable(&field_type, &value_type) {
+                    return Err(type_mismatch(&field_type, &value_type, value));
+                }
+                Ok(())
+            }
+            Statement::Return {
+                value,
+                line,
+                column,
+            } => {
                 let Some(return_type) = self.return_type.clone() else {
                     return Err(CompileError::new(
                         "return can only be used inside a function",
@@ -540,7 +694,9 @@ impl Checker {
 
             if let Some(post) = post {
                 match post {
-                    Statement::Assignment { .. } => self.check_statement(post)?,
+                    Statement::Assignment { .. } | Statement::FieldAssignment { .. } => {
+                        self.check_statement(post)?;
+                    }
                     Statement::Expression(expression)
                         if matches!(&expression.kind, ExprKind::Call { .. }) =>
                     {
@@ -581,6 +737,92 @@ impl Checker {
             .find_map(|scope| scope.get_mut(name))
     }
 
+    fn check_struct_literal(
+        &mut self,
+        type_name: &str,
+        arguments: &[Argument],
+        expression: &Expr,
+        expected: Option<&Type>,
+    ) -> Result<Type, CompileError> {
+        let Some(info) = self.types.get(type_name).cloned() else {
+            return Err(CompileError::new(
+                format!("unknown type `{type_name}`"),
+                expression.line,
+                expression.column,
+            ));
+        };
+        let mut generic_arguments = HashMap::new();
+        if let Some(Type::Named { name, arguments }) = expected
+            && name == type_name
+            && arguments.len() == info.type_parameters.len()
+        {
+            for (parameter, argument) in info.type_parameters.iter().zip(arguments) {
+                generic_arguments.insert(parameter.clone(), argument.clone());
+            }
+        }
+
+        let mut assigned = vec![false; info.fields.len()];
+        for argument in arguments {
+            let Some(field_name) = &argument.name else {
+                return Err(CompileError::new(
+                    "type literal fields must be named",
+                    argument.line,
+                    argument.column,
+                ));
+            };
+            let Some(index) = info
+                .fields
+                .iter()
+                .position(|field| field.name == *field_name)
+            else {
+                return Err(CompileError::new(
+                    format!("type `{type_name}` has no field `{field_name}`"),
+                    argument.line,
+                    argument.column,
+                ));
+            };
+            if assigned[index] {
+                return Err(CompileError::new(
+                    format!("field `{field_name}` is passed more than once"),
+                    argument.line,
+                    argument.column,
+                ));
+            }
+            assigned[index] = true;
+            self.check_enum_argument(
+                argument,
+                &info.fields[index].ty,
+                &info.type_parameters,
+                &mut generic_arguments,
+            )?;
+        }
+        for (index, field) in info.fields.iter().enumerate() {
+            if !assigned[index] && field.default.is_none() {
+                return Err(CompileError::new(
+                    format!("missing field `{}`", field.name),
+                    expression.line,
+                    expression.column,
+                ));
+            }
+        }
+
+        let mut resolved_arguments = Vec::new();
+        for parameter in &info.type_parameters {
+            let Some(argument) = generic_arguments.get(parameter) else {
+                return Err(CompileError::new(
+                    format!("cannot infer generic argument `{parameter}`"),
+                    expression.line,
+                    expression.column,
+                ));
+            };
+            resolved_arguments.push(argument.clone());
+        }
+        Ok(Type::Named {
+            name: type_name.to_string(),
+            arguments: resolved_arguments,
+        })
+    }
+
     fn check_enum_unit(
         &self,
         enum_name: &str,
@@ -589,7 +831,10 @@ impl Checker {
         expected: Option<&Type>,
     ) -> Result<Type, CompileError> {
         let info = self.enums.get(enum_name).unwrap();
-        let Some(variant) = info.variants.iter().find(|variant| variant.name == variant_name)
+        let Some(variant) = info
+            .variants
+            .iter()
+            .find(|variant| variant.name == variant_name)
         else {
             return Err(CompileError::new(
                 format!("enum `{enum_name}` has no variant `{variant_name}`"),
@@ -794,12 +1039,7 @@ impl Checker {
                 argument.value.column,
             ));
         }
-        infer_generics(
-            template,
-            &actual,
-            type_parameters,
-            generic_arguments,
-        );
+        infer_generics(template, &actual, type_parameters, generic_arguments);
         let resolved = resolve_generics(template, generic_arguments);
         if contains_generic_parameter(&resolved, type_parameters)
             || !is_assignable(&resolved, &actual)
@@ -858,7 +1098,9 @@ impl Checker {
                     } => {
                         if pattern_enum != enum_name {
                             return Err(CompileError::new(
-                                format!("pattern belongs to enum `{pattern_enum}`, expected `{enum_name}`"),
+                                format!(
+                                    "pattern belongs to enum `{pattern_enum}`, expected `{enum_name}`"
+                                ),
                                 *line,
                                 *column,
                             ));
@@ -924,9 +1166,8 @@ impl Checker {
                                             binding.column,
                                         ));
                                     };
-                                    let Some(index) = fields
-                                        .iter()
-                                        .position(|field| field.name == *field_name)
+                                    let Some(index) =
+                                        fields.iter().position(|field| field.name == *field_name)
                                     else {
                                         return Err(CompileError::new(
                                             format!("unknown field `{field_name}`"),
@@ -936,7 +1177,9 @@ impl Checker {
                                     };
                                     if assigned[index] {
                                         return Err(CompileError::new(
-                                            format!("field `{field_name}` is matched more than once"),
+                                            format!(
+                                                "field `{field_name}` is matched more than once"
+                                            ),
                                             binding.line,
                                             binding.column,
                                         ));
@@ -957,7 +1200,10 @@ impl Checker {
                                 for (index, field) in fields.iter().enumerate() {
                                     if !assigned[index] {
                                         return Err(CompileError::new(
-                                            format!("field `{}` is missing from pattern", field.name),
+                                            format!(
+                                                "field `{}` is missing from pattern",
+                                                field.name
+                                            ),
                                             *line,
                                             *column,
                                         ));
@@ -1033,9 +1279,7 @@ impl Checker {
         if let ExprKind::Property { target, name } = &callee.kind {
             if let ExprKind::Variable(enum_name) = &target.kind {
                 if self.enums.contains_key(enum_name) {
-                    return self.check_enum_constructor(
-                        enum_name, name, arguments, call, expected,
-                    );
+                    return self.check_enum_constructor(enum_name, name, arguments, call, expected);
                 }
             }
         }
@@ -1077,11 +1321,7 @@ impl Checker {
             return Ok(Type::Any);
         }
 
-        let Type::Function {
-            parameters,
-            result,
-        } = ty
-        else {
+        let Type::Function { parameters, result } = ty else {
             return Err(CompileError::new(
                 format!("type `{ty}` is not callable"),
                 callee.line,
@@ -1355,6 +1595,9 @@ impl Checker {
                 })
             }
             ExprKind::Match { target, arms } => self.check_match(target, arms, expected),
+            ExprKind::StructLiteral { name, arguments } => {
+                self.check_struct_literal(name, arguments, expression, expected)
+            }
             ExprKind::Index { target, index } => {
                 let target_type = self.check_expression(target, None)?;
                 let index_type = self.check_expression(index, None)?;
@@ -1378,25 +1621,64 @@ impl Checker {
                         return self.check_enum_unit(enum_name, name, expression, expected);
                     }
                 }
-                if name != "length" {
-                    return Err(CompileError::new(
-                        format!("unknown property `{name}`"),
-                        expression.line,
-                        expression.column,
-                    ));
-                }
                 let target_type = self.check_expression(target, None)?;
-                match target_type {
-                    Type::Array(_) | Type::String | Type::Any => Ok(Type::Number),
-                    ty => Err(CompileError::new(
-                        format!("type `{ty}` has no property `length`"),
-                        target.line,
-                        target.column,
-                    )),
+                if let Type::Named {
+                    name: type_name,
+                    arguments,
+                } = &target_type
+                    && let Some(info) = self.types.get(type_name)
+                {
+                    let Some(field) = info.fields.iter().find(|field| field.name == *name) else {
+                        return Err(CompileError::new(
+                            format!("type `{type_name}` has no field `{name}`"),
+                            expression.line,
+                            expression.column,
+                        ));
+                    };
+                    let generic_arguments: HashMap<String, Type> = info
+                        .type_parameters
+                        .iter()
+                        .cloned()
+                        .zip(arguments.iter().cloned())
+                        .collect();
+                    return Ok(resolve_generics(&field.ty, &generic_arguments));
                 }
+                if name == "length" {
+                    return match target_type {
+                        Type::Array(_) | Type::String | Type::Any => Ok(Type::Number),
+                        ty => Err(CompileError::new(
+                            format!("type `{ty}` has no property `length`"),
+                            target.line,
+                            target.column,
+                        )),
+                    };
+                }
+                Err(CompileError::new(
+                    format!("unknown property `{name}`"),
+                    expression.line,
+                    expression.column,
+                ))
             }
         }
     }
+}
+
+fn check_unique_names(
+    names: &[String],
+    kind: &str,
+    line: usize,
+    column: usize,
+) -> Result<(), CompileError> {
+    for (index, name) in names.iter().enumerate() {
+        if names[..index].contains(name) {
+            return Err(CompileError::new(
+                format!("{kind} `{name}` is already declared"),
+                line,
+                column,
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn contains_generic_parameter(ty: &Type, parameters: &[String]) -> bool {
@@ -1407,9 +1689,7 @@ fn contains_generic_parameter(ty: &Type, parameters: &[String]) -> bool {
                     .iter()
                     .any(|argument| contains_generic_parameter(argument, parameters))
         }
-        Type::Array(inner) | Type::Nullable(inner) => {
-            contains_generic_parameter(inner, parameters)
-        }
+        Type::Array(inner) | Type::Nullable(inner) => contains_generic_parameter(inner, parameters),
         Type::Function {
             parameters: function_parameters,
             result,
@@ -1425,10 +1705,14 @@ fn contains_generic_parameter(ty: &Type, parameters: &[String]) -> bool {
 
 fn resolve_generics(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
     match ty {
-        Type::Named { name, arguments: args } if args.is_empty() => {
-            arguments.get(name).cloned().unwrap_or_else(|| ty.clone())
-        }
-        Type::Named { name, arguments: args } => Type::Named {
+        Type::Named {
+            name,
+            arguments: args,
+        } if args.is_empty() => arguments.get(name).cloned().unwrap_or_else(|| ty.clone()),
+        Type::Named {
+            name,
+            arguments: args,
+        } => Type::Named {
             name: name.clone(),
             arguments: args
                 .iter()
@@ -1455,8 +1739,13 @@ fn infer_generics(
     arguments: &mut HashMap<String, Type>,
 ) {
     match template {
-        Type::Named { name, arguments: args } if args.is_empty() && parameters.contains(name) => {
-            arguments.entry(name.clone()).or_insert_with(|| actual.clone());
+        Type::Named {
+            name,
+            arguments: args,
+        } if args.is_empty() && parameters.contains(name) => {
+            arguments
+                .entry(name.clone())
+                .or_insert_with(|| actual.clone());
         }
         Type::Array(template) => {
             if let Type::Array(actual) = actual {
@@ -1513,9 +1802,7 @@ fn statement_guarantees_return(statement: &Statement) -> bool {
             then_branch,
             else_branch: Some(else_branch),
             ..
-        } => {
-            guarantees_return(then_branch) && statement_guarantees_return(else_branch)
-        }
+        } => guarantees_return(then_branch) && statement_guarantees_return(else_branch),
         Statement::For {
             condition: None,
             body,
@@ -1535,12 +1822,10 @@ fn loop_contains_break(statements: &[Statement]) -> bool {
             ..
         } => {
             loop_contains_break(then_branch)
-                || else_branch
-                    .as_deref()
-                    .is_some_and(|branch| match branch {
-                        Statement::For { .. } => false,
-                        _ => loop_contains_break(std::slice::from_ref(branch)),
-                    })
+                || else_branch.as_deref().is_some_and(|branch| match branch {
+                    Statement::For { .. } => false,
+                    _ => loop_contains_break(std::slice::from_ref(branch)),
+                })
         }
         Statement::For { .. } | Statement::Function { .. } => false,
         _ => false,

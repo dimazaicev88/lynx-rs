@@ -1,6 +1,6 @@
 use super::ast::{
     Argument, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
-    Parameter, Pattern, PatternBinding, Statement, Type,
+    Parameter, Pattern, PatternBinding, Statement, Type, TypeField,
 };
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
@@ -78,7 +78,9 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, CompileError> {
-        if self.at("enum") {
+        if self.at("type") {
+            self.parse_type_declaration()
+        } else if self.at("enum") {
             self.parse_enum()
         } else if self.at("fun") {
             self.parse_function()
@@ -124,23 +126,29 @@ impl Parser {
     }
 
     fn parse_simple_statement(&mut self) -> Result<Statement, CompileError> {
-        if self.at_kind(TokenKind::Ident)
-            && self
-                .tokens
-                .get(self.position + 1)
-                .is_some_and(|token| token.text == "=")
-        {
-            let name = self.advance().clone();
-            self.advance();
-            let value = self.parse_expression(0)?;
-            Ok(Statement::Assignment {
-                name: name.text,
+        let target = self.parse_expression(0)?;
+        if !self.consume("=") {
+            return Ok(Statement::Expression(target));
+        }
+
+        let value = self.parse_expression(0)?;
+        let line = target.line;
+        let column = target.column;
+        match target.kind {
+            ExprKind::Variable(name) => Ok(Statement::Assignment {
+                name,
                 value,
-                line: name.line,
-                column: name.column,
-            })
-        } else {
-            Ok(Statement::Expression(self.parse_expression(0)?))
+                line,
+                column,
+            }),
+            ExprKind::Property { target, name } => Ok(Statement::FieldAssignment {
+                target: *target,
+                name,
+                value,
+                line,
+                column,
+            }),
+            _ => Err(CompileError::new("invalid assignment target", line, column)),
         }
     }
 
@@ -203,6 +211,75 @@ impl Parser {
             Statement::Block(statements) => Ok(statements),
             _ => unreachable!(),
         }
+    }
+
+    fn parse_type_declaration(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.advance().clone();
+        let name = self.expect_identifier()?;
+        let mut type_parameters = Vec::new();
+        if self.consume("<") {
+            loop {
+                type_parameters.push(self.expect_identifier()?.text);
+                if self.consume(">") {
+                    break;
+                }
+                self.expect(",")?;
+            }
+        }
+        if !self.consume("{") {
+            self.finish_statement()?;
+            return Ok(Statement::Type {
+                name: name.text,
+                type_parameters,
+                fields: Vec::new(),
+                line: keyword.line,
+                column: keyword.column,
+            });
+        }
+        let mut fields = Vec::new();
+        while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+            while self.consume(",") || self.consume(";") {}
+            if self.at("}") {
+                break;
+            }
+            let mutable = self.consume("var");
+            if self.consume("val") {
+                return Err(self.error_current(
+                    "val cannot be used for type fields; fields are immutable by default",
+                ));
+            }
+            let field_name = self.expect_identifier()?;
+            self.expect(":")?;
+            let ty = self.parse_type()?;
+            let default = if self.consume("=") {
+                Some(self.parse_expression(0)?)
+            } else {
+                None
+            };
+            fields.push(TypeField {
+                name: field_name.text,
+                ty,
+                mutable,
+                default,
+                line: field_name.line,
+                column: field_name.column,
+            });
+            if !self.consume(",")
+                && !self.consume(";")
+                && !self.at("}")
+                && !self.current().newline_before
+            {
+                return Err(self.error_current("expected a line break between type fields"));
+            }
+        }
+        self.expect("}")?;
+        Ok(Statement::Type {
+            name: name.text,
+            type_parameters,
+            fields,
+            line: keyword.line,
+            column: keyword.column,
+        })
     }
 
     fn parse_enum(&mut self) -> Result<Statement, CompileError> {
@@ -667,10 +744,68 @@ impl Parser {
         })
     }
 
+    fn at_struct_literal(&self, expression: &Expr) -> bool {
+        let ExprKind::Variable(name) = &expression.kind else {
+            return false;
+        };
+        if !self.at("{") || !name.chars().next().is_some_and(char::is_uppercase) {
+            return false;
+        }
+        let Some(next) = self.tokens.get(self.position + 1) else {
+            return false;
+        };
+        next.text == "}"
+            || (next.kind == TokenKind::Ident
+                && self
+                    .tokens
+                    .get(self.position + 2)
+                    .is_some_and(|token| token.text == ":"))
+    }
+
+    fn parse_struct_literal(
+        &mut self,
+        name: String,
+        line: usize,
+        column: usize,
+    ) -> Result<Expr, CompileError> {
+        self.expect("{")?;
+        let mut arguments = Vec::new();
+        while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+            let field = self.expect_identifier()?;
+            self.expect(":")?;
+            let value = self.parse_expression(0)?;
+            arguments.push(Argument {
+                name: Some(field.text),
+                value,
+                line: field.line,
+                column: field.column,
+            });
+            if !self.consume(",")
+                && !self.consume(";")
+                && !self.at("}")
+                && !self.current().newline_before
+            {
+                return Err(self.error_current("expected a line break between fields"));
+            }
+        }
+        self.expect("}")?;
+        Ok(Expr {
+            kind: ExprKind::StructLiteral { name, arguments },
+            line,
+            column,
+        })
+    }
+
     fn parse_postfix(&mut self) -> Result<Expr, CompileError> {
         let mut expression = self.parse_primary()?;
         loop {
-            if self.consume("(") {
+            if self.at_struct_literal(&expression) {
+                let ExprKind::Variable(name) = &expression.kind else {
+                    unreachable!();
+                };
+                expression =
+                    self.parse_struct_literal(name.clone(), expression.line, expression.column)?;
+            } else if self.consume("(") {
                 let arguments = self.parse_arguments()?;
                 let line = expression.line;
                 let column = expression.column;

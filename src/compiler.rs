@@ -209,10 +209,7 @@ mod tests {
 
     #[test]
     fn generates_infinite_for_loop() {
-        assert_transpiles(
-            "for {\n    break\n}",
-            "while (true) {\n    break;\n}\n",
-        );
+        assert_transpiles("for {\n    break\n}", "while (true) {\n    break;\n}\n");
     }
 
     #[test]
@@ -241,10 +238,7 @@ mod tests {
 
     #[test]
     fn rejects_non_boolean_for_condition() {
-        assert_compile_error(
-            "for 1 {}",
-            "for condition must be Boolean, found Number",
-        );
+        assert_compile_error("for 1 {}", "for condition must be Boolean, found Number");
     }
 
     #[test]
@@ -254,10 +248,7 @@ mod tests {
 
     #[test]
     fn rejects_continue_outside_loop() {
-        assert_compile_error(
-            "continue",
-            "continue can only be used inside a loop",
-        );
+        assert_compile_error("continue", "continue can only be used inside a loop");
     }
 
     #[test]
@@ -471,6 +462,110 @@ mod tests {
             "fun f(value: Number): Number = value\nfun call(f: (Number) -> Number): Number = f(1)",
             "parameter `f` conflicts with a function",
         );
+    }
+
+    #[test]
+    fn generates_type_class_literal_and_field_assignment() {
+        assert_transpiles(
+            "type User {\n    name: String\n    var age: Number = 0\n}\nval user = User { age: 3, name: \"Lynx\" }\nuser.age = 4\nval name = user.name",
+            "class User {\n    constructor(name, age = 0) {\n        this.name = name;\n        this.age = age;\n    }\n}\nconst user = new User(\"Lynx\", 3);\nuser.age = 4;\nconst name = user.name;\n",
+        );
+    }
+
+    #[test]
+    fn generates_fieldless_type_without_body() {
+        assert_transpiles(
+            "type File\nval file = File {}",
+            "class File {\n    constructor() {\n    }\n}\nconst file = new File();\n",
+        );
+    }
+
+    #[test]
+    fn omits_trailing_default_fields_from_type_literal() {
+        assert_generated_contains(
+            "type User {\n    name: String\n    var age: Number = 0\n}\nval user = User { name: \"Lynx\" }",
+            "const user = new User(\"Lynx\");",
+        );
+    }
+
+    #[test]
+    fn supports_generic_type_literals_and_field_access() {
+        assert_transpiles(
+            "type Box<T> {\n    value: T\n}\nval box = Box { value: 42 }\nval value: Number = box.value",
+            "class Box {\n    constructor(value) {\n        this.value = value;\n    }\n}\nconst box = new Box(42);\nconst value = box.value;\n",
+        );
+    }
+
+    #[test]
+    fn uses_expected_type_for_generic_type_literal() {
+        assert_transpiles(
+            "type Box<T> {\n    value: T\n}\nval box: Box<String> = Box { value: \"text\" }\nval value: String = box.value",
+            "class Box {\n    constructor(value) {\n        this.value = value;\n    }\n}\nconst box = new Box(\"text\");\nconst value = box.value;\n",
+        );
+    }
+
+    #[test]
+    fn rejects_immutable_type_field_assignment() {
+        assert_compile_error(
+            "type User { name: String }\nval user = User { name: \"Lynx\" }\nuser.name = \"Other\"",
+            "cannot assign to immutable field `User.name`",
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_type_literal_fields() {
+        for (source, message) in [
+            (
+                "type User { name: String }\nval user = User {}",
+                "missing field `name`",
+            ),
+            (
+                "type User { name: String }\nval user = User { name: \"Lynx\", age: 3 }",
+                "type `User` has no field `age`",
+            ),
+            (
+                "type User { name: String }\nval user = User { name: \"Lynx\", name: \"Other\" }",
+                "field `name` is passed more than once",
+            ),
+            (
+                "type User { name: String }\nval user = User { name: 42 }",
+                "cannot assign a value of type Number to a location of type String",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_generic_type_literal() {
+        assert_compile_error(
+            "type Box<T> { value: T }\nval box: Box<String> = Box { value: 42 }",
+            "cannot assign a value of type Number to a location of type String",
+        );
+    }
+
+    #[test]
+    fn validates_type_declarations() {
+        for (source, message) in [
+            (
+                "type User { name: String, name: String }",
+                "field `name` is already declared",
+            ),
+            (
+                "type Box<T, T> { value: T }",
+                "type parameter `T` is already declared",
+            ),
+            (
+                "type User { age: Number = \"wrong\" }",
+                "cannot assign a value of type String to a location of type Number",
+            ),
+            (
+                "if true { type User { name: String } }",
+                "types can only be declared at the top level",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
     }
 
     #[test]

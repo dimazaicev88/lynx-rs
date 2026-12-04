@@ -79,6 +79,16 @@ pub(crate) enum FunctionBody {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct TypeField {
+    pub(crate) name: String,
+    pub(crate) ty: Type,
+    pub(crate) mutable: bool,
+    pub(crate) default: Option<Expr>,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct EnumField {
     pub(crate) name: String,
     pub(crate) ty: Type,
@@ -161,6 +171,10 @@ pub(crate) enum ExprKind {
         target: Box<Expr>,
         arms: Vec<MatchArm>,
     },
+    StructLiteral {
+        name: String,
+        arguments: Vec<Argument>,
+    },
     Index {
         target: Box<Expr>,
         index: Box<Expr>,
@@ -173,6 +187,13 @@ pub(crate) enum ExprKind {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Statement {
+    Type {
+        name: String,
+        type_parameters: Vec<String>,
+        fields: Vec<TypeField>,
+        line: usize,
+        column: usize,
+    },
     Enum {
         name: String,
         type_parameters: Vec<String>,
@@ -197,6 +218,13 @@ pub(crate) enum Statement {
         column: usize,
     },
     Assignment {
+        name: String,
+        value: Expr,
+        line: usize,
+        column: usize,
+    },
+    FieldAssignment {
+        target: Expr,
         name: String,
         value: Expr,
         line: usize,
