@@ -124,4 +124,70 @@ mod tests {
             "let value = 1;\n{\n    const value = 2;\n    console.log(value);\n}\nvalue = 3;\n",
         );
     }
+
+    #[test]
+    fn generates_if_statement() {
+        assert_transpiles(
+            "val enabled = true\nif enabled {\n    println(\"enabled\")\n}",
+            "const enabled = true;\nif (enabled) {\n    console.log(\"enabled\");\n}\n",
+        );
+    }
+
+    #[test]
+    fn generates_else_if_and_else() {
+        assert_transpiles(
+            "val value = 2\nif value < 0 {\n    println(\"negative\")\n} else if value > 0 {\n    println(\"positive\")\n} else {\n    println(\"zero\")\n}",
+            "const value = 2;\nif (value < 0) {\n    console.log(\"negative\");\n} else if (value > 0) {\n    console.log(\"positive\");\n} else {\n    console.log(\"zero\");\n}\n",
+        );
+    }
+
+    #[test]
+    fn accepts_any_as_if_condition() {
+        assert_transpiles(
+            "val condition: Any = true\nif condition {}",
+            "const condition = true;\nif (condition) {\n}\n",
+        );
+    }
+
+    #[test]
+    fn rejects_non_boolean_if_condition() {
+        assert_compile_error("if 1 {}", "if condition must be Boolean, found Number");
+    }
+
+    #[test]
+    fn requires_braces_around_if_body() {
+        assert_compile_error("if true println(true)", "expected `{`");
+    }
+
+    #[test]
+    fn if_branches_have_separate_scopes() {
+        assert_compile_error(
+            "if true {\n    val inside = 1\n}\nprintln(inside)",
+            "unknown variable `inside`",
+        );
+    }
+
+    #[test]
+    fn initializes_var_when_all_if_branches_assign_it() {
+        assert_transpiles(
+            "var value: Number\nif true {\n    value = 1\n} else {\n    value = 2\n}\nval copy = value",
+            "let value;\nif (true) {\n    value = 1;\n} else {\n    value = 2;\n}\nconst copy = value;\n",
+        );
+    }
+
+    #[test]
+    fn does_not_initialize_var_after_if_without_else() {
+        assert_compile_error(
+            "var value: Number\nif true {\n    value = 1\n}\nval copy = value",
+            "variable `value` is used before initialization",
+        );
+    }
+
+    #[test]
+    fn initializes_var_after_exhaustive_else_if_chain() {
+        assert_transpiles(
+            "var value: Number\nif false {\n    value = 1\n} else if true {\n    value = 2\n} else {\n    value = 3\n}\nval copy = value",
+            "let value;\nif (false) {\n    value = 1;\n} else if (true) {\n    value = 2;\n} else {\n    value = 3;\n}\nconst copy = value;\n",
+        );
+    }
 }

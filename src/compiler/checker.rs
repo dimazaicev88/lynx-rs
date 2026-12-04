@@ -120,13 +120,48 @@ impl Checker {
                 self.check_expression(expression, None)?;
                 Ok(())
             }
-            Statement::Block(statements) => {
-                self.scopes.push(HashMap::new());
-                let result = self.check_statements(statements);
-                self.scopes.pop();
-                result
+            Statement::Block(statements) => self.check_block(statements),
+            Statement::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                let condition_type = self.check_expression(condition, None)?;
+                if condition_type != Type::Boolean && condition_type != Type::Any {
+                    return Err(CompileError::new(
+                        format!("if condition must be Boolean, found {condition_type}"),
+                        condition.line,
+                        condition.column,
+                    ));
+                }
+
+                let initial_scopes = self.scopes.clone();
+                self.check_block(then_branch)?;
+                let then_scopes = self.scopes.clone();
+
+                self.scopes = initial_scopes.clone();
+                if let Some(else_branch) = else_branch {
+                    self.check_statement(else_branch)?;
+                }
+                let else_scopes = self.scopes.clone();
+
+                self.scopes = initial_scopes;
+                for (scope_index, scope) in self.scopes.iter_mut().enumerate() {
+                    for (name, variable) in scope {
+                        variable.initialized = then_scopes[scope_index][name].initialized
+                            && else_scopes[scope_index][name].initialized;
+                    }
+                }
+                Ok(())
             }
         }
+    }
+
+    fn check_block(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
+        self.scopes.push(HashMap::new());
+        let result = self.check_statements(statements);
+        self.scopes.pop();
+        result
     }
 
     fn lookup(&self, name: &str) -> Option<&Variable> {

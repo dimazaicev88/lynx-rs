@@ -75,17 +75,12 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, CompileError> {
-        if self.at("val") || self.at("var") {
+        if self.at("if") {
+            self.parse_if_statement()
+        } else if self.at("val") || self.at("var") {
             self.parse_declaration()
-        } else if self.consume("{") {
-            let mut statements = Vec::new();
-            while self.consume(";") {}
-            while !self.at("}") && !self.at_kind(TokenKind::Eof) {
-                statements.push(self.parse_statement()?);
-                while self.consume(";") {}
-            }
-            self.expect("}")?;
-            Ok(Statement::Block(statements))
+        } else if self.at("{") {
+            self.parse_block()
         } else if self.at_kind(TokenKind::Ident)
             && self
                 .tokens
@@ -107,6 +102,41 @@ impl Parser {
             self.finish_statement()?;
             Ok(Statement::Expression(expression))
         }
+    }
+
+    fn parse_if_statement(&mut self) -> Result<Statement, CompileError> {
+        self.expect("if")?;
+        let condition = self.parse_expression(0)?;
+        let then_branch = match self.parse_block()? {
+            Statement::Block(statements) => statements,
+            _ => unreachable!(),
+        };
+        let else_branch = if self.consume("else") {
+            if self.at("if") {
+                Some(Box::new(self.parse_if_statement()?))
+            } else {
+                Some(Box::new(self.parse_block()?))
+            }
+        } else {
+            None
+        };
+        Ok(Statement::If {
+            condition,
+            then_branch,
+            else_branch,
+        })
+    }
+
+    fn parse_block(&mut self) -> Result<Statement, CompileError> {
+        self.expect("{")?;
+        let mut statements = Vec::new();
+        while self.consume(";") {}
+        while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+            statements.push(self.parse_statement()?);
+            while self.consume(";") {}
+        }
+        self.expect("}")?;
+        Ok(Statement::Block(statements))
     }
 
     fn parse_declaration(&mut self) -> Result<Statement, CompileError> {

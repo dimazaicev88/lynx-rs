@@ -85,4 +85,9 @@ pub(crate) enum Statement {
     },
     Expression(Expr),
     Block(Vec<Statement>),
+    If {
+        condition: Expr,
+        then_branch: Vec<Statement>,
+        else_branch: Option<Box<Statement>>,
+    },
 }

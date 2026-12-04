@@ -60,7 +60,61 @@ impl Generator {
                 self.indent -= 1;
                 self.output.push_str(&format!("{padding}}}\n"));
             }
+            Statement::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => self.if_statement(condition, then_branch, else_branch.as_deref(), false),
         }
+    }
+
+    fn if_statement(
+        &mut self,
+        condition: &Expr,
+        then_branch: &[Statement],
+        else_branch: Option<&Statement>,
+        inline: bool,
+    ) {
+        let padding = "    ".repeat(self.indent);
+        if !inline {
+            self.output.push_str(&padding);
+        }
+        self.output
+            .push_str(&format!("if ({}) {{\n", expression(condition, 0)));
+        self.indent += 1;
+        self.statements(then_branch);
+        self.indent -= 1;
+        self.output.push_str(&padding);
+        self.output.push('}');
+
+        if let Some(else_branch) = else_branch {
+            match else_branch {
+                Statement::If {
+                    condition,
+                    then_branch,
+                    else_branch,
+                } => {
+                    self.output.push_str(" else ");
+                    self.if_statement(
+                        condition,
+                        then_branch,
+                        else_branch.as_deref(),
+                        true,
+                    );
+                    return;
+                }
+                Statement::Block(statements) => {
+                    self.output.push_str(" else {\n");
+                    self.indent += 1;
+                    self.statements(statements);
+                    self.indent -= 1;
+                    self.output.push_str(&padding);
+                    self.output.push('}');
+                }
+                _ => unreachable!(),
+            }
+        }
+        self.output.push('\n');
     }
 }
 
