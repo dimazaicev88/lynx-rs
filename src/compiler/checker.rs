@@ -101,6 +101,7 @@ pub(crate) struct Checker {
     pub(crate) extension_getters: HashMap<(usize, usize, usize), String>,
     pub(crate) extension_setters: HashMap<(usize, usize, usize), String>,
     visible_extensions: HashSet<(usize, usize, String)>,
+    current_module: usize,
     loop_depth: usize,
     return_type: Option<Type>,
     current_throws: Vec<Type>,
@@ -124,6 +125,7 @@ impl Checker {
             extension_getters: HashMap::new(),
             extension_setters: HashMap::new(),
             visible_extensions: HashSet::new(),
+            current_module: 0,
             loop_depth: 0,
             return_type: None,
             current_throws: Vec::new(),
@@ -166,14 +168,23 @@ impl Checker {
     }
 
     pub(crate) fn check_program(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
+        let mut result = self.check_program_inner(statements);
+        if let Err(error) = &mut result {
+            error.set_module(self.current_module);
+        }
+        result
+    }
+
+    fn check_program_inner(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         for statement in statements {
+            self.current_module = statement_module(statement);
             let Statement::Type {
                 name,
                 type_parameters,
                 fields,
                 line,
                 column,
-                visibility: _,
+                ..
             } = statement
             else {
                 continue;
@@ -214,6 +225,7 @@ impl Checker {
         }
 
         for statement in statements {
+            self.current_module = statement_module(statement);
             let Statement::Contract {
                 name,
                 type_parameters,
@@ -222,7 +234,7 @@ impl Checker {
                 methods,
                 line,
                 column,
-                visibility: _,
+                ..
             } = statement
             else {
                 continue;
@@ -276,13 +288,14 @@ impl Checker {
         }
 
         for statement in statements {
+            self.current_module = statement_module(statement);
             let Statement::Enum {
                 name,
                 type_parameters,
                 variants,
                 line,
                 column,
-                visibility: _,
+                ..
             } = statement
             else {
                 continue;
@@ -321,10 +334,12 @@ impl Checker {
         }
 
         for statement in statements {
+            self.current_module = statement_module(statement);
             self.validate_declaration_types(statement)?;
         }
 
         for statement in statements {
+            self.current_module = statement_module(statement);
             let Statement::ExtendType {
                 name,
                 type_parameters,
@@ -333,6 +348,7 @@ impl Checker {
                 methods,
                 line,
                 column,
+                ..
             } = statement
             else {
                 continue;
@@ -398,6 +414,7 @@ impl Checker {
         }
 
         for statement in statements {
+            self.current_module = statement_module(statement);
             let Statement::Function {
                 name,
                 receiver,
@@ -428,11 +445,23 @@ impl Checker {
             };
             if let Some(receiver) = receiver {
                 self.validate_receiver(receiver, *line, *column)?;
-                let candidates = self.extension_functions.entry(name.clone()).or_default();
-                if candidates
-                    .iter()
-                    .any(|candidate| candidate.receiver == *receiver)
-                {
+                let candidates = self.extension_functions.get(name);
+                if candidates.is_some_and(|candidates| {
+                    candidates.iter().any(|candidate| {
+                        candidate.receiver == *receiver
+                            && (self.extension_is_visible(
+                                candidate.module,
+                                candidate.visibility,
+                                name,
+                                *module,
+                            ) || self.extension_is_visible(
+                                *module,
+                                *visibility,
+                                name,
+                                candidate.module,
+                            ))
+                    })
+                }) {
                     return Err(CompileError::new(
                         format!(
                             "extension function `{name}` is already declared for receiver `{receiver}`"
@@ -441,13 +470,16 @@ impl Checker {
                         *column,
                     ));
                 }
-                candidates.push(ExtensionFunctionInfo {
-                    receiver: receiver.clone(),
-                    callable,
-                    symbol: extension_symbol(name, *module, *line, *column),
-                    module: *module,
-                    visibility: *visibility,
-                });
+                self.extension_functions
+                    .entry(name.clone())
+                    .or_default()
+                    .push(ExtensionFunctionInfo {
+                        receiver: receiver.clone(),
+                        callable,
+                        symbol: extension_symbol(name, *module, *line, *column),
+                        module: *module,
+                        visibility: *visibility,
+                    });
             } else {
                 if self.scopes[0].contains_key(name)
                     || self.types.contains_key(name)
@@ -474,6 +506,7 @@ impl Checker {
         }
 
         for statement in statements {
+            self.current_module = statement_module(statement);
             let Statement::ExtensionProperty {
                 receiver,
                 name,
@@ -496,11 +529,23 @@ impl Checker {
                     *column,
                 ));
             }
-            let candidates = self.extension_properties.entry(name.clone()).or_default();
-            if candidates
-                .iter()
-                .any(|candidate| candidate.receiver == *receiver)
-            {
+            let candidates = self.extension_properties.get(name);
+            if candidates.is_some_and(|candidates| {
+                candidates.iter().any(|candidate| {
+                    candidate.receiver == *receiver
+                        && (self.extension_is_visible(
+                            candidate.module,
+                            candidate.visibility,
+                            name,
+                            *module,
+                        ) || self.extension_is_visible(
+                            *module,
+                            *visibility,
+                            name,
+                            candidate.module,
+                        ))
+                })
+            }) {
                 return Err(CompileError::new(
                     format!(
                         "extension property `{name}` is already declared for receiver `{receiver}`"
@@ -509,18 +554,22 @@ impl Checker {
                     *column,
                 ));
             }
-            candidates.push(ExtensionPropertyInfo {
-                receiver: receiver.clone(),
-                ty: ty.clone(),
-                mutable: *mutable,
-                module: *module,
-                visibility: *visibility,
-                getter_symbol: extension_symbol(name, *module, *line, *column),
-                setter_symbol: extension_setter_symbol(name, *module, *line, *column),
-            });
+            self.extension_properties
+                .entry(name.clone())
+                .or_default()
+                .push(ExtensionPropertyInfo {
+                    receiver: receiver.clone(),
+                    ty: ty.clone(),
+                    mutable: *mutable,
+                    module: *module,
+                    visibility: *visibility,
+                    getter_symbol: extension_symbol(name, *module, *line, *column),
+                    setter_symbol: extension_setter_symbol(name, *module, *line, *column),
+                });
         }
 
         for statement in statements {
+            self.current_module = statement_module(statement);
             match statement {
                 Statement::Contract { .. } => self.check_contract(statement)?,
                 Statement::ExtendType { .. } => self.check_extend_type(statement)?,
@@ -1495,6 +1544,7 @@ impl Checker {
 
     fn check_statements(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         for statement in statements {
+            self.current_module = statement_module(statement);
             self.check_statement(statement)?;
         }
         Ok(())
@@ -1540,6 +1590,7 @@ impl Checker {
                 initializer,
                 line,
                 column,
+                ..
             } => {
                 if self.types.contains_key(name)
                     || self.contracts.contains_key(name)
@@ -1676,8 +1727,13 @@ impl Checker {
                     }
                     return Ok(());
                 }
-                let Some(extension) =
-                    self.find_extension_property(&target_type, name, target.module, *line, *column)?
+                let Some(extension) = self.find_extension_property(
+                    &target_type,
+                    name,
+                    target.module,
+                    *line,
+                    *column,
+                )?
                 else {
                     return Err(CompileError::new(
                         format!("type `{target_type}` has no property `{name}`"),
@@ -3689,6 +3745,7 @@ impl Checker {
         expression: &Expr,
         expected: Option<&Type>,
     ) -> Result<Type, CompileError> {
+        self.current_module = expression.module;
         match &expression.kind {
             ExprKind::Number(_) => Ok(Type::Number),
             ExprKind::String(_) => Ok(Type::String),
@@ -3944,6 +4001,30 @@ impl Checker {
                 ))
             }
         }
+    }
+}
+
+fn statement_module(statement: &Statement) -> usize {
+    match statement {
+        Statement::Type { module, .. }
+        | Statement::Contract { module, .. }
+        | Statement::Enum { module, .. }
+        | Statement::ExtendType { module, .. }
+        | Statement::Function { module, .. }
+        | Statement::ExtensionProperty { module, .. }
+        | Statement::Declaration { module, .. } => *module,
+        Statement::Expression(expression) => expression.module,
+        Statement::Assignment { value, .. } | Statement::Raise { value, .. } => value.module,
+        Statement::FieldAssignment { target, .. } => target.module,
+        Statement::Return {
+            value: Some(value), ..
+        } => value.module,
+        Statement::If { condition, .. } => condition.module,
+        Statement::For {
+            condition: Some(condition),
+            ..
+        } => condition.module,
+        _ => 0,
     }
 }
 

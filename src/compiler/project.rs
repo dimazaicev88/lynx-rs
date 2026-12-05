@@ -64,8 +64,7 @@ struct Failure {
 }
 
 pub(crate) fn load_project(entry: &Path) -> Result<ResolvedProject, String> {
-    let entry = fs::canonicalize(entry)
-        .map_err(|error| format!("{}: {error}", entry.display()))?;
+    let entry = fs::canonicalize(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
     let (entry_source, entry_statements) = parse_file(&entry)?;
     let entry_package = package_name(&entry, &entry_source, &entry_statements)?;
     let source_root = source_root(&entry, &entry_package, &entry_source, &entry_statements)?;
@@ -97,7 +96,8 @@ pub(crate) fn load_project(entry: &Path) -> Result<ResolvedProject, String> {
 }
 
 fn parse_file(path: &Path) -> Result<(String, Vec<Statement>), String> {
-    let source = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let source =
+        fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let tokens = Lexer::new(&source)
         .tokenize()
         .map_err(|error| error.render(&path.display().to_string(), &source))?;
@@ -107,11 +107,7 @@ fn parse_file(path: &Path) -> Result<(String, Vec<Statement>), String> {
     Ok((source, statements))
 }
 
-fn package_name(
-    path: &Path,
-    source: &str,
-    statements: &[Statement],
-) -> Result<String, String> {
+fn package_name(path: &Path, source: &str, statements: &[Statement]) -> Result<String, String> {
     let mut package = None;
     for (index, statement) in statements.iter().enumerate() {
         match statement {
@@ -130,17 +126,18 @@ fn package_name(
                 }
                 package = Some(package_path.join("."));
             }
-            Statement::Import { line, column, .. } => {
+            Statement::Import { line, column, .. }
                 if statements[..index].iter().any(|statement| {
-                    !matches!(statement, Statement::Package { .. } | Statement::Import { .. })
-                }) {
-                    return Err(CompileError::new(
-                        "imports must precede declarations",
-                        *line,
-                        *column,
+                    !matches!(
+                        statement,
+                        Statement::Package { .. } | Statement::Import { .. }
                     )
-                    .render(&path.display().to_string(), source));
-                }
+                }) =>
+            {
+                return Err(
+                    CompileError::new("imports must precede declarations", *line, *column)
+                        .render(&path.display().to_string(), source),
+                );
             }
             _ => {}
         }
@@ -154,7 +151,10 @@ fn source_root(
     source: &str,
     statements: &[Statement],
 ) -> Result<PathBuf, String> {
-    let mut root = entry.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
+    let mut root = entry
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
     if package.is_empty() {
         return Ok(root);
     }
@@ -165,9 +165,7 @@ fn source_root(
         .components()
         .map(|component| component.as_os_str().to_string_lossy().to_string())
         .collect::<Vec<_>>();
-    if actual.len() < components.len()
-        || actual[actual.len() - components.len()..] != components
-    {
+    if actual.len() < components.len() || actual[actual.len() - components.len()..] != components {
         let error = CompileError::new(
             format!("package `{package}` does not match the file path"),
             statements[0].line(),
@@ -189,8 +187,8 @@ struct Loader {
 
 impl Loader {
     fn load_module(&mut self, path: &Path, package: Option<&str>) -> Result<usize, String> {
-        let path = fs::canonicalize(path)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let path =
+            fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))?;
         if let Some(id) = self.files.get(&path) {
             return Ok(*id);
         }
@@ -257,7 +255,10 @@ impl Loader {
             let path = entry
                 .map_err(|error| format!("{}: {error}", directory.display()))?
                 .path();
-            if path.extension().is_some_and(|extension| extension == "lynx") {
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "lynx")
+            {
                 files.push(path);
             }
         }
@@ -272,9 +273,11 @@ impl Loader {
         let mut graph = vec![Vec::new(); self.modules.len()];
         for module in &self.modules {
             for import in &module.imports {
-                for target in self.modules.iter().filter(|target| {
-                    target.package == import.package && target.id != module.id
-                }) {
+                for target in self
+                    .modules
+                    .iter()
+                    .filter(|target| target.package == import.package && target.id != module.id)
+                {
                     graph[module.id].push(target.id);
                 }
             }
@@ -342,9 +345,7 @@ impl StatementPosition for Statement {
             | Statement::Break { line, .. }
             | Statement::Continue { line, .. } => *line,
             Statement::Expression(expression) => expression.line,
-            Statement::Block(_)
-            | Statement::If { .. }
-            | Statement::For { .. } => 1,
+            Statement::Block(_) | Statement::If { .. } | Statement::For { .. } => 1,
         }
     }
 
@@ -367,9 +368,7 @@ impl StatementPosition for Statement {
             | Statement::Break { column, .. }
             | Statement::Continue { column, .. } => *column,
             Statement::Expression(expression) => expression.column,
-            Statement::Block(_)
-            | Statement::If { .. }
-            | Statement::For { .. } => 1,
+            Statement::Block(_) | Statement::If { .. } | Statement::For { .. } => 1,
         }
     }
 }
@@ -406,7 +405,8 @@ impl Resolver {
     }
 
     fn resolve(mut self) -> Result<ResolvedProject, String> {
-        if let Err(failure) = self.collect_declarations()
+        if let Err(failure) = self
+            .collect_declarations()
             .and_then(|_| self.validate_imports())
             .and_then(|_| self.resolve_statements())
         {
@@ -566,7 +566,10 @@ impl Resolver {
                         return Err(Failure {
                             module: meta_id(&self.metas, meta),
                             error: CompileError::new(
-                                format!("no public declaration `{name}` in package `{}`", import.package),
+                                format!(
+                                    "no public declaration `{name}` in package `{}`",
+                                    import.package
+                                ),
                                 import.line,
                                 import.column,
                             ),
@@ -576,9 +579,11 @@ impl Resolver {
             }
         }
         for module in &self.modules {
-            for declaration in self.declarations.iter().filter(|declaration| {
-                matches!(declaration.kind, DeclarationKind::Extension)
-            }) {
+            for declaration in self
+                .declarations
+                .iter()
+                .filter(|declaration| matches!(declaration.kind, DeclarationKind::Extension))
+            {
                 if declaration.visibility != Visibility::Public {
                     continue;
                 }
@@ -665,7 +670,10 @@ impl Resolver {
                     return;
                 }
                 if let Some(declaration) = self.declaration(module, name)
-                    && declaration.kind != DeclarationKind::Function
+                    && matches!(
+                        declaration.kind,
+                        DeclarationKind::Type | DeclarationKind::Contract | DeclarationKind::Enum
+                    )
                 {
                     *name = declaration.canonical;
                 }
@@ -691,10 +699,18 @@ impl Resolver {
     }
 
     fn parameter_names(parameters: &[TypeParameter]) -> Vec<String> {
-        parameters.iter().map(|parameter| parameter.name.clone()).collect()
+        parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .collect()
     }
 
-    fn resolve_parameters(&mut self, module: usize, parameters: &mut [Parameter], generics: &[String]) {
+    fn resolve_parameters(
+        &mut self,
+        module: usize,
+        parameters: &mut [Parameter],
+        generics: &[String],
+    ) {
         for parameter in parameters {
             self.resolve_type(module, &mut parameter.ty, generics);
             if let Some(default) = &mut parameter.default {
@@ -703,7 +719,12 @@ impl Resolver {
         }
     }
 
-    fn resolve_method(&mut self, module: usize, method: &mut TypeMethod, generics: &[String]) -> Result<(), Failure> {
+    fn resolve_method(
+        &mut self,
+        module: usize,
+        method: &mut TypeMethod,
+        generics: &[String],
+    ) -> Result<(), Failure> {
         self.resolve_parameters(module, &mut method.parameters, generics);
         self.resolve_type(module, &mut method.return_type, generics);
         for error in &mut method.throws {
@@ -712,7 +733,12 @@ impl Resolver {
         self.resolve_body(module, &mut method.body, generics)
     }
 
-    fn resolve_body(&mut self, module: usize, body: &mut FunctionBody, generics: &[String]) -> Result<(), Failure> {
+    fn resolve_body(
+        &mut self,
+        module: usize,
+        body: &mut FunctionBody,
+        generics: &[String],
+    ) -> Result<(), Failure> {
         match body {
             FunctionBody::Block(statements) => {
                 for statement in statements {
@@ -726,7 +752,21 @@ impl Resolver {
         Ok(())
     }
 
-    fn resolve_statement(&mut self, module: usize, statement: &mut Statement) -> Result<(), Failure> {
+    fn resolve_statement(
+        &mut self,
+        module: usize,
+        statement: &mut Statement,
+    ) -> Result<(), Failure> {
+        match statement {
+            Statement::Type { module: owner, .. }
+            | Statement::Contract { module: owner, .. }
+            | Statement::Enum { module: owner, .. }
+            | Statement::ExtendType { module: owner, .. }
+            | Statement::Function { module: owner, .. }
+            | Statement::ExtensionProperty { module: owner, .. }
+            | Statement::Declaration { module: owner, .. } => *owner = module,
+            _ => {}
+        }
         match statement {
             Statement::Package { .. } | Statement::Import { .. } => {}
             Statement::Type {
@@ -819,7 +859,13 @@ impl Resolver {
                 if let Some(receiver) = receiver {
                     self.resolve_type(module, receiver, &generics);
                 } else {
-                    self.rename_declaration(module, name, DeclarationKind::Function, *line, *column);
+                    self.rename_declaration(
+                        module,
+                        name,
+                        DeclarationKind::Function,
+                        *line,
+                        *column,
+                    );
                 }
                 self.resolve_parameters(module, parameters, &generics);
                 self.resolve_type(module, return_type, &generics);
@@ -836,6 +882,7 @@ impl Resolver {
                 methods,
                 line,
                 column,
+                ..
             } => {
                 let Some(declaration) = self.declaration(module, name) else {
                     return Err(Failure {
@@ -904,7 +951,8 @@ impl Resolver {
                 }
                 for catch in catches {
                     if let Some(declaration) = self.declaration(module, &catch.error_type) {
-                        catch.error_type = declaration.canonical;
+                        catch.error_type = declaration.canonical.clone();
+                        self.record_reference(module, &declaration);
                     }
                     for statement in &mut catch.body {
                         self.resolve_statement(module, statement)?;
@@ -1007,9 +1055,13 @@ impl Resolver {
                 ..
             } => {
                 self.resolve_expression(module, value);
+                let original_name = match checked_type {
+                    Type::Named { name, .. } => Some(name.clone()),
+                    _ => None,
+                };
                 self.resolve_type(module, checked_type, &[]);
-                if let Type::Named { name, .. } = checked_type
-                    && let Some(declaration) = self.declaration(module, name)
+                if let Some(original_name) = original_name
+                    && let Some(declaration) = self.declaration(module, &original_name)
                 {
                     self.record_reference(module, &declaration);
                 }
@@ -1030,7 +1082,8 @@ impl Resolver {
                         Pattern::Value(value) => self.resolve_expression(module, value),
                         Pattern::Variant { enum_name, .. } => {
                             if let Some(declaration) = self.declaration(module, enum_name) {
-                                *enum_name = declaration.canonical;
+                                *enum_name = declaration.canonical.clone();
+                                self.record_reference(module, &declaration);
                             }
                         }
                     }
@@ -1071,7 +1124,8 @@ impl Resolver {
 
     fn record_reference(&mut self, module: usize, declaration: &Declaration) {
         if declaration.kind != DeclarationKind::Contract {
-            self.runtime_references.insert((module, declaration.canonical.clone()));
+            self.runtime_references
+                .insert((module, declaration.canonical.clone()));
         }
     }
 }

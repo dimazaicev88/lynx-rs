@@ -1,3 +1,6 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+
 mod ast;
 mod checker;
 mod error;
@@ -8,15 +11,35 @@ mod project;
 
 pub use error::CompileError;
 
+use ast::{Statement, extension_setter_symbol, extension_symbol};
 use checker::Checker;
-use generator::Generator;
+use generator::{Generator, js_symbol};
 use lexer::Lexer;
 use parser::Parser;
+use project::{DeclarationKind, load_project};
 
 pub fn transpile(source: &str) -> Result<String, CompileError> {
     let tokens = Lexer::new(source).tokenize()?;
     let mut parser = Parser::new(tokens);
     let program = parser.parse_program()?;
+    if let Some(statement) = program.iter().find(|statement| {
+        matches!(
+            statement,
+            Statement::Package { .. } | Statement::Import { .. }
+        )
+    }) {
+        let (line, column) = match statement {
+            Statement::Package { line, column, .. } | Statement::Import { line, column, .. } => {
+                (*line, *column)
+            }
+            _ => unreachable!(),
+        };
+        return Err(CompileError::new(
+            "packages and imports require file-based project compilation",
+            line,
+            column,
+        ));
+    }
     let mut checker = Checker::new();
     checker.check_program(&program)?;
     Ok(Generator::new(
@@ -27,9 +50,204 @@ pub fn transpile(source: &str) -> Result<String, CompileError> {
     .generate(&program))
 }
 
+#[derive(Debug)]
+pub struct ProjectModuleOutput {
+    pub path: PathBuf,
+    pub javascript: String,
+}
+
+#[derive(Debug)]
+pub struct ProjectOutput {
+    pub modules: Vec<ProjectModuleOutput>,
+}
+
+pub fn transpile_project(entry: &Path) -> Result<ProjectOutput, String> {
+    let mut project = load_project(entry)?;
+    let mut checker = Checker::new();
+    checker.set_extension_visibility(project.visible_extensions.clone());
+    if let Err(error) = checker.check_program(&project.statements) {
+        let module = &project.modules[error.module()];
+        return Err(error.render(&module.source_name, &module.source));
+    }
+
+    let mut extension_origins = HashMap::new();
+    for statement in &project.statements {
+        match statement {
+            Statement::Function {
+                name,
+                receiver: Some(_),
+                module,
+                line,
+                column,
+                ..
+            } => {
+                extension_origins.insert(extension_symbol(name, *module, *line, *column), *module);
+            }
+            Statement::ExtensionProperty {
+                name,
+                module,
+                line,
+                column,
+                ..
+            } => {
+                extension_origins.insert(extension_symbol(name, *module, *line, *column), *module);
+                extension_origins.insert(
+                    extension_setter_symbol(name, *module, *line, *column),
+                    *module,
+                );
+            }
+            _ => {}
+        }
+    }
+    for ((module, _, _), symbol) in checker
+        .extension_calls
+        .iter()
+        .chain(checker.extension_getters.iter())
+        .chain(checker.extension_setters.iter())
+    {
+        if extension_origins.contains_key(symbol) {
+            project.runtime_references.insert((*module, symbol.clone()));
+        }
+    }
+
+    let mut output = Vec::new();
+    for module in &project.modules {
+        let imports = module_imports(&project, module.id, &extension_origins);
+        let javascript = Generator::new(
+            checker.extension_calls.clone(),
+            checker.extension_getters.clone(),
+            checker.extension_setters.clone(),
+        )
+        .generate_module(&project.statements, &module.statements);
+        output.push(ProjectModuleOutput {
+            path: module.output.clone(),
+            javascript: format!("{imports}{javascript}"),
+        });
+    }
+    Ok(ProjectOutput { modules: output })
+}
+
+fn module_imports(
+    project: &project::ResolvedProject,
+    module: usize,
+    extension_origins: &HashMap<String, usize>,
+) -> String {
+    let mut imports: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+    for (consumer, name) in &project.runtime_references {
+        if *consumer != module {
+            continue;
+        }
+        if let Some(origin) = project
+            .declarations
+            .iter()
+            .find(|declaration| declaration.canonical == *name)
+            .map(|declaration| declaration.module)
+        {
+            if origin == module {
+                continue;
+            }
+            let declaration = project
+                .declarations
+                .iter()
+                .find(|declaration| declaration.canonical == *name)
+                .unwrap();
+            if declaration.kind == DeclarationKind::Enum {
+                for statement in &project.statements {
+                    if let Statement::Enum {
+                        name: enum_name,
+                        variants,
+                        ..
+                    } = statement
+                        && enum_name == name
+                    {
+                        for variant in variants {
+                            imports.entry(origin).or_default().insert(format!(
+                                "{}${}",
+                                js_symbol(name),
+                                variant.name
+                            ));
+                        }
+                    }
+                }
+            } else {
+                imports.entry(origin).or_default().insert(js_symbol(name));
+            }
+        } else if let Some(origin) = extension_origins.get(name)
+            && *origin != module
+        {
+            imports.entry(*origin).or_default().insert(name.clone());
+        }
+    }
+    imports
+        .into_iter()
+        .map(|(origin, names)| {
+            let target = &project.modules[origin].output;
+            let path = relative_module_path(&project.modules[module].output, target);
+            format!(
+                "import {{ {} }} from \"{}\";\n",
+                names.into_iter().collect::<Vec<_>>().join(", "),
+                path
+            )
+        })
+        .collect()
+}
+
+fn relative_module_path(from: &Path, to: &Path) -> String {
+    let from = from.parent().unwrap_or_else(|| Path::new(""));
+    let from = from.components().collect::<Vec<_>>();
+    let to = to.components().collect::<Vec<_>>();
+    let common = from
+        .iter()
+        .zip(&to)
+        .take_while(|(left, right)| left == right)
+        .count();
+    let mut parts = vec!["..".to_string(); from.len() - common];
+    parts.extend(
+        to[common..]
+            .iter()
+            .map(|component| component.as_os_str().to_string_lossy().to_string()),
+    );
+    let path = parts.join("/");
+    if path.starts_with('.') {
+        path
+    } else {
+        format!("./{path}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::transpile;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::{ProjectOutput, transpile, transpile_project};
+
+    static PROJECT_ID: AtomicUsize = AtomicUsize::new(0);
+
+    fn compile_project(files: &[(&str, &str)]) -> Result<ProjectOutput, String> {
+        let id = PROJECT_ID.fetch_add(1, Ordering::Relaxed);
+        let root = PathBuf::from("target")
+            .join("project-tests")
+            .join(id.to_string());
+        for (path, source) in files {
+            let path = root.join("src").join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, source).unwrap();
+        }
+        let entry = root.join("src/app/main/Main.lynx");
+        let result = transpile_project(&entry);
+        std::fs::remove_dir_all(root).unwrap();
+        result
+    }
+
+    fn project_module<'a>(project: &'a ProjectOutput, path: &str) -> &'a str {
+        &project
+            .modules
+            .iter()
+            .find(|module| module.path == Path::new(path))
+            .unwrap()
+            .javascript
+    }
 
     fn assert_transpiles(source: &str, expected: &str) {
         assert_eq!(transpile(source).unwrap(), expected);
@@ -1268,6 +1486,81 @@ mod tests {
             "fun describe(value: Unknown): String {\n    if value is String {\n    }\n    return value\n}",
             "cannot assign a value of type Unknown to a location of type String",
         );
+    }
+
+    #[test]
+    fn compiles_linked_es_modules() {
+        let project = compile_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\nimport app.user as user\nimport app.user.{toModel, displayName}\nval dto = user.UserDto(uid = \"1\", login = \"Lynx\")\nprintln(dto.toModel().login)\nprintln(dto.displayName)",
+            ),
+            (
+                "app/user/Model.lynx",
+                "package app.user\npublic type UserModel { uid: String, login: String }",
+            ),
+            (
+                "app/user/Dto.lynx",
+                "package app.user\npublic type UserDto { uid: String, login: String }\nextend type UserDto {\n    init(uid: String, login: String) {\n        self.uid = uid\n        self.login = login\n    }\n}\npublic fun UserDto.toModel(): UserModel = UserModel { uid: self.uid, login: self.login }\npublic val UserDto.displayName: String get() = \"User: \" + self.login",
+            ),
+        ])
+        .unwrap();
+        let main = project_module(&project, "app/main/Main.js");
+        assert!(main.contains("from \"../user/Dto.js\""));
+        assert!(main.contains("new app$user$UserDto(\"1\", \"Lynx\")"));
+        let dto = project_module(&project, "app/user/Dto.js");
+        assert!(dto.contains("import { app$user$UserModel } from \"./Model.js\";"));
+        assert!(dto.contains("export class app$user$UserDto"));
+        assert!(dto.contains("export function toModel$"));
+        assert!(dto.contains("export function displayName$"));
+    }
+
+    #[test]
+    fn rejects_import_of_private_declaration() {
+        let error = compile_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\nimport app.user.UserDto\nval user = UserDto {}",
+            ),
+            (
+                "app/user/Dto.lynx",
+                "package app.user\nprivate type UserDto",
+            ),
+        ])
+        .unwrap_err();
+        assert!(error.contains("no public declaration `UserDto` in package `app.user`"));
+    }
+
+    #[test]
+    fn reports_errors_in_their_source_module() {
+        let error = compile_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\nimport app.user.User\nval user = User {}",
+            ),
+            (
+                "app/user/User.lynx",
+                "package app.user\npublic type User { value: Number = \"wrong\" }",
+            ),
+        ])
+        .unwrap_err();
+        assert!(error.contains("app/user/User.lynx:"));
+    }
+
+    #[test]
+    fn rejects_cyclic_imports() {
+        let error = compile_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\nimport app.user.User\npublic fun start() {}\nval user = User {}",
+            ),
+            (
+                "app/user/User.lynx",
+                "package app.user\nimport app.main.start\npublic type User\nfun run() { start() }",
+            ),
+        ])
+        .unwrap_err();
+        assert!(error.contains("cyclic imports"));
     }
 
     #[test]

@@ -3,6 +3,7 @@ pub struct CompileError {
     message: String,
     line: usize,
     column: usize,
+    module: usize,
 }
 impl CompileError {
     pub(crate) fn new(message: impl Into<String>, line: usize, column: usize) -> Self {
@@ -10,7 +11,14 @@ impl CompileError {
             message: message.into(),
             line,
             column,
+            module: 0,
         }
+    }
+    pub(crate) fn set_module(&mut self, module: usize) {
+        self.module = module;
+    }
+    pub(crate) fn module(&self) -> usize {
+        self.module
     }
     pub fn render(&self, source_name: &str, source: &str) -> String {
         let line = source

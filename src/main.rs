@@ -75,25 +75,20 @@ fn read_source(path: &str) -> io::Result<String> {
 }
 
 fn run(options: Options) -> Result<(), ExitCode> {
-    let source_name = if options.input == "-" {
-        "<stdin>"
-    } else {
-        options.input.as_str()
-    };
+    if options.input != "-" {
+        return run_project(options);
+    }
     let source = read_source(&options.input).map_err(|error| {
-        eprintln!("{source_name}: {error}");
+        eprintln!("stdin: {error}");
         ExitCode::FAILURE
     })?;
-
     let javascript = compiler::transpile(&source).map_err(|error| {
-        eprintln!("{}", error.render(source_name, &source));
+        eprintln!("{}", error.render("<stdin>", &source));
         ExitCode::FAILURE
     })?;
-
     if options.check_only {
         return Ok(());
     }
-
     if let Some(path) = options.output {
         fs::write(&path, javascript).map_err(|error| {
             eprintln!("{path}: {error}");
@@ -106,6 +101,54 @@ fn run(options: Options) -> Result<(), ExitCode> {
                 eprintln!("stdout: {error}");
                 ExitCode::FAILURE
             })?;
+    }
+    Ok(())
+}
+
+fn run_project(options: Options) -> Result<(), ExitCode> {
+    let project =
+        compiler::transpile_project(std::path::Path::new(&options.input)).map_err(|error| {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        })?;
+    if options.check_only {
+        return Ok(());
+    }
+    if let Some(output) = options.output {
+        if project.modules.len() == 1 && output.ends_with(".js") {
+            fs::write(&output, &project.modules[0].javascript).map_err(|error| {
+                eprintln!("{output}: {error}");
+                ExitCode::FAILURE
+            })?;
+        } else {
+            fs::create_dir_all(&output).map_err(|error| {
+                eprintln!("{output}: {error}");
+                ExitCode::FAILURE
+            })?;
+            for module in project.modules {
+                let path = std::path::Path::new(&output).join(module.path);
+                if let Some(parent) = path.parent() {
+                    fs::create_dir_all(parent).map_err(|error| {
+                        eprintln!("{}: {error}", parent.display());
+                        ExitCode::FAILURE
+                    })?;
+                }
+                fs::write(&path, module.javascript).map_err(|error| {
+                    eprintln!("{}: {error}", path.display());
+                    ExitCode::FAILURE
+                })?;
+            }
+        }
+    } else if project.modules.len() == 1 {
+        io::stdout()
+            .write_all(project.modules[0].javascript.as_bytes())
+            .map_err(|error| {
+                eprintln!("stdout: {error}");
+                ExitCode::FAILURE
+            })?;
+    } else {
+        eprintln!("a multi-module project requires `-o <directory>`");
+        return Err(ExitCode::FAILURE);
     }
     Ok(())
 }

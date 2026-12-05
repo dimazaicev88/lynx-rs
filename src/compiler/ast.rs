@@ -301,6 +301,7 @@ pub(crate) enum Statement {
     Contract {
         name: String,
         visibility: Visibility,
+        module: usize,
         type_parameters: Vec<TypeParameter>,
         parents: Vec<Type>,
         properties: Vec<TypeField>,
@@ -310,6 +311,7 @@ pub(crate) enum Statement {
     },
     ExtendType {
         name: String,
+        module: usize,
         type_parameters: Vec<TypeParameter>,
         contracts: Vec<Type>,
         initializer: Option<TypeInitializer>,
@@ -320,6 +322,7 @@ pub(crate) enum Statement {
     Type {
         name: String,
         visibility: Visibility,
+        module: usize,
         type_parameters: Vec<TypeParameter>,
         fields: Vec<TypeField>,
         line: usize,
@@ -328,6 +331,7 @@ pub(crate) enum Statement {
     Enum {
         name: String,
         visibility: Visibility,
+        module: usize,
         type_parameters: Vec<TypeParameter>,
         variants: Vec<EnumVariant>,
         line: usize,
@@ -359,6 +363,7 @@ pub(crate) enum Statement {
     },
     Declaration {
         name: String,
+        module: usize,
         mutable: bool,
         annotation: Option<Type>,
         initializer: Option<Expr>,

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
     Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
-    extension_setter_symbol, extension_symbol,
+    Visibility, extension_setter_symbol, extension_symbol,
 };
 use super::parser::binary_precedence;
 
@@ -48,6 +48,7 @@ struct Context {
     extension_setters: HashMap<(usize, usize, usize), String>,
     extension_parameters: HashMap<String, Vec<Parameter>>,
     extension_self: Cell<bool>,
+    export_public: bool,
     error_helper_used: Cell<bool>,
 }
 
@@ -75,7 +76,25 @@ impl Generator {
         }
     }
 
-    pub(crate) fn generate(mut self, statements: &[Statement]) -> String {
+    pub(crate) fn generate(self, statements: &[Statement]) -> String {
+        self.generate_selected(statements, statements, false)
+    }
+
+    pub(crate) fn generate_module(
+        self,
+        statements: &[Statement],
+        selected: &[Statement],
+    ) -> String {
+        self.generate_selected(statements, selected, true)
+    }
+
+    fn generate_selected(
+        mut self,
+        statements: &[Statement],
+        selected: &[Statement],
+        export_public: bool,
+    ) -> String {
+        self.context.export_public = export_public;
         self.context.functions = statements
             .iter()
             .filter_map(|statement| match statement {
@@ -174,7 +193,7 @@ impl Generator {
                 _ => None,
             })
             .collect();
-        self.statements(statements);
+        self.statements(selected);
         if self.context.error_helper_used.get() {
             format!("{ERROR_HELPER}\n{}", self.output)
         } else {
@@ -195,8 +214,18 @@ impl Generator {
             | Statement::Import { .. }
             | Statement::Contract { .. }
             | Statement::ExtendType { .. } => {}
-            Statement::Type { name, fields, .. } => self.type_declaration(name, fields),
-            Statement::Enum { name, variants, .. } => self.enum_declaration(name, variants),
+            Statement::Type {
+                name,
+                fields,
+                visibility,
+                ..
+            } => self.type_declaration(name, fields, *visibility),
+            Statement::Enum {
+                name,
+                variants,
+                visibility,
+                ..
+            } => self.enum_declaration(name, variants, *visibility),
             Statement::Function {
                 name,
                 receiver,
@@ -205,6 +234,7 @@ impl Generator {
                 line,
                 column,
                 module,
+                visibility,
                 ..
             } => {
                 let is_extension = receiver.is_some();
@@ -213,7 +243,7 @@ impl Generator {
                 } else {
                     name.clone()
                 };
-                self.function(&name, parameters, body, is_extension);
+                self.function(&name, parameters, body, is_extension, *visibility);
             }
             Statement::ExtensionProperty {
                 name,
@@ -225,13 +255,14 @@ impl Generator {
                 line,
                 column,
                 module,
-                ..
+                visibility,
             } => {
                 self.function(
                     &extension_symbol(name, *module, *line, *column),
                     &[],
                     getter,
                     true,
+                    *visibility,
                 );
                 if let Some(setter) = setter {
                     let parameter = Parameter {
@@ -247,6 +278,7 @@ impl Generator {
                         &[parameter],
                         &setter.body,
                         true,
+                        *visibility,
                     );
                 }
             }
@@ -281,9 +313,11 @@ impl Generator {
                 line,
                 column,
             } => {
-                if let Some(setter) = self.context
+                if let Some(setter) =
+                    self.context
                         .extension_setters
-                        .get(&(target.module, *line, *column)) {
+                        .get(&(target.module, *line, *column))
+                {
                     self.output.push_str(&format!(
                         "{padding}{setter}({}, {});\n",
                         expression(target, 0, &self.context),
@@ -350,7 +384,7 @@ impl Generator {
         }
     }
 
-    fn type_declaration(&mut self, name: &str, fields: &[TypeField]) {
+    fn type_declaration(&mut self, name: &str, fields: &[TypeField], visibility: Visibility) {
         let padding = "    ".repeat(self.indent);
         let extension = self
             .context
@@ -359,7 +393,13 @@ impl Generator {
             .cloned()
             .unwrap_or_default();
         let name = js_symbol(name);
-        self.output.push_str(&format!("{padding}class {name} {{\n"));
+        let export = if self.context.export_public && visibility == Visibility::Public {
+            "export "
+        } else {
+            ""
+        };
+        self.output
+            .push_str(&format!("{padding}{export}class {name} {{\n"));
         if let Some(initializer) = extension.initializer {
             let parameters = js_parameters(&initializer.parameters, &self.context);
             self.output
@@ -431,28 +471,36 @@ impl Generator {
         self.output.push_str(&format!("{padding}}}\n"));
     }
 
-    fn enum_declaration(&mut self, enum_name: &str, variants: &[EnumVariant]) {
+    fn enum_declaration(
+        &mut self,
+        enum_name: &str,
+        variants: &[EnumVariant],
+        visibility: Visibility,
+    ) {
         let padding = "    ".repeat(self.indent);
+        let export = self.context.export_public && visibility == Visibility::Public;
+        let enum_name = js_symbol(enum_name);
         for (tag, variant) in variants.iter().enumerate() {
-            let name = format!("{enum_name}${}", variant.name);
+            let name = format!("{}${}", js_symbol(&enum_name), variant.name);
             match &variant.fields {
                 EnumVariantFields::Unit => {
+                    let export_keyword = if export { "export " } else { "" };
                     self.output.push_str(&format!(
-                        "{padding}const {name} = Object.freeze({{ $tag: {tag} }});\n\n"
+                        "{padding}{export_keyword}const {name} = Object.freeze({{ $tag: {tag} }});\n\n"
                     ));
                 }
                 EnumVariantFields::Tuple(fields) => {
                     let parameters = (0..fields.len())
                         .map(|index| format!("_{index}"))
                         .collect::<Vec<_>>();
-                    self.enum_class(&name, tag, &parameters, &parameters, &padding);
+                    self.enum_class(&name, tag, &parameters, &parameters, &padding, export);
                 }
                 EnumVariantFields::Struct(fields) => {
                     let parameters = fields
                         .iter()
                         .map(|field| field.name.clone())
                         .collect::<Vec<_>>();
-                    self.enum_class(&name, tag, &parameters, &parameters, &padding);
+                    self.enum_class(&name, tag, &parameters, &parameters, &padding, export);
                 }
             }
         }
@@ -465,9 +513,11 @@ impl Generator {
         parameters: &[String],
         fields: &[String],
         padding: &str,
+        export: bool,
     ) {
+        let export = if export { "export " } else { "" };
         self.output.push_str(&format!(
-            "{padding}class {name} {{\n{padding}    constructor({}) {{\n",
+            "{padding}{export}class {name} {{\n{padding}    constructor({}) {{\n",
             parameters.join(", ")
         ));
         self.output
@@ -486,6 +536,7 @@ impl Generator {
         parameters: &[Parameter],
         body: &FunctionBody,
         is_extension: bool,
+        visibility: Visibility,
     ) {
         let padding = "    ".repeat(self.indent);
         let previous_self = self.context.extension_self.replace(is_extension);
@@ -508,8 +559,15 @@ impl Generator {
             parameters.insert(0, "self".to_string());
         }
         let parameters = parameters.join(", ");
-        self.output
-            .push_str(&format!("{padding}function {name}({parameters}) {{\n"));
+        let name = js_symbol(name);
+        let export = if self.context.export_public && visibility == Visibility::Public {
+            "export "
+        } else {
+            ""
+        };
+        self.output.push_str(&format!(
+            "{padding}{export}function {name}({parameters}) {{\n"
+        ));
         self.indent += 1;
         match body {
             FunctionBody::Block(statements) => self.statements(statements),
@@ -761,7 +819,7 @@ fn catch_condition(catch: &CatchClause, context: &Context) -> String {
 }
 
 fn variant_catch_condition(enum_name: &str, variant: &EnumVariant) -> String {
-    let name = format!("{enum_name}${}", variant.name);
+    let name = format!("{}${}", js_symbol(enum_name), variant.name);
     if matches!(variant.fields, EnumVariantFields::Unit) {
         format!("$error === {name} || $error.rootCause === {name}")
     } else {
@@ -814,8 +872,9 @@ fn for_component(statement: &Statement, context: &Context) -> String {
             column,
         } => {
             if let Some(setter) = context
-                        .extension_setters
-                        .get(&(target.module, *line, *column)) {
+                .extension_setters
+                .get(&(target.module, *line, *column))
+            {
                 format!(
                     "{setter}({}, {})",
                     expression(target, 0, context),
@@ -847,7 +906,7 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                 "this".to_string()
             }
         }
-        ExprKind::Variable(name) => name.clone(),
+        ExprKind::Variable(name) => js_symbol(name),
         ExprKind::Array(elements) => format!(
             "[{}]",
             elements
@@ -899,7 +958,11 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                 Type::Null => format!("{} === null", expression(value, 4, context)),
                 Type::Array(_) => format!("Array.isArray({})", expression(value, 0, context)),
                 Type::Named { name, .. } => {
-                    format!("{} instanceof {}", expression(value, 4, context), name)
+                    format!(
+                        "{} instanceof {}",
+                        expression(value, 4, context),
+                        js_symbol(name)
+                    )
                 }
                 _ => unreachable!(),
             };
@@ -925,9 +988,11 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                     expression(&arguments[0].value, 0, context)
                 );
             }
-            if let Some(symbol) = context
-                .extension_calls
-                .get(&(expr.module, expr.line, expr.column)) {
+            if let Some(symbol) =
+                context
+                    .extension_calls
+                    .get(&(expr.module, expr.line, expr.column))
+            {
                 let ExprKind::Property { target, .. } = &callee.kind else {
                     unreachable!();
                 };
@@ -944,7 +1009,8 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                     .and_then(|extension| extension.initializer.as_ref())
             {
                 return format!(
-                    "new {type_name}({})",
+                    "new {}({})",
+                    js_symbol(type_name),
                     call_arguments(arguments, Some(&initializer.parameters), context)
                 );
             }
@@ -955,7 +1021,7 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                     .get(type_name)
                     .is_some_and(|fields| fields.is_empty())
             {
-                return format!("new {type_name}()");
+                return format!("new {}()", js_symbol(type_name));
             }
             if let ExprKind::Property { target, name } = &callee.kind {
                 if let ExprKind::Variable(enum_name) = &target.kind {
@@ -965,7 +1031,7 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                             .find(|variant| variant.name == *name)
                             .unwrap();
                         let arguments = enum_arguments(arguments, &variant.fields, context);
-                        return format!("new {enum_name}${name}({arguments})");
+                        return format!("new {}${name}({arguments})", js_symbol(enum_name));
                     }
                 }
             }
@@ -1012,7 +1078,8 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
         ExprKind::StructLiteral { name, arguments } => {
             let fields = context.types.get(name).unwrap();
             format!(
-                "new {name}({})",
+                "new {}({})",
+                js_symbol(name),
                 type_literal_arguments(arguments, fields, context)
             )
         }
@@ -1024,14 +1091,16 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
             )
         }
         ExprKind::Property { target, name } => {
-            if let Some(getter) = context
-                .extension_getters
-                .get(&(expr.module, expr.line, expr.column)) {
+            if let Some(getter) =
+                context
+                    .extension_getters
+                    .get(&(expr.module, expr.line, expr.column))
+            {
                 return format!("{getter}({})", expression(target, 0, context));
             }
             if let ExprKind::Variable(enum_name) = &target.kind {
                 if context.enums.contains_key(enum_name) {
-                    return format!("{enum_name}${name}");
+                    return format!("{}${name}", js_symbol(enum_name));
                 }
             }
             format!("{}.{}", expression(target, 8, context), name)

@@ -409,6 +409,7 @@ impl Parser {
         Ok(Statement::Contract {
             name: name.text,
             visibility: self.visibility,
+            module: 0,
             type_parameters,
             parents,
             properties,
@@ -470,6 +471,7 @@ impl Parser {
         self.expect("}")?;
         Ok(Statement::ExtendType {
             name: name.text,
+            module: 0,
             type_parameters,
             contracts,
             initializer,
@@ -547,6 +549,7 @@ impl Parser {
             return Ok(Statement::Type {
                 name: name.text,
                 visibility: self.visibility,
+                module: 0,
                 type_parameters,
                 fields: Vec::new(),
                 line: keyword.line,
@@ -593,6 +596,7 @@ impl Parser {
         Ok(Statement::Type {
             name: name.text,
             visibility: self.visibility,
+            module: 0,
             type_parameters,
             fields,
             line: keyword.line,
@@ -652,6 +656,7 @@ impl Parser {
         Ok(Statement::Enum {
             name: name.text,
             visibility: self.visibility,
+            module: 0,
             type_parameters,
             variants,
             line: keyword.line,
@@ -1024,6 +1029,7 @@ impl Parser {
 
         Ok(Statement::Declaration {
             name: name.text,
+            module: 0,
             mutable,
             annotation,
             initializer,
