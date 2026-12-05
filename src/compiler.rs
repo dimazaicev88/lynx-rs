@@ -4,6 +4,7 @@ mod error;
 mod generator;
 mod lexer;
 mod parser;
+mod project;
 
 pub use error::CompileError;
 

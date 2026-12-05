@@ -1,9 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
     Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
-    extension_setter_symbol, extension_symbol,
+    Visibility, extension_setter_symbol, extension_symbol,
 };
 use super::error::CompileError;
 
@@ -41,6 +41,8 @@ struct ExtensionFunctionInfo {
     receiver: Type,
     callable: Callable,
     symbol: String,
+    module: usize,
+    visibility: Visibility,
 }
 
 #[derive(Clone)]
@@ -48,6 +50,8 @@ struct ExtensionPropertyInfo {
     receiver: Type,
     ty: Type,
     mutable: bool,
+    module: usize,
+    visibility: Visibility,
     getter_symbol: String,
     setter_symbol: String,
 }
@@ -93,9 +97,10 @@ pub(crate) struct Checker {
     enums: HashMap<String, EnumInfo>,
     extension_functions: HashMap<String, Vec<ExtensionFunctionInfo>>,
     extension_properties: HashMap<String, Vec<ExtensionPropertyInfo>>,
-    pub(crate) extension_calls: HashMap<(usize, usize), String>,
-    pub(crate) extension_getters: HashMap<(usize, usize), String>,
-    pub(crate) extension_setters: HashMap<(usize, usize), String>,
+    pub(crate) extension_calls: HashMap<(usize, usize, usize), String>,
+    pub(crate) extension_getters: HashMap<(usize, usize, usize), String>,
+    pub(crate) extension_setters: HashMap<(usize, usize, usize), String>,
+    visible_extensions: HashSet<(usize, usize, String)>,
     loop_depth: usize,
     return_type: Option<Type>,
     current_throws: Vec<Type>,
@@ -118,6 +123,7 @@ impl Checker {
             extension_calls: HashMap::new(),
             extension_getters: HashMap::new(),
             extension_setters: HashMap::new(),
+            visible_extensions: HashSet::new(),
             loop_depth: 0,
             return_type: None,
             current_throws: Vec::new(),
@@ -152,6 +158,13 @@ impl Checker {
         checker
     }
 
+    pub(crate) fn set_extension_visibility(
+        &mut self,
+        visible_extensions: HashSet<(usize, usize, String)>,
+    ) {
+        self.visible_extensions = visible_extensions;
+    }
+
     pub(crate) fn check_program(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         for statement in statements {
             let Statement::Type {
@@ -160,6 +173,7 @@ impl Checker {
                 fields,
                 line,
                 column,
+                visibility: _,
             } = statement
             else {
                 continue;
@@ -208,6 +222,7 @@ impl Checker {
                 methods,
                 line,
                 column,
+                visibility: _,
             } = statement
             else {
                 continue;
@@ -267,6 +282,7 @@ impl Checker {
                 variants,
                 line,
                 column,
+                visibility: _,
             } = statement
             else {
                 continue;
@@ -385,6 +401,8 @@ impl Checker {
             let Statement::Function {
                 name,
                 receiver,
+                visibility,
+                module,
                 parameters,
                 return_type,
                 throws,
@@ -426,7 +444,9 @@ impl Checker {
                 candidates.push(ExtensionFunctionInfo {
                     receiver: receiver.clone(),
                     callable,
-                    symbol: extension_symbol(name, *line, *column),
+                    symbol: extension_symbol(name, *module, *line, *column),
+                    module: *module,
+                    visibility: *visibility,
                 });
             } else {
                 if self.scopes[0].contains_key(name)
@@ -461,6 +481,8 @@ impl Checker {
                 mutable,
                 line,
                 column,
+                visibility,
+                module,
                 ..
             } = statement
             else {
@@ -491,8 +513,10 @@ impl Checker {
                 receiver: receiver.clone(),
                 ty: ty.clone(),
                 mutable: *mutable,
-                getter_symbol: extension_symbol(name, *line, *column),
-                setter_symbol: extension_setter_symbol(name, *line, *column),
+                module: *module,
+                visibility: *visibility,
+                getter_symbol: extension_symbol(name, *module, *line, *column),
+                setter_symbol: extension_setter_symbol(name, *module, *line, *column),
             });
         }
 
@@ -1302,6 +1326,7 @@ impl Checker {
             body,
             line,
             column,
+            ..
         } = statement
         else {
             unreachable!();
@@ -1426,6 +1451,7 @@ impl Checker {
             setter,
             line,
             column,
+            module,
             ..
         } = statement
         else {
@@ -1433,6 +1459,8 @@ impl Checker {
         };
         self.check_function(&Statement::Function {
             name: name.clone(),
+            visibility: Visibility::Private,
+            module: *module,
             receiver: Some(receiver.clone()),
             parameters: Vec::new(),
             return_type: ty.clone(),
@@ -1444,6 +1472,8 @@ impl Checker {
         if let Some(setter) = setter {
             self.check_function(&Statement::Function {
                 name: name.clone(),
+                visibility: Visibility::Private,
+                module: *module,
                 receiver: Some(receiver.clone()),
                 parameters: vec![Parameter {
                     name: setter.parameter.clone(),
@@ -1472,6 +1502,7 @@ impl Checker {
 
     fn check_statement(&mut self, statement: &Statement) -> Result<(), CompileError> {
         match statement {
+            Statement::Package { .. } | Statement::Import { .. } => Ok(()),
             Statement::Contract { line, column, .. } => Err(CompileError::new(
                 "contracts can only be declared at the top level",
                 *line,
@@ -1646,7 +1677,7 @@ impl Checker {
                     return Ok(());
                 }
                 let Some(extension) =
-                    self.find_extension_property(&target_type, name, *line, *column)?
+                    self.find_extension_property(&target_type, name, target.module, *line, *column)?
                 else {
                     return Err(CompileError::new(
                         format!("type `{target_type}` has no property `{name}`"),
@@ -1666,7 +1697,7 @@ impl Checker {
                     return Err(type_mismatch(&extension.ty, &value_type, value));
                 }
                 self.extension_setters
-                    .insert((*line, *column), extension.setter_symbol);
+                    .insert((target.module, *line, *column), extension.setter_symbol);
                 Ok(())
             }
             Statement::Return {
@@ -1913,10 +1944,32 @@ impl Checker {
         }
     }
 
+    fn extension_is_visible(
+        &self,
+        candidate_module: usize,
+        visibility: Visibility,
+        name: &str,
+        current_module: usize,
+    ) -> bool {
+        if candidate_module == current_module {
+            return true;
+        }
+        if self.visible_extensions.is_empty() {
+            return true;
+        }
+        visibility == Visibility::Public
+            && self.visible_extensions.contains(&(
+                current_module,
+                candidate_module,
+                name.to_string(),
+            ))
+    }
+
     fn find_extension_function(
         &self,
         receiver: &Type,
         name: &str,
+        module: usize,
         line: usize,
         column: usize,
     ) -> Result<Option<ExtensionFunctionInfo>, CompileError> {
@@ -1926,7 +1979,10 @@ impl Checker {
         let applicable = candidates
             .iter()
             .enumerate()
-            .filter(|(_, candidate)| self.is_assignable(&candidate.receiver, receiver))
+            .filter(|(_, candidate)| {
+                self.extension_is_visible(candidate.module, candidate.visibility, name, module)
+                    && self.is_assignable(&candidate.receiver, receiver)
+            })
             .map(|(index, candidate)| (&candidate.receiver, index))
             .collect();
         let Some(index) = self.select_extension_candidate(
@@ -1945,6 +2001,7 @@ impl Checker {
         &self,
         receiver: &Type,
         name: &str,
+        module: usize,
         line: usize,
         column: usize,
     ) -> Result<Option<ExtensionPropertyInfo>, CompileError> {
@@ -1954,7 +2011,10 @@ impl Checker {
         let applicable = candidates
             .iter()
             .enumerate()
-            .filter(|(_, candidate)| self.is_assignable(&candidate.receiver, receiver))
+            .filter(|(_, candidate)| {
+                self.extension_is_visible(candidate.module, candidate.visibility, name, module)
+                    && self.is_assignable(&candidate.receiver, receiver)
+            })
             .map(|(index, candidate)| (&candidate.receiver, index))
             .collect();
         let Some(index) = self.select_extension_candidate(
@@ -3349,7 +3409,7 @@ impl Checker {
         call: &Expr,
     ) -> Result<Type, CompileError> {
         let Some(extension) =
-            self.find_extension_function(receiver, name, call.line, call.column)?
+            self.find_extension_function(receiver, name, call.module, call.line, call.column)?
         else {
             return Err(CompileError::new(
                 format!("type `{receiver}` has no method `{name}`"),
@@ -3358,7 +3418,7 @@ impl Checker {
             ));
         };
         self.extension_calls
-            .insert((call.line, call.column), extension.symbol);
+            .insert((call.module, call.line, call.column), extension.symbol);
         self.check_generic_callable(
             name,
             &extension.callable,
@@ -3867,11 +3927,12 @@ impl Checker {
                 if let Some(extension) = self.find_extension_property(
                     &target_type,
                     name,
+                    expression.module,
                     expression.line,
                     expression.column,
                 )? {
                     self.extension_getters.insert(
-                        (expression.line, expression.column),
+                        (expression.module, expression.line, expression.column),
                         extension.getter_symbol,
                     );
                     return Ok(extension.ty);

@@ -1,11 +1,24 @@
 use std::fmt;
 
-pub(crate) fn extension_symbol(name: &str, line: usize, column: usize) -> String {
-    format!("{name}${line}_{column}")
+pub(crate) fn extension_symbol(name: &str, module: usize, line: usize, column: usize) -> String {
+    if module == 0 {
+        format!("{name}${line}_{column}")
+    } else {
+        format!("{name}$m{module}_{line}_{column}")
+    }
 }
 
-pub(crate) fn extension_setter_symbol(name: &str, line: usize, column: usize) -> String {
-    format!("{name}$set_{line}_{column}")
+pub(crate) fn extension_setter_symbol(
+    name: &str,
+    module: usize,
+    line: usize,
+    column: usize,
+) -> String {
+    if module == 0 {
+        format!("{name}$set_{line}_{column}")
+    } else {
+        format!("{name}$set_m{module}_{line}_{column}")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +87,12 @@ impl fmt::Display for Type {
             Type::Void => write!(f, "Void"),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Visibility {
+    Public,
+    Private,
 }
 
 #[derive(Clone, Debug)]
@@ -201,6 +220,7 @@ pub(crate) struct CatchClause {
 #[derive(Clone, Debug)]
 pub(crate) struct Expr {
     pub(crate) kind: ExprKind,
+    pub(crate) module: usize,
     pub(crate) line: usize,
     pub(crate) column: usize,
 }
@@ -266,8 +286,21 @@ pub(crate) struct ExtensionSetter {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Statement {
+    Package {
+        path: Vec<String>,
+        line: usize,
+        column: usize,
+    },
+    Import {
+        module: Vec<String>,
+        names: Vec<String>,
+        alias: Option<String>,
+        line: usize,
+        column: usize,
+    },
     Contract {
         name: String,
+        visibility: Visibility,
         type_parameters: Vec<TypeParameter>,
         parents: Vec<Type>,
         properties: Vec<TypeField>,
@@ -286,6 +319,7 @@ pub(crate) enum Statement {
     },
     Type {
         name: String,
+        visibility: Visibility,
         type_parameters: Vec<TypeParameter>,
         fields: Vec<TypeField>,
         line: usize,
@@ -293,6 +327,7 @@ pub(crate) enum Statement {
     },
     Enum {
         name: String,
+        visibility: Visibility,
         type_parameters: Vec<TypeParameter>,
         variants: Vec<EnumVariant>,
         line: usize,
@@ -300,6 +335,8 @@ pub(crate) enum Statement {
     },
     Function {
         name: String,
+        visibility: Visibility,
+        module: usize,
         receiver: Option<Type>,
         parameters: Vec<Parameter>,
         return_type: Type,
@@ -311,6 +348,8 @@ pub(crate) enum Statement {
     ExtensionProperty {
         receiver: Type,
         name: String,
+        visibility: Visibility,
+        module: usize,
         ty: Type,
         mutable: bool,
         getter: FunctionBody,

@@ -1,7 +1,7 @@
 use super::ast::{
     Argument, CatchClause, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind,
     ExtensionSetter, FunctionBody, MatchArm, Parameter, Pattern, PatternBinding, Statement, Type,
-    TypeField, TypeInitializer, TypeMethod, TypeParameter,
+    TypeField, TypeInitializer, TypeMethod, TypeParameter, Visibility,
 };
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
@@ -9,6 +9,7 @@ use super::lexer::{Token, TokenKind};
 pub(crate) struct Parser {
     tokens: Vec<Token>,
     position: usize,
+    visibility: Visibility,
 }
 
 impl Parser {
@@ -16,6 +17,7 @@ impl Parser {
         Self {
             tokens,
             position: 0,
+            visibility: Visibility::Public,
         }
     }
 
@@ -79,7 +81,31 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, CompileError> {
-        if self.at("contract") {
+        let visibility = if self.consume("public") {
+            Visibility::Public
+        } else if self.consume("private") {
+            Visibility::Private
+        } else {
+            Visibility::Public
+        };
+        if visibility == Visibility::Private && self.at("extend") {
+            return Err(self.error_current("a type extension cannot be private"));
+        }
+        if visibility == Visibility::Private && (self.at("package") || self.at("import")) {
+            return Err(self.error_current("package and import cannot have visibility"));
+        }
+        let previous = std::mem::replace(&mut self.visibility, visibility);
+        let result = self.parse_statement_inner();
+        self.visibility = previous;
+        result
+    }
+
+    fn parse_statement_inner(&mut self) -> Result<Statement, CompileError> {
+        if self.at("package") {
+            self.parse_package()
+        } else if self.at("import") {
+            self.parse_import()
+        } else if self.at("contract") {
             self.parse_contract()
         } else if self.at("extend") {
             self.parse_extend_type()
@@ -141,6 +167,79 @@ impl Parser {
             self.finish_statement()?;
             Ok(statement)
         }
+    }
+
+    fn parse_package(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.advance().clone();
+        let path = self.parse_qualified_name()?;
+        self.finish_statement()?;
+        Ok(Statement::Package {
+            path,
+            line: keyword.line,
+            column: keyword.column,
+        })
+    }
+
+    fn parse_import(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.advance().clone();
+        let mut path = vec![self.expect_identifier()?.text];
+        while self.at(".")
+            && self
+                .tokens
+                .get(self.position + 1)
+                .is_some_and(|token| token.kind == TokenKind::Ident)
+        {
+            self.advance();
+            path.push(self.expect_identifier()?.text);
+        }
+        let mut names = Vec::new();
+        let mut alias = None;
+        if self.consume("as") {
+            alias = Some(self.expect_identifier()?.text);
+        } else {
+            if self.consume(".") {
+                self.expect("{")?;
+                loop {
+                    names.push(self.expect_identifier()?.text);
+                    if self.consume("}") {
+                        break;
+                    }
+                    self.expect(",")?;
+                }
+            } else {
+                let Some(name) = path.pop() else {
+                    return Err(CompileError::new(
+                        "an import requires a declaration name",
+                        keyword.line,
+                        keyword.column,
+                    ));
+                };
+                names.push(name);
+            }
+            if path.is_empty() {
+                return Err(CompileError::new(
+                    "an import requires a package path",
+                    keyword.line,
+                    keyword.column,
+                ));
+            }
+        }
+        self.finish_statement()?;
+        Ok(Statement::Import {
+            module: path,
+            names,
+            alias,
+            line: keyword.line,
+            column: keyword.column,
+        })
+    }
+
+    fn parse_qualified_name(&mut self) -> Result<Vec<String>, CompileError> {
+        let mut path = vec![self.expect_identifier()?.text];
+        while self.consume(".") {
+            path.push(self.expect_identifier()?.text);
+        }
+        Ok(path)
     }
 
     fn parse_simple_statement(&mut self) -> Result<Statement, CompileError> {
@@ -309,6 +408,7 @@ impl Parser {
         self.expect("}")?;
         Ok(Statement::Contract {
             name: name.text,
+            visibility: self.visibility,
             type_parameters,
             parents,
             properties,
@@ -446,6 +546,7 @@ impl Parser {
             self.finish_statement()?;
             return Ok(Statement::Type {
                 name: name.text,
+                visibility: self.visibility,
                 type_parameters,
                 fields: Vec::new(),
                 line: keyword.line,
@@ -491,6 +592,7 @@ impl Parser {
         self.expect("}")?;
         Ok(Statement::Type {
             name: name.text,
+            visibility: self.visibility,
             type_parameters,
             fields,
             line: keyword.line,
@@ -549,6 +651,7 @@ impl Parser {
         self.expect("}")?;
         Ok(Statement::Enum {
             name: name.text,
+            visibility: self.visibility,
             type_parameters,
             variants,
             line: keyword.line,
@@ -630,6 +733,8 @@ impl Parser {
         Ok(Statement::ExtensionProperty {
             receiver,
             name: name.text,
+            visibility: self.visibility,
+            module: 0,
             ty,
             mutable,
             getter,
@@ -673,6 +778,8 @@ impl Parser {
         };
         Ok(Statement::Function {
             name: name.text,
+            visibility: self.visibility,
+            module: 0,
             receiver,
             parameters,
             return_type,
@@ -1026,6 +1133,7 @@ impl Parser {
                 let line = left.line;
                 let column = left.column;
                 left = Expr {
+                    module: 0,
                     kind: ExprKind::TypeCheck {
                         value: Box::new(left),
                         checked_type,
@@ -1047,6 +1155,7 @@ impl Parser {
             let line = left.line;
             let column = left.column;
             left = Expr {
+                module: 0,
                 kind: ExprKind::Binary {
                     left: Box::new(left),
                     operator: operator.text,
@@ -1067,6 +1176,7 @@ impl Parser {
             let operator = self.advance().clone();
             let value = self.parse_expression(7)?;
             return Ok(Expr {
+                module: 0,
                 kind: ExprKind::Unary {
                     operator: operator.text,
                     value: Box::new(value),
@@ -1094,6 +1204,7 @@ impl Parser {
         }
         self.expect("}")?;
         Ok(Expr {
+            module: 0,
             kind: ExprKind::Match {
                 target: Box::new(target),
                 arms,
@@ -1230,6 +1341,7 @@ impl Parser {
         }
         self.expect("}")?;
         Ok(Expr {
+            module: 0,
             kind: ExprKind::StructLiteral { name, arguments },
             line,
             column,
@@ -1250,6 +1362,7 @@ impl Parser {
                 let line = expression.line;
                 let column = expression.column;
                 expression = Expr {
+                    module: 0,
                     kind: ExprKind::Call {
                         callee: Box::new(expression),
                         arguments,
@@ -1263,6 +1376,7 @@ impl Parser {
                 let line = expression.line;
                 let column = expression.column;
                 expression = Expr {
+                    module: 0,
                     kind: ExprKind::Index {
                         target: Box::new(expression),
                         index: Box::new(index),
@@ -1275,6 +1389,7 @@ impl Parser {
                 let line = expression.line;
                 let column = expression.column;
                 expression = Expr {
+                    module: 0,
                     kind: ExprKind::Property {
                         target: Box::new(expression),
                         name: name.text,
@@ -1286,6 +1401,7 @@ impl Parser {
                 let line = expression.line;
                 let column = expression.column;
                 expression = Expr {
+                    module: 0,
                     kind: ExprKind::Propagate {
                         value: Box::new(expression),
                     },
@@ -1366,6 +1482,7 @@ impl Parser {
             .first()
             .map_or_else(|| body.column, |parameter| parameter.column);
         Ok(Expr {
+            module: 0,
             kind: ExprKind::Lambda {
                 parameters,
                 body: Box::new(body),
@@ -1426,6 +1543,7 @@ impl Parser {
             }
         };
         Ok(Expr {
+            module: 0,
             kind,
             line: token.line,
             column: token.column,

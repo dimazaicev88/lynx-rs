@@ -1,0 +1,1084 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use super::ast::{
+    Argument, EnumVariantFields, Expr, ExprKind, FunctionBody, Parameter, Pattern, Statement, Type,
+    TypeField, TypeMethod, TypeParameter, Visibility,
+};
+use super::error::CompileError;
+use super::lexer::Lexer;
+use super::parser::Parser;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum DeclarationKind {
+    Type,
+    Function,
+    Contract,
+    Enum,
+    Extension,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Declaration {
+    pub(crate) name: String,
+    pub(crate) canonical: String,
+    pub(crate) kind: DeclarationKind,
+    pub(crate) module: usize,
+    pub(crate) visibility: Visibility,
+    line: usize,
+    column: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ImportDeclaration {
+    pub(crate) package: String,
+    pub(crate) names: Vec<String>,
+    pub(crate) alias: Option<String>,
+    line: usize,
+    column: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Module {
+    pub(crate) id: usize,
+    pub(crate) source_name: String,
+    pub(crate) source: String,
+    pub(crate) output: PathBuf,
+    pub(crate) package: String,
+    pub(crate) statements: Vec<Statement>,
+    imports: Vec<ImportDeclaration>,
+}
+
+pub(crate) struct ResolvedProject {
+    pub(crate) modules: Vec<Module>,
+    pub(crate) statements: Vec<Statement>,
+    pub(crate) declarations: Vec<Declaration>,
+    pub(crate) visible_extensions: HashSet<(usize, usize, String)>,
+    pub(crate) runtime_references: HashSet<(usize, String)>,
+}
+
+struct Failure {
+    module: usize,
+    error: CompileError,
+}
+
+pub(crate) fn load_project(entry: &Path) -> Result<ResolvedProject, String> {
+    let entry = fs::canonicalize(entry)
+        .map_err(|error| format!("{}: {error}", entry.display()))?;
+    let (entry_source, entry_statements) = parse_file(&entry)?;
+    let entry_package = package_name(&entry, &entry_source, &entry_statements)?;
+    let source_root = source_root(&entry, &entry_package, &entry_source, &entry_statements)?;
+    let mut loader = Loader {
+        source_root,
+        modules: Vec::new(),
+        files: HashMap::new(),
+    };
+    loader.load_module(&entry, None)?;
+    let mut index = 0;
+    while index < loader.modules.len() {
+        let package = loader.modules[index].package.clone();
+        let imports = loader.modules[index].imports.clone();
+        if !package.is_empty() {
+            loader.load_package(&package)?;
+        }
+        for import in imports {
+            loader.load_package(&import.package).map_err(|message| {
+                loader.render_error(
+                    index,
+                    CompileError::new(message, import.line, import.column),
+                )
+            })?;
+        }
+        index += 1;
+    }
+    loader.check_import_cycles()?;
+    Resolver::new(&loader.modules).resolve()
+}
+
+fn parse_file(path: &Path) -> Result<(String, Vec<Statement>), String> {
+    let source = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let tokens = Lexer::new(&source)
+        .tokenize()
+        .map_err(|error| error.render(&path.display().to_string(), &source))?;
+    let statements = Parser::new(tokens)
+        .parse_program()
+        .map_err(|error| error.render(&path.display().to_string(), &source))?;
+    Ok((source, statements))
+}
+
+fn package_name(
+    path: &Path,
+    source: &str,
+    statements: &[Statement],
+) -> Result<String, String> {
+    let mut package = None;
+    for (index, statement) in statements.iter().enumerate() {
+        match statement {
+            Statement::Package {
+                path: package_path,
+                line,
+                column,
+            } => {
+                if index != 0 || package.is_some() {
+                    return Err(CompileError::new(
+                        "package must be the first statement and declared only once",
+                        *line,
+                        *column,
+                    )
+                    .render(&path.display().to_string(), source));
+                }
+                package = Some(package_path.join("."));
+            }
+            Statement::Import { line, column, .. } => {
+                if statements[..index].iter().any(|statement| {
+                    !matches!(statement, Statement::Package { .. } | Statement::Import { .. })
+                }) {
+                    return Err(CompileError::new(
+                        "imports must precede declarations",
+                        *line,
+                        *column,
+                    )
+                    .render(&path.display().to_string(), source));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(package.unwrap_or_default())
+}
+
+fn source_root(
+    entry: &Path,
+    package: &str,
+    source: &str,
+    statements: &[Statement],
+) -> Result<PathBuf, String> {
+    let mut root = entry.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
+    if package.is_empty() {
+        return Ok(root);
+    }
+    let components = package.split('.').collect::<Vec<_>>();
+    let actual = entry
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().to_string())
+        .collect::<Vec<_>>();
+    if actual.len() < components.len()
+        || actual[actual.len() - components.len()..] != components
+    {
+        let error = CompileError::new(
+            format!("package `{package}` does not match the file path"),
+            statements[0].line(),
+            statements[0].column(),
+        );
+        return Err(error.render(&entry.display().to_string(), source));
+    }
+    for _ in components {
+        root.pop();
+    }
+    Ok(root)
+}
+
+struct Loader {
+    source_root: PathBuf,
+    modules: Vec<Module>,
+    files: HashMap<PathBuf, usize>,
+}
+
+impl Loader {
+    fn load_module(&mut self, path: &Path, package: Option<&str>) -> Result<usize, String> {
+        let path = fs::canonicalize(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        if let Some(id) = self.files.get(&path) {
+            return Ok(*id);
+        }
+        let (source, statements) = parse_file(&path)?;
+        let actual_package = package_name(&path, &source, &statements)?;
+        if let Some(expected) = package
+            && actual_package != expected
+        {
+            return Err(CompileError::new(
+                format!("expected package `{expected}`, found `{actual_package}`"),
+                1,
+                1,
+            )
+            .render(&path.display().to_string(), &source));
+        }
+        let output = path
+            .strip_prefix(&self.source_root)
+            .unwrap_or(&path)
+            .with_extension("js");
+        let id = self.modules.len();
+        let imports = statements
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::Import {
+                    module,
+                    names,
+                    alias,
+                    line,
+                    column,
+                } => Some(ImportDeclaration {
+                    package: module.join("."),
+                    names: names.clone(),
+                    alias: alias.clone(),
+                    line: *line,
+                    column: *column,
+                }),
+                _ => None,
+            })
+            .collect();
+        self.files.insert(path.clone(), id);
+        self.modules.push(Module {
+            id,
+            source_name: path.display().to_string(),
+            source,
+            output,
+            package: actual_package,
+            statements,
+            imports,
+        });
+        Ok(id)
+    }
+
+    fn load_package(&mut self, package: &str) -> Result<(), String> {
+        if package.is_empty() {
+            return Ok(());
+        }
+        let directory = package
+            .split('.')
+            .fold(self.source_root.clone(), |path, part| path.join(part));
+        let entries = fs::read_dir(&directory)
+            .map_err(|error| format!("{}: {error}", directory.display()))?;
+        let mut files = Vec::new();
+        for entry in entries {
+            let path = entry
+                .map_err(|error| format!("{}: {error}", directory.display()))?
+                .path();
+            if path.extension().is_some_and(|extension| extension == "lynx") {
+                files.push(path);
+            }
+        }
+        files.sort();
+        for file in files {
+            self.load_module(&file, Some(package))?;
+        }
+        Ok(())
+    }
+
+    fn check_import_cycles(&self) -> Result<(), String> {
+        let mut graph = vec![Vec::new(); self.modules.len()];
+        for module in &self.modules {
+            for import in &module.imports {
+                for target in self.modules.iter().filter(|target| {
+                    target.package == import.package && target.id != module.id
+                }) {
+                    graph[module.id].push(target.id);
+                }
+            }
+        }
+        fn visit(
+            id: usize,
+            graph: &[Vec<usize>],
+            visiting: &mut HashSet<usize>,
+            visited: &mut HashSet<usize>,
+        ) -> bool {
+            if visited.contains(&id) {
+                return false;
+            }
+            if !visiting.insert(id) {
+                return true;
+            }
+            if graph[id]
+                .iter()
+                .any(|target| visit(*target, graph, visiting, visited))
+            {
+                return true;
+            }
+            visiting.remove(&id);
+            visited.insert(id);
+            false
+        }
+        let mut visiting = HashSet::new();
+        let mut visited = HashSet::new();
+        for module in &self.modules {
+            if visit(module.id, &graph, &mut visiting, &mut visited) {
+                return Err(format!("{}: cyclic imports", module.source_name));
+            }
+        }
+        Ok(())
+    }
+
+    fn render_error(&self, module: usize, error: CompileError) -> String {
+        let module = &self.modules[module];
+        error.render(&module.source_name, &module.source)
+    }
+}
+
+trait StatementPosition {
+    fn line(&self) -> usize;
+    fn column(&self) -> usize;
+}
+
+impl StatementPosition for Statement {
+    fn line(&self) -> usize {
+        match self {
+            Statement::Package { line, .. }
+            | Statement::Import { line, .. }
+            | Statement::Contract { line, .. }
+            | Statement::ExtendType { line, .. }
+            | Statement::Type { line, .. }
+            | Statement::Enum { line, .. }
+            | Statement::Function { line, .. }
+            | Statement::ExtensionProperty { line, .. }
+            | Statement::Declaration { line, .. }
+            | Statement::Assignment { line, .. }
+            | Statement::FieldAssignment { line, .. }
+            | Statement::Return { line, .. }
+            | Statement::Raise { line, .. }
+            | Statement::Try { line, .. }
+            | Statement::Break { line, .. }
+            | Statement::Continue { line, .. } => *line,
+            Statement::Expression(expression) => expression.line,
+            Statement::Block(_)
+            | Statement::If { .. }
+            | Statement::For { .. } => 1,
+        }
+    }
+
+    fn column(&self) -> usize {
+        match self {
+            Statement::Package { column, .. }
+            | Statement::Import { column, .. }
+            | Statement::Contract { column, .. }
+            | Statement::ExtendType { column, .. }
+            | Statement::Type { column, .. }
+            | Statement::Enum { column, .. }
+            | Statement::Function { column, .. }
+            | Statement::ExtensionProperty { column, .. }
+            | Statement::Declaration { column, .. }
+            | Statement::Assignment { column, .. }
+            | Statement::FieldAssignment { column, .. }
+            | Statement::Return { column, .. }
+            | Statement::Raise { column, .. }
+            | Statement::Try { column, .. }
+            | Statement::Break { column, .. }
+            | Statement::Continue { column, .. } => *column,
+            Statement::Expression(expression) => expression.column,
+            Statement::Block(_)
+            | Statement::If { .. }
+            | Statement::For { .. } => 1,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct ModuleMeta {
+    package: String,
+    imports: Vec<ImportDeclaration>,
+}
+
+struct Resolver {
+    modules: Vec<Module>,
+    declarations: Vec<Declaration>,
+    metas: Vec<ModuleMeta>,
+    runtime_references: HashSet<(usize, String)>,
+    visible_extensions: HashSet<(usize, usize, String)>,
+}
+
+impl Resolver {
+    fn new(modules: &[Module]) -> Self {
+        Self {
+            modules: modules.to_vec(),
+            declarations: Vec::new(),
+            metas: modules
+                .iter()
+                .map(|module| ModuleMeta {
+                    package: module.package.clone(),
+                    imports: module.imports.clone(),
+                })
+                .collect(),
+            runtime_references: HashSet::new(),
+            visible_extensions: HashSet::new(),
+        }
+    }
+
+    fn resolve(mut self) -> Result<ResolvedProject, String> {
+        if let Err(failure) = self.collect_declarations()
+            .and_then(|_| self.validate_imports())
+            .and_then(|_| self.resolve_statements())
+        {
+            return Err(self.render_failure(failure));
+        }
+        let statements = self
+            .modules
+            .iter()
+            .flat_map(|module| module.statements.clone())
+            .collect();
+        Ok(ResolvedProject {
+            modules: self.modules,
+            statements,
+            declarations: self.declarations,
+            visible_extensions: self.visible_extensions,
+            runtime_references: self.runtime_references,
+        })
+    }
+
+    fn render_failure(&self, failure: Failure) -> String {
+        let module = &self.modules[failure.module];
+        failure.error.render(&module.source_name, &module.source)
+    }
+
+    fn collect_declarations(&mut self) -> Result<(), Failure> {
+        let mut public = HashMap::new();
+        for module in &self.modules {
+            for statement in &module.statements {
+                let (name, kind, visibility, line, column) = match statement {
+                    Statement::Type {
+                        name,
+                        visibility,
+                        line,
+                        column,
+                        ..
+                    } => (
+                        name.clone(),
+                        DeclarationKind::Type,
+                        *visibility,
+                        *line,
+                        *column,
+                    ),
+                    Statement::Contract {
+                        name,
+                        visibility,
+                        line,
+                        column,
+                        ..
+                    } => (
+                        name.clone(),
+                        DeclarationKind::Contract,
+                        *visibility,
+                        *line,
+                        *column,
+                    ),
+                    Statement::Enum {
+                        name,
+                        visibility,
+                        line,
+                        column,
+                        ..
+                    } => (
+                        name.clone(),
+                        DeclarationKind::Enum,
+                        *visibility,
+                        *line,
+                        *column,
+                    ),
+                    Statement::Function {
+                        name,
+                        visibility,
+                        receiver,
+                        line,
+                        column,
+                        ..
+                    } => (
+                        name.clone(),
+                        if receiver.is_some() {
+                            DeclarationKind::Extension
+                        } else {
+                            DeclarationKind::Function
+                        },
+                        *visibility,
+                        *line,
+                        *column,
+                    ),
+                    Statement::ExtensionProperty {
+                        name,
+                        visibility,
+                        line,
+                        column,
+                        ..
+                    } => (
+                        name.clone(),
+                        DeclarationKind::Extension,
+                        *visibility,
+                        *line,
+                        *column,
+                    ),
+                    _ => continue,
+                };
+                let canonical = if visibility == Visibility::Private {
+                    format!("{}.$private{}.{name}", module.package, module.id)
+                } else if module.package.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{}.{name}", module.package)
+                };
+                let index = self.declarations.len();
+                self.declarations.push(Declaration {
+                    name: name.clone(),
+                    canonical,
+                    kind,
+                    module: module.id,
+                    visibility,
+                    line,
+                    column,
+                });
+                if visibility == Visibility::Public {
+                    let entries: &mut Vec<usize> = public
+                        .entry((module.package.clone(), name.clone()))
+                        .or_default();
+                    entries.push(index);
+                    if kind != DeclarationKind::Extension && entries.len() > 1 {
+                        return Err(Failure {
+                            module: module.id,
+                            error: CompileError::new(
+                                format!("name `{name}` is already declared in this package"),
+                                line,
+                                column,
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_imports(&mut self) -> Result<(), Failure> {
+        for meta in &self.metas {
+            for import in &meta.imports {
+                for name in &import.names {
+                    let declarations = self
+                        .declarations
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, declaration)| {
+                            declaration.module != meta_id(&self.metas, meta)
+                                && self.metas[declaration.module].package == import.package
+                                && declaration.name == *name
+                                && declaration.visibility == Visibility::Public
+                        })
+                        .map(|(index, _)| index)
+                        .collect::<Vec<_>>();
+                    if declarations.is_empty() {
+                        return Err(Failure {
+                            module: meta_id(&self.metas, meta),
+                            error: CompileError::new(
+                                format!("no public declaration `{name}` in package `{}`", import.package),
+                                import.line,
+                                import.column,
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+        for module in &self.modules {
+            for declaration in self.declarations.iter().filter(|declaration| {
+                matches!(declaration.kind, DeclarationKind::Extension)
+            }) {
+                if declaration.visibility != Visibility::Public {
+                    continue;
+                }
+                if self.metas[module.id].package == self.metas[declaration.module].package {
+                    self.visible_extensions.insert((
+                        module.id,
+                        declaration.module,
+                        declaration.name.clone(),
+                    ));
+                }
+                for import in &self.metas[module.id].imports {
+                    if import.package == self.metas[declaration.module].package
+                        && (import.alias.is_some() || import.names.contains(&declaration.name))
+                    {
+                        self.visible_extensions.insert((
+                            module.id,
+                            declaration.module,
+                            declaration.name.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_statements(&mut self) -> Result<(), Failure> {
+        for id in 0..self.modules.len() {
+            let mut statements = std::mem::take(&mut self.modules[id].statements);
+            for statement in &mut statements {
+                self.resolve_statement(id, statement)?;
+            }
+            self.modules[id].statements = statements;
+        }
+        Ok(())
+    }
+
+    fn declaration(&self, module: usize, name: &str) -> Option<Declaration> {
+        self.declarations
+            .iter()
+            .find(|declaration| declaration.module == module && declaration.name == name)
+            .or_else(|| {
+                self.declarations.iter().find(|declaration| {
+                    declaration.module != module
+                        && declaration.visibility == Visibility::Public
+                        && self.metas[declaration.module].package == self.metas[module].package
+                        && declaration.name == name
+                })
+            })
+            .or_else(|| {
+                self.declarations.iter().find(|declaration| {
+                    declaration.visibility == Visibility::Public
+                        && declaration.name == name
+                        && self.metas[module].imports.iter().any(|import| {
+                            import.package == self.metas[declaration.module].package
+                                && import.names.iter().any(|imported| imported == name)
+                        })
+                })
+            })
+            .cloned()
+    }
+
+    fn imported_alias(&self, module: usize, alias: &str, name: &str) -> Option<Declaration> {
+        self.declarations
+            .iter()
+            .find(|declaration| {
+                declaration.visibility == Visibility::Public
+                    && declaration.name == name
+                    && self.metas[module].imports.iter().any(|import| {
+                        import.alias.as_deref() == Some(alias)
+                            && import.package == self.metas[declaration.module].package
+                    })
+            })
+            .cloned()
+    }
+
+    fn resolve_type(&self, module: usize, ty: &mut Type, parameters: &[String]) {
+        match ty {
+            Type::Named { name, arguments } => {
+                for argument in &mut *arguments {
+                    self.resolve_type(module, argument, parameters);
+                }
+                if arguments.is_empty() && parameters.contains(name) {
+                    return;
+                }
+                if let Some(declaration) = self.declaration(module, name)
+                    && declaration.kind != DeclarationKind::Function
+                {
+                    *name = declaration.canonical;
+                }
+            }
+            Type::Array(inner) | Type::Nullable(inner) => {
+                self.resolve_type(module, inner, parameters);
+            }
+            Type::Function {
+                parameters: function_parameters,
+                result,
+                throws,
+            } => {
+                for parameter in function_parameters {
+                    self.resolve_type(module, parameter, parameters);
+                }
+                self.resolve_type(module, result, parameters);
+                for error in throws {
+                    self.resolve_type(module, error, parameters);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn parameter_names(parameters: &[TypeParameter]) -> Vec<String> {
+        parameters.iter().map(|parameter| parameter.name.clone()).collect()
+    }
+
+    fn resolve_parameters(&mut self, module: usize, parameters: &mut [Parameter], generics: &[String]) {
+        for parameter in parameters {
+            self.resolve_type(module, &mut parameter.ty, generics);
+            if let Some(default) = &mut parameter.default {
+                self.resolve_expression(module, default);
+            }
+        }
+    }
+
+    fn resolve_method(&mut self, module: usize, method: &mut TypeMethod, generics: &[String]) -> Result<(), Failure> {
+        self.resolve_parameters(module, &mut method.parameters, generics);
+        self.resolve_type(module, &mut method.return_type, generics);
+        for error in &mut method.throws {
+            self.resolve_type(module, error, generics);
+        }
+        self.resolve_body(module, &mut method.body, generics)
+    }
+
+    fn resolve_body(&mut self, module: usize, body: &mut FunctionBody, generics: &[String]) -> Result<(), Failure> {
+        match body {
+            FunctionBody::Block(statements) => {
+                for statement in statements {
+                    self.resolve_statement(module, statement)?;
+                }
+            }
+            FunctionBody::Expression(expression) => self.resolve_expression(module, expression),
+            FunctionBody::Abstract => {}
+        }
+        let _ = generics;
+        Ok(())
+    }
+
+    fn resolve_statement(&mut self, module: usize, statement: &mut Statement) -> Result<(), Failure> {
+        match statement {
+            Statement::Package { .. } | Statement::Import { .. } => {}
+            Statement::Type {
+                name,
+                type_parameters,
+                fields,
+                line,
+                column,
+                ..
+            } => {
+                self.rename_declaration(module, name, DeclarationKind::Type, *line, *column);
+                let generics = Self::parameter_names(type_parameters);
+                for parameter in type_parameters {
+                    for constraint in &mut parameter.constraints {
+                        self.resolve_type(module, constraint, &generics);
+                    }
+                }
+                self.resolve_fields(module, fields, &generics);
+            }
+            Statement::Contract {
+                name,
+                type_parameters,
+                parents,
+                properties,
+                methods,
+                line,
+                column,
+                ..
+            } => {
+                self.rename_declaration(module, name, DeclarationKind::Contract, *line, *column);
+                let generics = Self::parameter_names(type_parameters);
+                for parameter in type_parameters {
+                    for constraint in &mut parameter.constraints {
+                        self.resolve_type(module, constraint, &generics);
+                    }
+                }
+                for parent in parents {
+                    self.resolve_type(module, parent, &generics);
+                }
+                self.resolve_fields(module, properties, &generics);
+                for method in methods {
+                    self.resolve_method(module, method, &generics)?;
+                }
+            }
+            Statement::Enum {
+                name,
+                type_parameters,
+                variants,
+                line,
+                column,
+                ..
+            } => {
+                self.rename_declaration(module, name, DeclarationKind::Enum, *line, *column);
+                let generics = Self::parameter_names(type_parameters);
+                for parameter in type_parameters {
+                    for constraint in &mut parameter.constraints {
+                        self.resolve_type(module, constraint, &generics);
+                    }
+                }
+                for variant in variants {
+                    match &mut variant.fields {
+                        EnumVariantFields::Unit => {}
+                        EnumVariantFields::Tuple(fields) => {
+                            for ty in fields {
+                                self.resolve_type(module, ty, &generics);
+                            }
+                        }
+                        EnumVariantFields::Struct(fields) => {
+                            for field in fields {
+                                self.resolve_type(module, &mut field.ty, &generics);
+                            }
+                        }
+                    }
+                }
+            }
+            Statement::Function {
+                name,
+                receiver,
+                parameters,
+                return_type,
+                throws,
+                body,
+                line,
+                column,
+                module: declaration_module,
+                ..
+            } => {
+                *declaration_module = module;
+                let generics = Vec::new();
+                if let Some(receiver) = receiver {
+                    self.resolve_type(module, receiver, &generics);
+                } else {
+                    self.rename_declaration(module, name, DeclarationKind::Function, *line, *column);
+                }
+                self.resolve_parameters(module, parameters, &generics);
+                self.resolve_type(module, return_type, &generics);
+                for error in throws {
+                    self.resolve_type(module, error, &generics);
+                }
+                self.resolve_body(module, body, &generics)?;
+            }
+            Statement::ExtendType {
+                name,
+                type_parameters,
+                contracts,
+                initializer,
+                methods,
+                line,
+                column,
+            } => {
+                let Some(declaration) = self.declaration(module, name) else {
+                    return Err(Failure {
+                        module,
+                        error: CompileError::new(format!("unknown type `{name}`"), *line, *column),
+                    });
+                };
+                *name = declaration.canonical;
+                let generics = Self::parameter_names(type_parameters);
+                for contract in contracts {
+                    self.resolve_type(module, contract, &generics);
+                }
+                if let Some(initializer) = initializer {
+                    self.resolve_parameters(module, &mut initializer.parameters, &generics);
+                    for statement in &mut initializer.body {
+                        self.resolve_statement(module, statement)?;
+                    }
+                }
+                for method in methods {
+                    self.resolve_method(module, method, &generics)?;
+                }
+            }
+            Statement::ExtensionProperty {
+                receiver,
+                ty,
+                getter,
+                setter,
+                module: declaration_module,
+                ..
+            } => {
+                *declaration_module = module;
+                let generics = Vec::new();
+                self.resolve_type(module, receiver, &generics);
+                self.resolve_type(module, ty, &generics);
+                self.resolve_body(module, getter, &generics)?;
+                if let Some(setter) = setter {
+                    self.resolve_body(module, &mut setter.body, &generics)?;
+                }
+            }
+            Statement::Declaration {
+                annotation,
+                initializer,
+                ..
+            } => {
+                if let Some(annotation) = annotation {
+                    self.resolve_type(module, annotation, &[]);
+                }
+                if let Some(initializer) = initializer {
+                    self.resolve_expression(module, initializer);
+                }
+            }
+            Statement::Assignment { value, .. } => self.resolve_expression(module, value),
+            Statement::FieldAssignment { target, value, .. } => {
+                self.resolve_expression(module, target);
+                self.resolve_expression(module, value);
+            }
+            Statement::Return { value, .. } => {
+                if let Some(value) = value {
+                    self.resolve_expression(module, value);
+                }
+            }
+            Statement::Raise { value, .. } => self.resolve_expression(module, value),
+            Statement::Try { body, catches, .. } => {
+                for statement in body {
+                    self.resolve_statement(module, statement)?;
+                }
+                for catch in catches {
+                    if let Some(declaration) = self.declaration(module, &catch.error_type) {
+                        catch.error_type = declaration.canonical;
+                    }
+                    for statement in &mut catch.body {
+                        self.resolve_statement(module, statement)?;
+                    }
+                }
+            }
+            Statement::Expression(expression) => self.resolve_expression(module, expression),
+            Statement::Block(statements) => {
+                for statement in statements {
+                    self.resolve_statement(module, statement)?;
+                }
+            }
+            Statement::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                self.resolve_expression(module, condition);
+                for statement in then_branch {
+                    self.resolve_statement(module, statement)?;
+                }
+                if let Some(else_branch) = else_branch {
+                    self.resolve_statement(module, else_branch)?;
+                }
+            }
+            Statement::For {
+                initializer,
+                condition,
+                post,
+                body,
+            } => {
+                if let Some(initializer) = initializer {
+                    self.resolve_statement(module, initializer)?;
+                }
+                if let Some(condition) = condition {
+                    self.resolve_expression(module, condition);
+                }
+                if let Some(post) = post {
+                    self.resolve_statement(module, post)?;
+                }
+                for statement in body {
+                    self.resolve_statement(module, statement)?;
+                }
+            }
+            Statement::Break { .. } | Statement::Continue { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn rename_declaration(
+        &self,
+        module: usize,
+        name: &mut String,
+        kind: DeclarationKind,
+        line: usize,
+        column: usize,
+    ) {
+        if let Some(declaration) = self.declarations.iter().find(|declaration| {
+            declaration.module == module
+                && declaration.name == *name
+                && declaration.kind == kind
+                && declaration.line == line
+                && declaration.column == column
+        }) {
+            *name = declaration.canonical.clone();
+        }
+    }
+
+    fn resolve_fields(&mut self, module: usize, fields: &mut [TypeField], generics: &[String]) {
+        for field in fields {
+            self.resolve_type(module, &mut field.ty, generics);
+            if let Some(default) = &mut field.default {
+                self.resolve_expression(module, default);
+            }
+        }
+    }
+
+    fn resolve_expression(&mut self, module: usize, expression: &mut Expr) {
+        expression.module = module;
+        match &mut expression.kind {
+            ExprKind::Variable(name) => {
+                if let Some(declaration) = self.declaration(module, name) {
+                    *name = declaration.canonical.clone();
+                    self.record_reference(module, &declaration);
+                }
+            }
+            ExprKind::Array(elements) => {
+                for element in elements {
+                    self.resolve_expression(module, element);
+                }
+            }
+            ExprKind::Unary { value, .. } => self.resolve_expression(module, value),
+            ExprKind::Binary { left, right, .. } => {
+                self.resolve_expression(module, left);
+                self.resolve_expression(module, right);
+            }
+            ExprKind::TypeCheck {
+                value,
+                checked_type,
+                ..
+            } => {
+                self.resolve_expression(module, value);
+                self.resolve_type(module, checked_type, &[]);
+                if let Type::Named { name, .. } = checked_type
+                    && let Some(declaration) = self.declaration(module, name)
+                {
+                    self.record_reference(module, &declaration);
+                }
+            }
+            ExprKind::Call { callee, arguments } => {
+                self.resolve_expression(module, callee);
+                Self::resolve_arguments(self, module, arguments);
+            }
+            ExprKind::Lambda { parameters, body } => {
+                self.resolve_parameters(module, parameters, &[]);
+                self.resolve_expression(module, body);
+            }
+            ExprKind::Match { target, arms } => {
+                self.resolve_expression(module, target);
+                for arm in arms {
+                    match &mut arm.pattern {
+                        Pattern::Wildcard => {}
+                        Pattern::Value(value) => self.resolve_expression(module, value),
+                        Pattern::Variant { enum_name, .. } => {
+                            if let Some(declaration) = self.declaration(module, enum_name) {
+                                *enum_name = declaration.canonical;
+                            }
+                        }
+                    }
+                    self.resolve_expression(module, &mut arm.body);
+                }
+            }
+            ExprKind::Propagate { value } => self.resolve_expression(module, value),
+            ExprKind::StructLiteral { name, arguments } => {
+                if let Some(declaration) = self.declaration(module, name) {
+                    *name = declaration.canonical.clone();
+                    self.record_reference(module, &declaration);
+                }
+                Self::resolve_arguments(self, module, arguments);
+            }
+            ExprKind::Index { target, index } => {
+                self.resolve_expression(module, target);
+                self.resolve_expression(module, index);
+            }
+            ExprKind::Property { target, name } => {
+                if let ExprKind::Variable(alias) = &target.kind
+                    && let Some(declaration) = self.imported_alias(module, alias, name)
+                {
+                    expression.kind = ExprKind::Variable(declaration.canonical.clone());
+                    self.record_reference(module, &declaration);
+                    return;
+                }
+                self.resolve_expression(module, target);
+            }
+            ExprKind::Number(_) | ExprKind::String(_) | ExprKind::Boolean(_) | ExprKind::Null => {}
+        }
+    }
+
+    fn resolve_arguments(&mut self, module: usize, arguments: &mut [Argument]) {
+        for argument in arguments {
+            self.resolve_expression(module, &mut argument.value);
+        }
+    }
+
+    fn record_reference(&mut self, module: usize, declaration: &Declaration) {
+        if declaration.kind != DeclarationKind::Contract {
+            self.runtime_references.insert((module, declaration.canonical.clone()));
+        }
+    }
+}
+
+fn meta_id(metas: &[ModuleMeta], meta: &ModuleMeta) -> usize {
+    metas
+        .iter()
+        .position(|candidate| std::ptr::eq(candidate, meta))
+        .unwrap()
+}

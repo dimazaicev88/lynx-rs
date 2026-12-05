@@ -8,6 +8,18 @@ use super::ast::{
 };
 use super::parser::binary_precedence;
 
+pub(crate) fn js_symbol(name: &str) -> String {
+    name.chars()
+        .map(|character| {
+            if character.is_alphanumeric() || character == '_' || character == '$' {
+                character
+            } else {
+                '$'
+            }
+        })
+        .collect()
+}
+
 const ERROR_HELPER: &str = "function $withError(action, message) {\n    try {\n        return action();\n    } catch (error) {\n        const wrapped = Object.assign(Object.create(Object.getPrototypeOf(error)), error);\n        wrapped.rootCause = error.rootCause ?? error;\n        wrapped.context = error.context === undefined ? [message] : [...error.context, message];\n        throw wrapped;\n    }\n}\n";
 
 #[derive(Clone)]
@@ -31,9 +43,9 @@ struct Context {
     contracts: HashMap<String, ContractDefinition>,
     method_parameters: HashMap<String, Vec<Parameter>>,
     enums: HashMap<String, Vec<EnumVariant>>,
-    extension_calls: HashMap<(usize, usize), String>,
-    extension_getters: HashMap<(usize, usize), String>,
-    extension_setters: HashMap<(usize, usize), String>,
+    extension_calls: HashMap<(usize, usize, usize), String>,
+    extension_getters: HashMap<(usize, usize, usize), String>,
+    extension_setters: HashMap<(usize, usize, usize), String>,
     extension_parameters: HashMap<String, Vec<Parameter>>,
     extension_self: Cell<bool>,
     error_helper_used: Cell<bool>,
@@ -47,9 +59,9 @@ pub(crate) struct Generator {
 
 impl Generator {
     pub(crate) fn new(
-        extension_calls: HashMap<(usize, usize), String>,
-        extension_getters: HashMap<(usize, usize), String>,
-        extension_setters: HashMap<(usize, usize), String>,
+        extension_calls: HashMap<(usize, usize, usize), String>,
+        extension_getters: HashMap<(usize, usize, usize), String>,
+        extension_setters: HashMap<(usize, usize, usize), String>,
     ) -> Self {
         Self {
             output: String::new(),
@@ -83,12 +95,14 @@ impl Generator {
                 parameters,
                 line,
                 column,
+                module,
                 ..
             } = statement
             {
-                self.context
-                    .extension_parameters
-                    .insert(extension_symbol(name, *line, *column), parameters.clone());
+                self.context.extension_parameters.insert(
+                    extension_symbol(name, *module, *line, *column),
+                    parameters.clone(),
+                );
             }
         }
         self.context.types = statements
@@ -177,7 +191,10 @@ impl Generator {
     fn statement(&mut self, statement: &Statement) {
         let padding = "    ".repeat(self.indent);
         match statement {
-            Statement::Contract { .. } | Statement::ExtendType { .. } => {}
+            Statement::Package { .. }
+            | Statement::Import { .. }
+            | Statement::Contract { .. }
+            | Statement::ExtendType { .. } => {}
             Statement::Type { name, fields, .. } => self.type_declaration(name, fields),
             Statement::Enum { name, variants, .. } => self.enum_declaration(name, variants),
             Statement::Function {
@@ -187,11 +204,12 @@ impl Generator {
                 body,
                 line,
                 column,
+                module,
                 ..
             } => {
                 let is_extension = receiver.is_some();
                 let name = if is_extension {
-                    extension_symbol(name, *line, *column)
+                    extension_symbol(name, *module, *line, *column)
                 } else {
                     name.clone()
                 };
@@ -206,8 +224,15 @@ impl Generator {
                 setter,
                 line,
                 column,
+                module,
+                ..
             } => {
-                self.function(&extension_symbol(name, *line, *column), &[], getter, true);
+                self.function(
+                    &extension_symbol(name, *module, *line, *column),
+                    &[],
+                    getter,
+                    true,
+                );
                 if let Some(setter) = setter {
                     let parameter = Parameter {
                         name: setter.parameter.clone(),
@@ -218,7 +243,7 @@ impl Generator {
                         column: setter.column,
                     };
                     self.function(
-                        &extension_setter_symbol(name, *line, *column),
+                        &extension_setter_symbol(name, *module, *line, *column),
                         &[parameter],
                         &setter.body,
                         true,
@@ -256,7 +281,9 @@ impl Generator {
                 line,
                 column,
             } => {
-                if let Some(setter) = self.context.extension_setters.get(&(*line, *column)) {
+                if let Some(setter) = self.context
+                        .extension_setters
+                        .get(&(target.module, *line, *column)) {
                     self.output.push_str(&format!(
                         "{padding}{setter}({}, {});\n",
                         expression(target, 0, &self.context),
@@ -331,6 +358,7 @@ impl Generator {
             .get(name)
             .cloned()
             .unwrap_or_default();
+        let name = js_symbol(name);
         self.output.push_str(&format!("{padding}class {name} {{\n"));
         if let Some(initializer) = extension.initializer {
             let parameters = js_parameters(&initializer.parameters, &self.context);
@@ -785,7 +813,9 @@ fn for_component(statement: &Statement, context: &Context) -> String {
             line,
             column,
         } => {
-            if let Some(setter) = context.extension_setters.get(&(*line, *column)) {
+            if let Some(setter) = context
+                        .extension_setters
+                        .get(&(target.module, *line, *column)) {
                 format!(
                     "{setter}({}, {})",
                     expression(target, 0, context),
@@ -895,7 +925,9 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                     expression(&arguments[0].value, 0, context)
                 );
             }
-            if let Some(symbol) = context.extension_calls.get(&(expr.line, expr.column)) {
+            if let Some(symbol) = context
+                .extension_calls
+                .get(&(expr.module, expr.line, expr.column)) {
                 let ExprKind::Property { target, .. } = &callee.kind else {
                     unreachable!();
                 };
@@ -992,7 +1024,9 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
             )
         }
         ExprKind::Property { target, name } => {
-            if let Some(getter) = context.extension_getters.get(&(expr.line, expr.column)) {
+            if let Some(getter) = context
+                .extension_getters
+                .get(&(expr.module, expr.line, expr.column)) {
                 return format!("{getter}({})", expression(target, 0, context));
             }
             if let ExprKind::Variable(enum_name) = &target.kind {
