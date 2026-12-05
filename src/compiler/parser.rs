@@ -1,7 +1,7 @@
 use super::ast::{
     Argument, CatchClause, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody,
     MatchArm, Parameter, Pattern, PatternBinding, Statement, Type, TypeField, TypeInitializer,
-    TypeMethod,
+    TypeMethod, TypeParameter,
 };
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
@@ -229,19 +229,40 @@ impl Parser {
         }
     }
 
+    fn parse_type_parameters(&mut self) -> Result<Vec<TypeParameter>, CompileError> {
+        let mut parameters = Vec::new();
+        if !self.consume("<") {
+            return Ok(parameters);
+        }
+        loop {
+            let name = self.expect_identifier()?;
+            let mut constraints = Vec::new();
+            if self.consume(":") {
+                loop {
+                    constraints.push(self.parse_type()?);
+                    if !self.consume("+") {
+                        break;
+                    }
+                }
+            }
+            parameters.push(TypeParameter {
+                name: name.text,
+                constraints,
+                line: name.line,
+                column: name.column,
+            });
+            if self.consume(">") {
+                break;
+            }
+            self.expect(",")?;
+        }
+        Ok(parameters)
+    }
+
     fn parse_contract(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let name = self.expect_identifier()?;
-        let mut type_parameters = Vec::new();
-        if self.consume("<") {
-            loop {
-                type_parameters.push(self.expect_identifier()?.text);
-                if self.consume(">") {
-                    break;
-                }
-                self.expect(",")?;
-            }
-        }
+        let type_parameters = self.parse_type_parameters()?;
         let mut parents = Vec::new();
         if self.consume(":") {
             loop {
@@ -299,16 +320,7 @@ impl Parser {
         let keyword = self.advance().clone();
         self.expect("type")?;
         let name = self.expect_identifier()?;
-        let mut type_parameters = Vec::new();
-        if self.consume("<") {
-            loop {
-                type_parameters.push(self.expect_identifier()?.text);
-                if self.consume(">") {
-                    break;
-                }
-                self.expect(",")?;
-            }
-        }
+        let type_parameters = self.parse_type_parameters()?;
         let mut contracts = Vec::new();
         if self.consume(":") {
             loop {
@@ -427,16 +439,7 @@ impl Parser {
     fn parse_type_declaration(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let name = self.expect_identifier()?;
-        let mut type_parameters = Vec::new();
-        if self.consume("<") {
-            loop {
-                type_parameters.push(self.expect_identifier()?.text);
-                if self.consume(">") {
-                    break;
-                }
-                self.expect(",")?;
-            }
-        }
+        let type_parameters = self.parse_type_parameters()?;
         if !self.consume("{") {
             self.finish_statement()?;
             return Ok(Statement::Type {
@@ -496,16 +499,7 @@ impl Parser {
     fn parse_enum(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let name = self.expect_identifier()?;
-        let mut type_parameters = Vec::new();
-        if self.consume("<") {
-            loop {
-                type_parameters.push(self.expect_identifier()?.text);
-                if self.consume(">") {
-                    break;
-                }
-                self.expect(",")?;
-            }
-        }
+        let type_parameters = self.parse_type_parameters()?;
         self.expect("{")?;
         let mut variants = Vec::new();
         while !self.at("}") && !self.at_kind(TokenKind::Eof) {

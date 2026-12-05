@@ -3,7 +3,7 @@ use std::collections::HashMap;
 
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
-    Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod,
+    Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
 };
 use super::parser::binary_precedence;
 
@@ -11,7 +11,7 @@ const ERROR_HELPER: &str = "function $withError(action, message) {\n    try {\n 
 
 #[derive(Clone)]
 struct ContractDefinition {
-    type_parameters: Vec<String>,
+    type_parameters: Vec<TypeParameter>,
     parents: Vec<Type>,
     methods: Vec<TypeMethod>,
 }
@@ -554,7 +554,7 @@ fn contract_methods(contract: &Type, context: &Context) -> Vec<TypeMethod> {
     let generic_arguments: HashMap<String, Type> = definition
         .type_parameters
         .iter()
-        .cloned()
+        .map(|parameter| parameter.name.clone())
         .zip(arguments.iter().cloned())
         .collect();
     let mut methods = Vec::new();

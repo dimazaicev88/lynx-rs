@@ -505,6 +505,65 @@ mod tests {
     }
 
     #[test]
+    fn supports_generic_type_constraints() {
+        assert_transpiles(
+            "contract Contract1 {}\ncontract Contract2 {}\ntype Implementation\nextend type Implementation : Contract1, Contract2 {}\ntype SomeType<T: Contract1 + Contract2> {\n    buffer: Any = null\n    length: Number = 0\n    someValue: T\n}\nval value = SomeType { someValue: Implementation {} }\nval length: Number = value.length",
+            "class Implementation {\n    constructor() {\n    }\n}\nclass SomeType {\n    constructor(buffer = null, length = 0, someValue) {\n        this.buffer = buffer;\n        this.length = length;\n        this.someValue = someValue;\n    }\n}\nconst value = new SomeType(undefined, undefined, new Implementation());\nconst length = value.length;\n",
+        );
+    }
+
+    #[test]
+    fn rejects_generic_arguments_that_do_not_satisfy_constraints() {
+        for (source, constraint) in [
+            (
+                "contract Contract1 {}\ntype SomeType<T: Contract1> { someValue: T }\nval value = SomeType { someValue: 42 }",
+                "Contract1",
+            ),
+            (
+                "contract Contract1 {}\ntype SomeType<T: Contract1> { someValue: T }\nfun invalid(value: SomeType<Number>) {}",
+                "Contract1",
+            ),
+            (
+                "contract Contract1 {}\ntype SomeType<T: Contract1> { someValue: T }\nextend type SomeType<T: Contract1> {\n    init(someValue: T) { self.someValue = someValue }\n}\nval value = SomeType(42)",
+                "Contract1",
+            ),
+            (
+                "contract Contract1 {}\ncontract Contract2 {}\ntype Implementation\nextend type Implementation : Contract1 {}\ntype SomeType<T: Contract1 + Contract2> { someValue: T }\nval value = SomeType { someValue: Implementation {} }",
+                "Contract2",
+            ),
+        ] {
+            assert_compile_error(
+                source,
+                &format!("does not satisfy constraint `{constraint}` for type parameter `T`"),
+            );
+        }
+    }
+
+    #[test]
+    fn validates_generic_constraint_declarations() {
+        for (source, message) in [
+            (
+                "type SomeType<T: Missing> { value: T }",
+                "unknown contract `Missing`",
+            ),
+            (
+                "type SomeType<T: Number> { value: T }",
+                "constraint for type parameter `T` must be a contract, found Number",
+            ),
+            (
+                "type Other {}\ntype SomeType<T: Other> { value: T }",
+                "unknown contract `Other`",
+            ),
+            (
+                "contract Contract1 {}\ntype SomeType<T: Contract1 + Contract1> { value: T }",
+                "constraint `Contract1` is listed more than once for type parameter `T`",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
     fn rejects_immutable_type_field_assignment() {
         assert_compile_error(
             "type User { name: String }\nval user = User { name: \"Lynx\" }\nuser.name = \"Other\"",
@@ -585,6 +644,18 @@ mod tests {
     }
 
     #[test]
+    fn supports_bounded_generic_extend_type() {
+        assert_generated_contains(
+            "contract Contract1 {}\ntype Implementation\nextend type Implementation : Contract1 {}\ntype SomeType<T: Contract1> { someValue: T }\nextend type SomeType<T: Contract1> {\n    fun get(): T = self.someValue\n    static fun of(value: T): SomeType<T> = SomeType { someValue: value }\n}\nval value = SomeType.of(Implementation {})",
+            "const value = SomeType.of(new Implementation());",
+        );
+        assert_compile_error(
+            "contract Contract1 {}\ntype SomeType<T: Contract1> { value: T }\nextend type SomeType<T> {}",
+            "type parameters must match the declaration of `SomeType`",
+        );
+    }
+
+    #[test]
     fn rejects_type_literal_when_initializer_is_declared() {
         assert_compile_error(
             "type User { name: String }\nextend type User {\n    init(name: String) { self.name = name }\n}\nval user = User { name: \"Lynx\" }",
@@ -626,6 +697,34 @@ mod tests {
         assert_transpiles(
             "contract Boxed<T> {\n    value: T\n    fun get(): T = self.value\n}\ntype Box<T> {\n    value: T\n}\nextend type Box<T> : Boxed<T> {}\nval box = Box { value: 42 }\nfun read(value: Boxed<Number>): Number = value.get()\nprintln(toString(read(box)))",
             "class Box {\n    constructor(value) {\n        this.value = value;\n    }\n    get() {\n        return this.value;\n    }\n}\nconst box = new Box(42);\nfunction read(value) {\n    return value.get();\n}\nconsole.log(String(read(box)));\n",
+        );
+    }
+
+    #[test]
+    fn supports_inherited_and_generic_contract_constraints() {
+        assert_generated_contains(
+            "contract Base {}\ncontract Derived : Base {}\ntype Implementation\nextend type Implementation : Derived {}\ntype SomeType<T: Base> { value: T }\nval value = SomeType { value: Implementation {} }",
+            "const value = new SomeType(new Implementation());",
+        );
+        assert_generated_contains(
+            "contract Contract1 {}\ncontract Container<T: Contract1> { value: T }\ntype Implementation\nextend type Implementation : Contract1 {}\ntype SomeType<T: Contract1> { value: T }\nextend type SomeType<T: Contract1> : Container<T> {}\nfun read(value: Container<Implementation>): Implementation = value.value\nval result = read(SomeType { value: Implementation {} })",
+            "const result = read(new SomeType(new Implementation()));",
+        );
+        assert_compile_error(
+            "contract Contract1 {}\ncontract Container<T: Contract1> { value: T }\nfun invalid(value: Container<Number>) {}",
+            "generic argument `Number` does not satisfy constraint `Contract1` for type parameter `T` of contract `Container`",
+        );
+    }
+
+    #[test]
+    fn supports_constraints_referencing_type_parameters() {
+        assert_generated_contains(
+            "contract Comparable<T> {}\ntype Implementation\nextend type Implementation : Comparable<Implementation> {}\ntype SomeType<T: Comparable<T>> { value: T }\nval value = SomeType { value: Implementation {} }",
+            "const value = new SomeType(new Implementation());",
+        );
+        assert_generated_contains(
+            "contract Container<T> { value: T }\ntype NumberContainer { value: Number }\nextend type NumberContainer : Container<Number> {}\ntype Pair<T: Container<U>, U> { container: T }\nval value: Pair<NumberContainer, Number> = Pair { container: NumberContainer { value: 1 } }",
+            "const value = new Pair(new NumberContainer(1));",
         );
     }
 
@@ -702,6 +801,18 @@ mod tests {
         assert_transpiles(
             "enum Either<L, R> {\n    Left(L),\n    Right(R),\n}\nfun describe(value: Either<Number, String>): String {\n    return match value {\n        Either.Left(number) -> toString(number),\n        Either.Right(text) -> text,\n    }\n}\nval value: Either<Number, String> = Either.Left(42)\nval text = describe(value)",
             "class Either$Left {\n    constructor(_0) {\n        this.$tag = 0;\n        this._0 = _0;\n    }\n}\n\nclass Either$Right {\n    constructor(_0) {\n        this.$tag = 1;\n        this._0 = _0;\n    }\n}\n\nfunction describe(value) {\n    return (() => {\n    const $match_6_12 = value;\n    switch ($match_6_12.$tag) {\n        case 0: {\n            const number = $match_6_12._0;\n            return String(number);\n        }\n        case 1: {\n            const text = $match_6_12._0;\n            return text;\n        }\n    }\n})();\n}\nconst value = new Either$Left(42);\nconst text = describe(value);\n",
+        );
+    }
+
+    #[test]
+    fn supports_bounded_generic_enums() {
+        assert_generated_contains(
+            "contract Contract1 {}\ntype Implementation\nextend type Implementation : Contract1 {}\nenum Container<T: Contract1> { Value(T) }\nval value: Container<Implementation> = Container.Value(Implementation {})",
+            "const value = new Container$Value(new Implementation());",
+        );
+        assert_compile_error(
+            "contract Contract1 {}\nenum Container<T: Contract1> { Value(T) }\nval value = Container.Value(42)",
+            "generic argument `Number` does not satisfy constraint `Contract1` for type parameter `T` of enum `Container`",
         );
     }
 

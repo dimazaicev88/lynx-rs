@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
-    Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod,
+    Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
 };
 use super::error::CompileError;
 
@@ -37,7 +37,7 @@ impl Callable {
 
 #[derive(Clone)]
 struct ContractInfo {
-    type_parameters: Vec<String>,
+    type_parameters: Vec<TypeParameter>,
     parents: Vec<Type>,
     properties: Vec<TypeField>,
     methods: HashMap<String, TypeMethod>,
@@ -45,7 +45,7 @@ struct ContractInfo {
 
 #[derive(Clone)]
 struct TypeInfo {
-    type_parameters: Vec<String>,
+    type_parameters: Vec<TypeParameter>,
     fields: Vec<TypeField>,
     initializer: Option<TypeInitializer>,
     methods: HashMap<String, TypeMethod>,
@@ -55,7 +55,7 @@ struct TypeInfo {
 
 #[derive(Clone)]
 struct EnumInfo {
-    type_parameters: Vec<String>,
+    type_parameters: Vec<TypeParameter>,
     variants: Vec<EnumVariant>,
 }
 
@@ -80,6 +80,7 @@ pub(crate) struct Checker {
     suppressed_errors: Vec<Vec<Type>>,
     collected_errors: Option<Vec<Type>>,
     in_initializer: bool,
+    type_parameters: HashMap<String, Vec<Type>>,
 }
 
 impl Checker {
@@ -96,6 +97,7 @@ impl Checker {
             suppressed_errors: Vec::new(),
             collected_errors: None,
             in_initializer: false,
+            type_parameters: HashMap::new(),
         };
         for (name, result) in [("println", Type::Void), ("toString", Type::String)] {
             let callable = Callable {
@@ -251,15 +253,7 @@ impl Checker {
                     *column,
                 ));
             }
-            for (index, parameter) in type_parameters.iter().enumerate() {
-                if type_parameters[..index].contains(parameter) {
-                    return Err(CompileError::new(
-                        format!("type parameter `{parameter}` is already declared"),
-                        *line,
-                        *column,
-                    ));
-                }
-            }
+            check_unique_names(type_parameters, "type parameter", *line, *column)?;
             for (index, variant) in variants.iter().enumerate() {
                 if variants[..index]
                     .iter()
@@ -282,6 +276,10 @@ impl Checker {
         }
 
         for statement in statements {
+            self.validate_declaration_types(statement)?;
+        }
+
+        for statement in statements {
             let Statement::ExtendType {
                 name,
                 type_parameters,
@@ -301,7 +299,7 @@ impl Checker {
                     *column,
                 ));
             };
-            if info.type_parameters != *type_parameters {
+            if !type_parameters_match(&info.type_parameters, type_parameters) {
                 return Err(CompileError::new(
                     format!("type parameters must match the declaration of `{name}`"),
                     *line,
@@ -342,9 +340,15 @@ impl Checker {
                     info.methods.insert(method.name.clone(), method.clone());
                 }
             }
-            for contract in contracts {
-                self.implement_contract(name, contract, *line, *column)?;
-            }
+            let previous_parameters = self.set_type_parameters(type_parameters);
+            let result = (|| {
+                for contract in contracts {
+                    self.implement_contract(name, contract, *line, *column)?;
+                }
+                Ok(())
+            })();
+            self.type_parameters = previous_parameters;
+            result?;
         }
 
         for statement in statements {
@@ -409,6 +413,237 @@ impl Checker {
         Ok(())
     }
 
+    fn set_type_parameters(&mut self, parameters: &[TypeParameter]) -> HashMap<String, Vec<Type>> {
+        let current = parameters
+            .iter()
+            .map(|parameter| (parameter.name.clone(), parameter.constraints.clone()))
+            .collect();
+        std::mem::replace(&mut self.type_parameters, current)
+    }
+
+    fn validate_declaration_types(&mut self, statement: &Statement) -> Result<(), CompileError> {
+        let type_parameters = match statement {
+            Statement::Type {
+                type_parameters, ..
+            }
+            | Statement::Contract {
+                type_parameters, ..
+            }
+            | Statement::Enum {
+                type_parameters, ..
+            } => type_parameters,
+            _ => return Ok(()),
+        };
+        let previous_parameters = self.set_type_parameters(type_parameters);
+        let result = (|| {
+            self.validate_type_parameters(type_parameters)?;
+            match statement {
+                Statement::Type { fields, .. } => {
+                    for field in fields {
+                        self.validate_type(&field.ty, field.line, field.column)?;
+                    }
+                }
+                Statement::Contract {
+                    parents,
+                    properties,
+                    methods,
+                    line,
+                    column,
+                    ..
+                } => {
+                    for parent in parents {
+                        self.validate_type(parent, *line, *column)?;
+                    }
+                    for property in properties {
+                        self.validate_type(&property.ty, property.line, property.column)?;
+                    }
+                    for method in methods {
+                        self.validate_callable_types(
+                            &method.parameters,
+                            &method.return_type,
+                            &method.throws,
+                            method.line,
+                            method.column,
+                        )?;
+                    }
+                }
+                Statement::Enum { variants, .. } => {
+                    for variant in variants {
+                        match &variant.fields {
+                            EnumVariantFields::Unit => {}
+                            EnumVariantFields::Tuple(fields) => {
+                                for ty in fields {
+                                    self.validate_type(ty, variant.line, variant.column)?;
+                                }
+                            }
+                            EnumVariantFields::Struct(fields) => {
+                                for field in fields {
+                                    self.validate_type(&field.ty, variant.line, variant.column)?;
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+            Ok(())
+        })();
+        self.type_parameters = previous_parameters;
+        result
+    }
+
+    fn validate_type_parameters(&self, parameters: &[TypeParameter]) -> Result<(), CompileError> {
+        for parameter in parameters {
+            for (index, constraint) in parameter.constraints.iter().enumerate() {
+                let Type::Named { name, .. } = constraint else {
+                    return Err(CompileError::new(
+                        format!(
+                            "constraint for type parameter `{}` must be a contract, found {constraint}",
+                            parameter.name
+                        ),
+                        parameter.line,
+                        parameter.column,
+                    ));
+                };
+                if !self.contracts.contains_key(name) {
+                    return Err(CompileError::new(
+                        format!("unknown contract `{name}`"),
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                if parameter.constraints[..index].contains(constraint) {
+                    return Err(CompileError::new(
+                        format!(
+                            "constraint `{constraint}` is listed more than once for type parameter `{}`",
+                            parameter.name
+                        ),
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                self.validate_type(constraint, parameter.line, parameter.column)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_callable_types(
+        &self,
+        parameters: &[Parameter],
+        return_type: &Type,
+        throws: &[Type],
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        for parameter in parameters {
+            self.validate_type(&parameter.ty, parameter.line, parameter.column)?;
+        }
+        self.validate_type(return_type, line, column)?;
+        for error in throws {
+            self.validate_type(error, line, column)?;
+        }
+        Ok(())
+    }
+
+    fn validate_type(&self, ty: &Type, line: usize, column: usize) -> Result<(), CompileError> {
+        match ty {
+            Type::Array(element) | Type::Nullable(element) => {
+                self.validate_type(element, line, column)?;
+            }
+            Type::Function {
+                parameters,
+                result,
+                throws,
+            } => {
+                for parameter in parameters {
+                    self.validate_type(parameter, line, column)?;
+                }
+                self.validate_type(result, line, column)?;
+                for error in throws {
+                    self.validate_type(error, line, column)?;
+                }
+            }
+            Type::Named { name, arguments } => {
+                for argument in arguments {
+                    self.validate_type(argument, line, column)?;
+                }
+                if arguments.is_empty() && self.type_parameters.contains_key(name) {
+                    return Ok(());
+                }
+                if let Some(info) = self.types.get(name) {
+                    self.validate_generic_arguments(
+                        "type",
+                        name,
+                        &info.type_parameters,
+                        arguments,
+                        line,
+                        column,
+                    )?;
+                } else if let Some(info) = self.contracts.get(name) {
+                    self.validate_generic_arguments(
+                        "contract",
+                        name,
+                        &info.type_parameters,
+                        arguments,
+                        line,
+                        column,
+                    )?;
+                } else if let Some(info) = self.enums.get(name) {
+                    self.validate_generic_arguments(
+                        "enum",
+                        name,
+                        &info.type_parameters,
+                        arguments,
+                        line,
+                        column,
+                    )?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn validate_generic_arguments(
+        &self,
+        kind: &str,
+        name: &str,
+        parameters: &[TypeParameter],
+        arguments: &[Type],
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        if arguments.len() != parameters.len() {
+            return Err(CompileError::new(
+                format!("wrong number of generic arguments for {kind} `{name}`"),
+                line,
+                column,
+            ));
+        }
+        let substitutions: HashMap<String, Type> = parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .zip(arguments.iter().cloned())
+            .collect();
+        for (parameter, argument) in parameters.iter().zip(arguments) {
+            for constraint in &parameter.constraints {
+                let constraint = resolve_generics(constraint, &substitutions);
+                if !self.is_assignable(&constraint, argument) {
+                    return Err(CompileError::new(
+                        format!(
+                            "generic argument `{argument}` does not satisfy constraint `{constraint}` for type parameter `{}` of {kind} `{name}`",
+                            parameter.name
+                        ),
+                        line,
+                        column,
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn check_contract(&mut self, statement: &Statement) -> Result<(), CompileError> {
         let Statement::Contract {
             name,
@@ -427,13 +662,15 @@ impl Checker {
             arguments: type_parameters
                 .iter()
                 .map(|parameter| Type::Named {
-                    name: parameter.clone(),
+                    name: parameter.name.clone(),
                     arguments: Vec::new(),
                 })
                 .collect(),
         };
-        let (properties_with_parents, methods_with_parents) =
-            self.collect_contract_members(&contract_type, *line, *column)?;
+        let previous_parameters = self.set_type_parameters(type_parameters);
+        let members = self.collect_contract_members(&contract_type, *line, *column);
+        self.type_parameters = previous_parameters;
+        let (properties_with_parents, methods_with_parents) = members?;
         for property in properties {
             if property.ty == Type::Void {
                 return Err(CompileError::new(
@@ -512,18 +749,19 @@ impl Checker {
                 column,
             ));
         }
-        if arguments.len() != info.type_parameters.len() {
-            return Err(CompileError::new(
-                format!("wrong number of generic arguments for contract `{name}`"),
-                line,
-                column,
-            ));
-        }
+        self.validate_generic_arguments(
+            "contract",
+            name,
+            &info.type_parameters,
+            arguments,
+            line,
+            column,
+        )?;
         visiting.push(name.clone());
         let generic_arguments: HashMap<String, Type> = info
             .type_parameters
             .iter()
-            .cloned()
+            .map(|parameter| parameter.name.clone())
             .zip(arguments.iter().cloned())
             .collect();
         let mut properties = Vec::new();
@@ -713,9 +951,11 @@ impl Checker {
         let previous_return = self.return_type.replace(return_type.clone());
         let previous_throws = std::mem::replace(&mut self.current_throws, throws.to_vec());
         let previous_initializer = self.in_initializer;
+        let previous_parameters = self.set_type_parameters(&info.type_parameters);
         self.in_initializer = is_initializer;
         self.scopes.push(HashMap::new());
         let result = (|| {
+            self.validate_callable_types(parameters, return_type, throws, line, column)?;
             self.validate_throws(throws, line, column)?;
             if has_self {
                 let self_type = Type::Named {
@@ -723,8 +963,8 @@ impl Checker {
                     arguments: info
                         .type_parameters
                         .iter()
-                        .map(|name| Type::Named {
-                            name: name.clone(),
+                        .map(|parameter| Type::Named {
+                            name: parameter.name.clone(),
                             arguments: Vec::new(),
                         })
                         .collect(),
@@ -818,37 +1058,48 @@ impl Checker {
         self.return_type = previous_return;
         self.current_throws = previous_throws;
         self.in_initializer = previous_initializer;
+        self.type_parameters = previous_parameters;
         self.scopes = initial_scopes;
         result
     }
 
     fn check_type_declaration(&mut self, statement: &Statement) -> Result<(), CompileError> {
-        let Statement::Type { fields, .. } = statement else {
+        let Statement::Type {
+            type_parameters,
+            fields,
+            ..
+        } = statement
+        else {
             unreachable!();
         };
-        for field in fields {
-            if field.ty == Type::Void {
-                return Err(CompileError::new(
-                    "Void cannot be used as a field type",
-                    field.line,
-                    field.column,
-                ));
-            }
-            if let Some(default) = &field.default {
-                let actual = self.check_expression(default, Some(&field.ty))?;
-                if actual == Type::Void {
+        let previous_parameters = self.set_type_parameters(type_parameters);
+        let result = (|| {
+            for field in fields {
+                if field.ty == Type::Void {
                     return Err(CompileError::new(
-                        "a Void expression cannot be used as a default value",
-                        default.line,
-                        default.column,
+                        "Void cannot be used as a field type",
+                        field.line,
+                        field.column,
                     ));
                 }
-                if !self.is_assignable(&field.ty, &actual) {
-                    return Err(type_mismatch(&field.ty, &actual, default));
+                if let Some(default) = &field.default {
+                    let actual = self.check_expression(default, Some(&field.ty))?;
+                    if actual == Type::Void {
+                        return Err(CompileError::new(
+                            "a Void expression cannot be used as a default value",
+                            default.line,
+                            default.column,
+                        ));
+                    }
+                    if !self.is_assignable(&field.ty, &actual) {
+                        return Err(type_mismatch(&field.ty, &actual, default));
+                    }
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        })();
+        self.type_parameters = previous_parameters;
+        result
     }
 
     fn validate_throws(
@@ -900,7 +1151,9 @@ impl Checker {
         self.scopes.push(HashMap::new());
         let previous_return = self.return_type.replace(return_type.clone());
         let previous_throws = std::mem::replace(&mut self.current_throws, throws.clone());
+        let previous_parameters = std::mem::take(&mut self.type_parameters);
         let result = (|| {
+            self.validate_callable_types(parameters, return_type, throws, *line, *column)?;
             self.validate_throws(throws, *line, *column)?;
             for parameter in parameters {
                 if parameter.ty == Type::Void {
@@ -987,6 +1240,7 @@ impl Checker {
         })();
         self.return_type = previous_return;
         self.current_throws = previous_throws;
+        self.type_parameters = previous_parameters;
         self.scopes = initial_scopes;
         result
     }
@@ -1052,6 +1306,9 @@ impl Checker {
                         *line,
                         *column,
                     ));
+                }
+                if let Some(annotation) = annotation {
+                    self.validate_type(annotation, *line, *column)?;
                 }
                 if self.scopes.last().unwrap().contains_key(name) {
                     return Err(CompileError::new(
@@ -1173,7 +1430,7 @@ impl Checker {
                 let generic_arguments: HashMap<String, Type> = info
                     .type_parameters
                     .iter()
-                    .cloned()
+                    .map(|parameter| parameter.name.clone())
                     .zip(arguments.iter().cloned())
                     .collect();
                 let field_type = resolve_generics(&field.ty, &generic_arguments);
@@ -1412,13 +1669,26 @@ impl Checker {
         match source {
             Type::Named {
                 name: source_name,
+                arguments,
+            } if arguments.is_empty() && self.type_parameters.contains_key(source_name) => {
+                self.type_parameters[source_name].iter().any(|constraint| {
+                    self.contract_matches(
+                        constraint,
+                        contract_name,
+                        contract_arguments,
+                        &mut Vec::new(),
+                    )
+                })
+            }
+            Type::Named {
+                name: source_name,
                 arguments: source_arguments,
             } if self.types.contains_key(source_name) => {
                 let info = self.types.get(source_name).unwrap();
                 let generic_arguments: HashMap<String, Type> = info
                     .type_parameters
                     .iter()
-                    .cloned()
+                    .map(|parameter| parameter.name.clone())
                     .zip(source_arguments.iter().cloned())
                     .collect();
                 info.implemented_contracts.iter().any(|implemented| {
@@ -1470,7 +1740,7 @@ impl Checker {
         let generic_arguments: HashMap<String, Type> = info
             .type_parameters
             .iter()
-            .cloned()
+            .map(|parameter| parameter.name.clone())
             .zip(arguments.iter().cloned())
             .collect();
         let result = info.parents.iter().any(|parent| {
@@ -1939,7 +2209,7 @@ impl Checker {
             && arguments.len() == info.type_parameters.len()
         {
             for (parameter, argument) in info.type_parameters.iter().zip(arguments) {
-                generic_arguments.insert(parameter.clone(), argument.clone());
+                generic_arguments.insert(parameter.name.clone(), argument.clone());
             }
         }
 
@@ -1990,15 +2260,23 @@ impl Checker {
 
         let mut resolved_arguments = Vec::new();
         for parameter in &info.type_parameters {
-            let Some(argument) = generic_arguments.get(parameter) else {
+            let Some(argument) = generic_arguments.get(&parameter.name) else {
                 return Err(CompileError::new(
-                    format!("cannot infer generic argument `{parameter}`"),
+                    format!("cannot infer generic argument `{}`", parameter.name),
                     expression.line,
                     expression.column,
                 ));
             };
             resolved_arguments.push(argument.clone());
         }
+        self.validate_generic_arguments(
+            "type",
+            type_name,
+            &info.type_parameters,
+            &resolved_arguments,
+            expression.line,
+            expression.column,
+        )?;
         Ok(Type::Named {
             name: type_name.to_string(),
             arguments: resolved_arguments,
@@ -2049,6 +2327,14 @@ impl Checker {
         }
         if let Some(Type::Named { name, arguments }) = expected {
             if name == enum_name && arguments.len() == info.type_parameters.len() {
+                self.validate_generic_arguments(
+                    "enum",
+                    enum_name,
+                    &info.type_parameters,
+                    arguments,
+                    expression.line,
+                    expression.column,
+                )?;
                 return Ok(Type::Named {
                     name: enum_name.to_string(),
                     arguments: arguments.clone(),
@@ -2095,7 +2381,7 @@ impl Checker {
         if let Some(Type::Named { name, arguments }) = expected {
             if name == enum_name && arguments.len() == info.type_parameters.len() {
                 for (parameter, argument) in info.type_parameters.iter().zip(arguments) {
-                    generic_arguments.insert(parameter.clone(), argument.clone());
+                    generic_arguments.insert(parameter.name.clone(), argument.clone());
                 }
             }
         }
@@ -2185,15 +2471,23 @@ impl Checker {
 
         let mut resolved_arguments = Vec::new();
         for parameter in &info.type_parameters {
-            let Some(argument) = generic_arguments.get(parameter) else {
+            let Some(argument) = generic_arguments.get(&parameter.name) else {
                 return Err(CompileError::new(
-                    format!("cannot infer generic argument `{parameter}`"),
+                    format!("cannot infer generic argument `{}`", parameter.name),
                     call.line,
                     call.column,
                 ));
             };
             resolved_arguments.push(argument.clone());
         }
+        self.validate_generic_arguments(
+            "enum",
+            enum_name,
+            &info.type_parameters,
+            &resolved_arguments,
+            call.line,
+            call.column,
+        )?;
         Ok(Type::Named {
             name: enum_name.to_string(),
             arguments: resolved_arguments,
@@ -2204,7 +2498,7 @@ impl Checker {
         &mut self,
         argument: &Argument,
         template: &Type,
-        type_parameters: &[String],
+        type_parameters: &[TypeParameter],
         generic_arguments: &mut HashMap<String, Type>,
     ) -> Result<(), CompileError> {
         let resolved = resolve_generics(template, generic_arguments);
@@ -2325,7 +2619,7 @@ impl Checker {
         let generic_arguments: HashMap<String, Type> = info
             .type_parameters
             .iter()
-            .cloned()
+            .map(|parameter| parameter.name.clone())
             .zip(enum_arguments.iter().cloned())
             .collect();
         let mut covered = vec![false; info.variants.len()];
@@ -2741,8 +3035,8 @@ impl Checker {
             arguments: info
                 .type_parameters
                 .iter()
-                .map(|name| Type::Named {
-                    name: name.clone(),
+                .map(|parameter| Type::Named {
+                    name: parameter.name.clone(),
                     arguments: Vec::new(),
                 })
                 .collect(),
@@ -2754,17 +3048,19 @@ impl Checker {
             && arguments.len() == info.type_parameters.len()
         {
             for (parameter, argument) in info.type_parameters.iter().zip(arguments) {
-                generic_arguments.insert(parameter.clone(), argument.clone());
+                generic_arguments.insert(parameter.name.clone(), argument.clone());
             }
         }
-        self.check_generic_callable(
+        let result = self.check_generic_callable(
             type_name,
             &callable,
             arguments,
             call,
             &info.type_parameters,
             &mut generic_arguments,
-        )
+        )?;
+        self.validate_type(&result, call.line, call.column)?;
+        Ok(result)
     }
 
     fn check_contract_method_call(
@@ -2832,7 +3128,7 @@ impl Checker {
         let mut generic_arguments = HashMap::new();
         if let Some(Type::Named { arguments, .. }) = receiver {
             for (parameter, argument) in info.type_parameters.iter().zip(arguments) {
-                generic_arguments.insert(parameter.clone(), argument);
+                generic_arguments.insert(parameter.name.clone(), argument);
             }
         }
         let callable = callable_from_parameters(
@@ -2840,14 +3136,16 @@ impl Checker {
             method.return_type.clone(),
             method.throws.clone(),
         );
-        self.check_generic_callable(
+        let result = self.check_generic_callable(
             method_name,
             &callable,
             arguments,
             call,
             &info.type_parameters,
             &mut generic_arguments,
-        )
+        )?;
+        self.validate_type(&result, call.line, call.column)?;
+        Ok(result)
     }
 
     fn check_generic_callable(
@@ -2856,7 +3154,7 @@ impl Checker {
         callable: &Callable,
         arguments: &[Argument],
         call: &Expr,
-        type_parameters: &[String],
+        type_parameters: &[TypeParameter],
         generic_arguments: &mut HashMap<String, Type>,
     ) -> Result<Type, CompileError> {
         let mut assigned = vec![false; callable.parameters.len()];
@@ -2930,9 +3228,9 @@ impl Checker {
             }
         }
         for parameter in type_parameters {
-            if !generic_arguments.contains_key(parameter) {
+            if !generic_arguments.contains_key(&parameter.name) {
                 return Err(CompileError::new(
-                    format!("cannot infer generic argument `{parameter}`"),
+                    format!("cannot infer generic argument `{}`", parameter.name),
                     call.line,
                     call.column,
                 ));
@@ -3095,6 +3393,7 @@ impl Checker {
                                 parameter.column,
                             ));
                         }
+                        self.validate_type(&parameter.ty, parameter.line, parameter.column)?;
                         if self
                             .lookup(&parameter.name)
                             .is_some_and(|variable| variable.callable.is_some())
@@ -3190,7 +3489,7 @@ impl Checker {
                     let generic_arguments: HashMap<String, Type> = info
                         .type_parameters
                         .iter()
-                        .cloned()
+                        .map(|parameter| parameter.name.clone())
                         .zip(arguments.iter().cloned())
                         .collect();
                     return Ok(resolve_generics(&field.ty, &generic_arguments));
@@ -3294,15 +3593,18 @@ fn callable_from_parameters(parameters: &[Parameter], result: Type, throws: Vec<
 }
 
 fn check_unique_names(
-    names: &[String],
+    parameters: &[TypeParameter],
     kind: &str,
     line: usize,
     column: usize,
 ) -> Result<(), CompileError> {
-    for (index, name) in names.iter().enumerate() {
-        if names[..index].contains(name) {
+    for (index, parameter) in parameters.iter().enumerate() {
+        if parameters[..index]
+            .iter()
+            .any(|other| other.name == parameter.name)
+        {
             return Err(CompileError::new(
-                format!("{kind} `{name}` is already declared"),
+                format!("{kind} `{}` is already declared", parameter.name),
                 line,
                 column,
             ));
@@ -3311,10 +3613,18 @@ fn check_unique_names(
     Ok(())
 }
 
-fn contains_generic_parameter(ty: &Type, parameters: &[String]) -> bool {
+fn type_parameters_match(left: &[TypeParameter], right: &[TypeParameter]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(left, right)| left.name == right.name && left.constraints == right.constraints)
+}
+
+fn contains_generic_parameter(ty: &Type, parameters: &[TypeParameter]) -> bool {
     match ty {
         Type::Named { name, arguments } => {
-            (arguments.is_empty() && parameters.contains(name))
+            (arguments.is_empty() && parameters.iter().any(|parameter| parameter.name == *name))
                 || arguments
                     .iter()
                     .any(|argument| contains_generic_parameter(argument, parameters))
@@ -3377,14 +3687,14 @@ fn resolve_generics(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
 fn infer_generics(
     template: &Type,
     actual: &Type,
-    parameters: &[String],
+    parameters: &[TypeParameter],
     arguments: &mut HashMap<String, Type>,
 ) {
     match template {
         Type::Named {
             name,
             arguments: args,
-        } if args.is_empty() && parameters.contains(name) => {
+        } if args.is_empty() && parameters.iter().any(|parameter| parameter.name == *name) => {
             arguments
                 .entry(name.clone())
                 .or_insert_with(|| actual.clone());

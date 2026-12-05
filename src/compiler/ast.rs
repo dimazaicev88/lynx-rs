@@ -69,6 +69,14 @@ impl fmt::Display for Type {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct TypeParameter {
+    pub(crate) name: String,
+    pub(crate) constraints: Vec<Type>,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Parameter {
     pub(crate) name: String,
     pub(crate) ty: Type,
@@ -244,7 +252,7 @@ pub(crate) enum ExprKind {
 pub(crate) enum Statement {
     Contract {
         name: String,
-        type_parameters: Vec<String>,
+        type_parameters: Vec<TypeParameter>,
         parents: Vec<Type>,
         properties: Vec<TypeField>,
         methods: Vec<TypeMethod>,
@@ -253,7 +261,7 @@ pub(crate) enum Statement {
     },
     ExtendType {
         name: String,
-        type_parameters: Vec<String>,
+        type_parameters: Vec<TypeParameter>,
         contracts: Vec<Type>,
         initializer: Option<TypeInitializer>,
         methods: Vec<TypeMethod>,
@@ -262,14 +270,14 @@ pub(crate) enum Statement {
     },
     Type {
         name: String,
-        type_parameters: Vec<String>,
+        type_parameters: Vec<TypeParameter>,
         fields: Vec<TypeField>,
         line: usize,
         column: usize,
     },
     Enum {
         name: String,
-        type_parameters: Vec<String>,
+        type_parameters: Vec<TypeParameter>,
         variants: Vec<EnumVariant>,
         line: usize,
         column: usize,
