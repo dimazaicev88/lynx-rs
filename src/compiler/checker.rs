@@ -65,6 +65,7 @@ struct TypeInfo {
     type_parameters: Vec<TypeParameter>,
     fields: Vec<TypeField>,
     initializer: Option<TypeInitializer>,
+    has_extension: bool,
     methods: HashMap<String, TypeMethod>,
     default_methods: HashMap<String, String>,
     implemented_contracts: Vec<Type>,
@@ -190,6 +191,7 @@ impl Checker {
                     type_parameters: type_parameters.clone(),
                     fields: fields.clone(),
                     initializer: None,
+                    has_extension: false,
                     methods: HashMap::new(),
                     default_methods: HashMap::new(),
                     implemented_contracts: Vec::new(),
@@ -360,6 +362,7 @@ impl Checker {
             }
             {
                 let info = self.types.get_mut(name).unwrap();
+                info.has_extension = true;
                 if let Some(initializer) = initializer {
                     info.initializer = Some(initializer.clone());
                 }
@@ -838,6 +841,7 @@ impl Checker {
             type_parameters: type_parameters.clone(),
             fields: properties_with_parents,
             initializer: None,
+            has_extension: false,
             methods: methods_with_parents
                 .iter()
                 .map(|method| (method.name.clone(), method.clone()))
@@ -3373,7 +3377,11 @@ impl Checker {
         expected: Option<&Type>,
     ) -> Result<Type, CompileError> {
         let info = self.types.get(type_name).unwrap().clone();
-        let Some(initializer) = info.initializer.clone() else {
+        let parameters = if let Some(initializer) = &info.initializer {
+            initializer.parameters.clone()
+        } else if info.has_extension && info.fields.is_empty() {
+            Vec::new()
+        } else {
             return Err(CompileError::new(
                 format!("type `{type_name}` has no initializer; use a type literal"),
                 call.line,
@@ -3391,7 +3399,7 @@ impl Checker {
                 })
                 .collect(),
         };
-        let callable = callable_from_parameters(&initializer.parameters, result, Vec::new());
+        let callable = callable_from_parameters(&parameters, result, Vec::new());
         let mut generic_arguments = HashMap::new();
         if let Some(Type::Named { name, arguments }) = expected
             && name == type_name

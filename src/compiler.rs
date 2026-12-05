@@ -802,6 +802,34 @@ mod tests {
     }
 
     #[test]
+    fn allows_constructor_calls_for_fieldless_extended_types_without_init() {
+        assert_transpiles(
+            "type Db\nextend type Db {\n    fun exec() {}\n}\nval db = Db()",
+            "class Db {\n    constructor() {\n    }\n    exec() {\n    }\n}\nconst db = new Db();\n",
+        );
+        assert_generated_contains(
+            "type Marker<T>\nextend type Marker<T> {}\nval marker: Marker<Number> = Marker()",
+            "const marker = new Marker();",
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_constructor_calls_without_init() {
+        assert_compile_error(
+            "type Db\nval db = Db()",
+            "type `Db` has no initializer; use a type literal",
+        );
+        assert_compile_error(
+            "type User { name: String }\nextend type User {}\nval user = User()",
+            "type `User` has no initializer; use a type literal",
+        );
+        assert_compile_error(
+            "type Db\nextend type Db {}\nval db = Db(1)",
+            "too many arguments in call to `Db`",
+        );
+    }
+
+    #[test]
     fn rejects_type_literal_when_initializer_is_declared() {
         assert_compile_error(
             "type User { name: String }\nextend type User {\n    init(name: String) { self.name = name }\n}\nval user = User { name: \"Lynx\" }",

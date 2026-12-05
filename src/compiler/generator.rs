@@ -916,6 +916,15 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                     call_arguments(arguments, Some(&initializer.parameters), context)
                 );
             }
+            if let ExprKind::Variable(type_name) = &callee.kind
+                && context.extensions.contains_key(type_name)
+                && context
+                    .types
+                    .get(type_name)
+                    .is_some_and(|fields| fields.is_empty())
+            {
+                return format!("new {type_name}()");
+            }
             if let ExprKind::Property { target, name } = &callee.kind {
                 if let ExprKind::Variable(enum_name) = &target.kind {
                     if let Some(variants) = context.enums.get(enum_name) {

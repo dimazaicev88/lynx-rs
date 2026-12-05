@@ -364,3 +364,87 @@ println(invalidNumberDescription)
 println(contractDescription)
 println(serializedUser)
 println("Generic contract: " + toString(genericContractValue))
+
+type Db;
+
+extend type Db{
+
+    fun exec(sql:String,args:Any...){
+
+    }
+}
+
+enum DbError{
+  SQLError(error)
+}
+
+contract IUserRepository {
+
+   fun add(user:UserModel) throws {DbError};
+
+   fun deleteByUid(uid: String) throws {DbError};
+
+   fun find(filter: UserFilter) throws {DbError};
+
+}
+
+type UserModel {
+  uid:String
+  login:String
+  password:String
+};
+
+type UserRepository {
+  db:Db
+};
+
+extend type UserRepository : IUserRepository {
+
+	init(db:Db){
+		self.db=db
+	}
+
+     fun add(user:UserModel) throws {DbError}{
+		self.db.exec("INSERT INTO USER {}, {}",user.uid,user.login,user.password)?
+     }
+
+      fun deleteByUid(uid: String) throws {DbError}{
+
+      }
+
+        fun find(filter: UserFilter) throws {DbError}{
+
+        }
+}
+
+type UserService{
+   repository : IUserRepository
+}
+
+type UserDto{
+	uid:String
+	login:String
+	password:String
+};
+
+fun UserDto.toModel() : UserModel = UserModel{
+	uid:self.uid
+	login:self.login
+	password:self.password
+}
+
+extend type UserService  {
+
+	init(repository:IUserRepository){
+		self.repository=repository
+	}
+
+     fun add(user:UserDto) throws {DbError}{
+		self.repository.add(user.toModel())?
+     }
+}
+
+
+val db=Db();
+
+UserService(UserRepository(db));
