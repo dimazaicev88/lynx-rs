@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
     Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
+    extension_setter_symbol, extension_symbol,
 };
 use super::error::CompileError;
 
@@ -33,6 +34,22 @@ impl Callable {
             throws: self.throws.clone(),
         }
     }
+}
+
+#[derive(Clone)]
+struct ExtensionFunctionInfo {
+    receiver: Type,
+    callable: Callable,
+    symbol: String,
+}
+
+#[derive(Clone)]
+struct ExtensionPropertyInfo {
+    receiver: Type,
+    ty: Type,
+    mutable: bool,
+    getter_symbol: String,
+    setter_symbol: String,
 }
 
 #[derive(Clone)]
@@ -73,6 +90,11 @@ pub(crate) struct Checker {
     types: HashMap<String, TypeInfo>,
     contracts: HashMap<String, ContractInfo>,
     enums: HashMap<String, EnumInfo>,
+    extension_functions: HashMap<String, Vec<ExtensionFunctionInfo>>,
+    extension_properties: HashMap<String, Vec<ExtensionPropertyInfo>>,
+    pub(crate) extension_calls: HashMap<(usize, usize), String>,
+    pub(crate) extension_getters: HashMap<(usize, usize), String>,
+    pub(crate) extension_setters: HashMap<(usize, usize), String>,
     loop_depth: usize,
     return_type: Option<Type>,
     current_throws: Vec<Type>,
@@ -90,6 +112,11 @@ impl Checker {
             types: HashMap::new(),
             contracts: HashMap::new(),
             enums: HashMap::new(),
+            extension_functions: HashMap::new(),
+            extension_properties: HashMap::new(),
+            extension_calls: HashMap::new(),
+            extension_getters: HashMap::new(),
+            extension_setters: HashMap::new(),
             loop_depth: 0,
             return_type: None,
             current_throws: Vec::new(),
@@ -354,6 +381,7 @@ impl Checker {
         for statement in statements {
             let Statement::Function {
                 name,
+                receiver,
                 parameters,
                 return_type,
                 throws,
@@ -364,17 +392,6 @@ impl Checker {
             else {
                 continue;
             };
-            if self.scopes[0].contains_key(name)
-                || self.types.contains_key(name)
-                || self.contracts.contains_key(name)
-                || self.enums.contains_key(name)
-            {
-                return Err(CompileError::new(
-                    format!("name `{name}` is already declared in this scope"),
-                    *line,
-                    *column,
-                ));
-            }
             let callable = Callable {
                 parameters: parameters
                     .iter()
@@ -388,16 +405,92 @@ impl Checker {
                 result: return_type.clone(),
                 throws: throws.clone(),
             };
-            self.scopes[0].insert(
-                name.clone(),
-                Variable {
-                    ty: callable.ty(),
-                    mutable: false,
-                    initialized: true,
-                    narrowed_ty: None,
-                    callable: Some(callable),
-                },
-            );
+            if let Some(receiver) = receiver {
+                self.validate_receiver(receiver, *line, *column)?;
+                let candidates = self.extension_functions.entry(name.clone()).or_default();
+                if candidates
+                    .iter()
+                    .any(|candidate| candidate.receiver == *receiver)
+                {
+                    return Err(CompileError::new(
+                        format!(
+                            "extension function `{name}` is already declared for receiver `{receiver}`"
+                        ),
+                        *line,
+                        *column,
+                    ));
+                }
+                candidates.push(ExtensionFunctionInfo {
+                    receiver: receiver.clone(),
+                    callable,
+                    symbol: extension_symbol(name, *line, *column),
+                });
+            } else {
+                if self.scopes[0].contains_key(name)
+                    || self.types.contains_key(name)
+                    || self.contracts.contains_key(name)
+                    || self.enums.contains_key(name)
+                {
+                    return Err(CompileError::new(
+                        format!("name `{name}` is already declared in this scope"),
+                        *line,
+                        *column,
+                    ));
+                }
+                self.scopes[0].insert(
+                    name.clone(),
+                    Variable {
+                        ty: callable.ty(),
+                        mutable: false,
+                        initialized: true,
+                        narrowed_ty: None,
+                        callable: Some(callable),
+                    },
+                );
+            }
+        }
+
+        for statement in statements {
+            let Statement::ExtensionProperty {
+                receiver,
+                name,
+                ty,
+                mutable,
+                line,
+                column,
+                ..
+            } = statement
+            else {
+                continue;
+            };
+            self.validate_receiver(receiver, *line, *column)?;
+            if *ty == Type::Void {
+                return Err(CompileError::new(
+                    "Void cannot be used as an extension property type",
+                    *line,
+                    *column,
+                ));
+            }
+            let candidates = self.extension_properties.entry(name.clone()).or_default();
+            if candidates
+                .iter()
+                .any(|candidate| candidate.receiver == *receiver)
+            {
+                return Err(CompileError::new(
+                    format!(
+                        "extension property `{name}` is already declared for receiver `{receiver}`"
+                    ),
+                    *line,
+                    *column,
+                ));
+            }
+            candidates.push(ExtensionPropertyInfo {
+                receiver: receiver.clone(),
+                ty: ty.clone(),
+                mutable: *mutable,
+                getter_symbol: extension_symbol(name, *line, *column),
+                setter_symbol: extension_setter_symbol(name, *line, *column),
+            });
         }
 
         for statement in statements {
@@ -406,6 +499,7 @@ impl Checker {
                 Statement::ExtendType { .. } => self.check_extend_type(statement)?,
                 Statement::Type { .. } => self.check_type_declaration(statement)?,
                 Statement::Function { .. } => self.check_function(statement)?,
+                Statement::ExtensionProperty { .. } => self.check_extension_property(statement)?,
                 Statement::Enum { .. } => {}
                 _ => self.check_statement(statement)?,
             }
@@ -640,6 +734,66 @@ impl Checker {
                     ));
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn validate_receiver(
+        &self,
+        receiver: &Type,
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        self.validate_type(receiver, line, column)?;
+        if *receiver == Type::Void {
+            return Err(CompileError::new(
+                "Void cannot be used as an extension receiver",
+                line,
+                column,
+            ));
+        }
+        self.validate_receiver_type_names(receiver, line, column)
+    }
+
+    fn validate_receiver_type_names(
+        &self,
+        receiver: &Type,
+        line: usize,
+        column: usize,
+    ) -> Result<(), CompileError> {
+        match receiver {
+            Type::Named { name, arguments } => {
+                if !self.types.contains_key(name)
+                    && !self.contracts.contains_key(name)
+                    && !self.enums.contains_key(name)
+                {
+                    return Err(CompileError::new(
+                        format!("unknown extension receiver type `{name}`"),
+                        line,
+                        column,
+                    ));
+                }
+                for argument in arguments {
+                    self.validate_receiver_type_names(argument, line, column)?;
+                }
+            }
+            Type::Array(inner) | Type::Nullable(inner) => {
+                self.validate_receiver_type_names(inner, line, column)?;
+            }
+            Type::Function {
+                parameters,
+                result,
+                throws,
+            } => {
+                for parameter in parameters {
+                    self.validate_receiver_type_names(parameter, line, column)?;
+                }
+                self.validate_receiver_type_names(result, line, column)?;
+                for error in throws {
+                    self.validate_receiver_type_names(error, line, column)?;
+                }
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -1137,6 +1291,7 @@ impl Checker {
     fn check_function(&mut self, statement: &Statement) -> Result<(), CompileError> {
         let Statement::Function {
             name,
+            receiver,
             parameters,
             return_type,
             throws,
@@ -1154,6 +1309,19 @@ impl Checker {
         let previous_parameters = std::mem::take(&mut self.type_parameters);
         let result = (|| {
             self.validate_callable_types(parameters, return_type, throws, *line, *column)?;
+            if let Some(receiver) = receiver {
+                self.validate_type(receiver, *line, *column)?;
+                self.scopes.last_mut().unwrap().insert(
+                    "self".to_string(),
+                    Variable {
+                        ty: receiver.clone(),
+                        mutable: false,
+                        initialized: true,
+                        narrowed_ty: None,
+                        callable: None,
+                    },
+                );
+            }
             self.validate_throws(throws, *line, *column)?;
             for parameter in parameters {
                 if parameter.ty == Type::Void {
@@ -1245,6 +1413,52 @@ impl Checker {
         result
     }
 
+    fn check_extension_property(&mut self, statement: &Statement) -> Result<(), CompileError> {
+        let Statement::ExtensionProperty {
+            receiver,
+            name,
+            ty,
+            getter,
+            setter,
+            line,
+            column,
+            ..
+        } = statement
+        else {
+            unreachable!();
+        };
+        self.check_function(&Statement::Function {
+            name: name.clone(),
+            receiver: Some(receiver.clone()),
+            parameters: Vec::new(),
+            return_type: ty.clone(),
+            throws: Vec::new(),
+            body: getter.clone(),
+            line: *line,
+            column: *column,
+        })?;
+        if let Some(setter) = setter {
+            self.check_function(&Statement::Function {
+                name: name.clone(),
+                receiver: Some(receiver.clone()),
+                parameters: vec![Parameter {
+                    name: setter.parameter.clone(),
+                    ty: ty.clone(),
+                    default: None,
+                    variadic: false,
+                    line: setter.line,
+                    column: setter.column,
+                }],
+                return_type: Type::Void,
+                throws: Vec::new(),
+                body: setter.body.clone(),
+                line: setter.line,
+                column: setter.column,
+            })?;
+        }
+        Ok(())
+    }
+
     fn check_statements(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         for statement in statements {
             self.check_statement(statement)?;
@@ -1276,6 +1490,11 @@ impl Checker {
             )),
             Statement::Function { line, column, .. } => Err(CompileError::new(
                 "functions can only be declared at the top level",
+                *line,
+                *column,
+            )),
+            Statement::ExtensionProperty { line, column, .. } => Err(CompileError::new(
+                "extension properties can only be declared at the top level",
                 *line,
                 *column,
             )),
@@ -1393,51 +1612,57 @@ impl Checker {
                     self.check_expression(value, None)?;
                     return Ok(());
                 }
-                let Type::Named {
+                if let Type::Named {
                     name: type_name,
                     arguments,
                 } = &target_type
+                    && let Some(info) = self.types.get(type_name).cloned()
+                    && let Some(field) = info.fields.iter().find(|field| field.name == *name)
+                {
+                    let initializing_self = self.in_initializer
+                        && matches!(&target.kind, ExprKind::Variable(name) if name == "self");
+                    if !field.mutable && !initializing_self {
+                        return Err(CompileError::new(
+                            format!("cannot assign to immutable field `{type_name}.{name}`"),
+                            *line,
+                            *column,
+                        ));
+                    }
+                    let generic_arguments: HashMap<String, Type> = info
+                        .type_parameters
+                        .iter()
+                        .map(|parameter| parameter.name.clone())
+                        .zip(arguments.iter().cloned())
+                        .collect();
+                    let field_type = resolve_generics(&field.ty, &generic_arguments);
+                    let value_type = self.check_expression(value, Some(&field_type))?;
+                    if !self.is_assignable(&field_type, &value_type) {
+                        return Err(type_mismatch(&field_type, &value_type, value));
+                    }
+                    return Ok(());
+                }
+                let Some(extension) =
+                    self.find_extension_property(&target_type, name, *line, *column)?
                 else {
                     return Err(CompileError::new(
-                        format!("type `{target_type}` has no field `{name}`"),
+                        format!("type `{target_type}` has no property `{name}`"),
                         *line,
                         *column,
                     ));
                 };
-                let Some(info) = self.types.get(type_name).cloned() else {
+                if !extension.mutable {
                     return Err(CompileError::new(
-                        format!("type `{target_type}` has no field `{name}`"),
-                        *line,
-                        *column,
-                    ));
-                };
-                let Some(field) = info.fields.iter().find(|field| field.name == *name) else {
-                    return Err(CompileError::new(
-                        format!("type `{type_name}` has no field `{name}`"),
-                        *line,
-                        *column,
-                    ));
-                };
-                let initializing_self = self.in_initializer
-                    && matches!(&target.kind, ExprKind::Variable(name) if name == "self");
-                if !field.mutable && !initializing_self {
-                    return Err(CompileError::new(
-                        format!("cannot assign to immutable field `{type_name}.{name}`"),
+                        format!("extension property `{name}` is read-only"),
                         *line,
                         *column,
                     ));
                 }
-                let generic_arguments: HashMap<String, Type> = info
-                    .type_parameters
-                    .iter()
-                    .map(|parameter| parameter.name.clone())
-                    .zip(arguments.iter().cloned())
-                    .collect();
-                let field_type = resolve_generics(&field.ty, &generic_arguments);
-                let value_type = self.check_expression(value, Some(&field_type))?;
-                if !self.is_assignable(&field_type, &value_type) {
-                    return Err(type_mismatch(&field_type, &value_type, value));
+                let value_type = self.check_expression(value, Some(&extension.ty))?;
+                if !self.is_assignable(&extension.ty, &value_type) {
+                    return Err(type_mismatch(&extension.ty, &value_type, value));
                 }
+                self.extension_setters
+                    .insert((*line, *column), extension.setter_symbol);
                 Ok(())
             }
             Statement::Return {
@@ -1650,6 +1875,94 @@ impl Checker {
         let result = self.check_statements(statements);
         self.scopes.pop();
         result
+    }
+
+    fn select_extension_candidate(
+        &self,
+        candidates: Vec<(&Type, usize)>,
+        description: &str,
+        line: usize,
+        column: usize,
+    ) -> Result<Option<usize>, CompileError> {
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        let most_specific = candidates
+            .iter()
+            .filter(|(receiver, _)| {
+                !candidates.iter().any(|(other, _)| {
+                    *other != *receiver
+                        && self.is_assignable(receiver, other)
+                        && !self.is_assignable(other, receiver)
+                })
+            })
+            .map(|(_, index)| *index)
+            .collect::<Vec<_>>();
+        if most_specific.len() == 1 {
+            Ok(Some(most_specific[0]))
+        } else {
+            Err(CompileError::new(
+                format!("ambiguous {description}"),
+                line,
+                column,
+            ))
+        }
+    }
+
+    fn find_extension_function(
+        &self,
+        receiver: &Type,
+        name: &str,
+        line: usize,
+        column: usize,
+    ) -> Result<Option<ExtensionFunctionInfo>, CompileError> {
+        let Some(candidates) = self.extension_functions.get(name) else {
+            return Ok(None);
+        };
+        let applicable = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| self.is_assignable(&candidate.receiver, receiver))
+            .map(|(index, candidate)| (&candidate.receiver, index))
+            .collect();
+        let Some(index) = self.select_extension_candidate(
+            applicable,
+            &format!("extension function `{name}` for receiver `{receiver}`"),
+            line,
+            column,
+        )?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(candidates[index].clone()))
+    }
+
+    fn find_extension_property(
+        &self,
+        receiver: &Type,
+        name: &str,
+        line: usize,
+        column: usize,
+    ) -> Result<Option<ExtensionPropertyInfo>, CompileError> {
+        let Some(candidates) = self.extension_properties.get(name) else {
+            return Ok(None);
+        };
+        let applicable = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| self.is_assignable(&candidate.receiver, receiver))
+            .map(|(index, candidate)| (&candidate.receiver, index))
+            .collect();
+        let Some(index) = self.select_extension_candidate(
+            applicable,
+            &format!("extension property `{name}` for receiver `{receiver}`"),
+            line,
+            column,
+        )?
+        else {
+            return Ok(None);
+        };
+        Ok(Some(candidates[index].clone()))
     }
 
     fn is_assignable(&self, target: &Type, source: &Type) -> bool {
@@ -2854,6 +3167,10 @@ impl Checker {
                 name: type_name, ..
             } = &receiver_type
                 && self.types.contains_key(type_name)
+                && self
+                    .types
+                    .get(type_name)
+                    .is_some_and(|info| info.methods.contains_key(name))
             {
                 return self.check_type_method_call(
                     type_name,
@@ -2863,10 +3180,15 @@ impl Checker {
                     call,
                 );
             }
-            if matches!(&receiver_type, Type::Named { name, .. } if self.contracts.contains_key(name))
+            if matches!(&receiver_type, Type::Named { name: type_name, .. } if self.contracts.contains_key(type_name))
             {
-                return self.check_contract_method_call(&receiver_type, name, arguments, call);
+                let (_, methods) =
+                    self.collect_contract_members(&receiver_type, call.line, call.column)?;
+                if methods.iter().any(|method| method.name == *name) {
+                    return self.check_contract_method_call(&receiver_type, name, arguments, call);
+                }
             }
+            return self.check_extension_function_call(&receiver_type, name, arguments, call);
         }
         let ExprKind::Variable(name) = &callee.kind else {
             return Err(CompileError::new(
@@ -3013,6 +3335,34 @@ impl Checker {
             }
             self.handle_call_result(*result, throws, call)
         }
+    }
+
+    fn check_extension_function_call(
+        &mut self,
+        receiver: &Type,
+        name: &str,
+        arguments: &[Argument],
+        call: &Expr,
+    ) -> Result<Type, CompileError> {
+        let Some(extension) =
+            self.find_extension_function(receiver, name, call.line, call.column)?
+        else {
+            return Err(CompileError::new(
+                format!("type `{receiver}` has no method `{name}`"),
+                call.line,
+                call.column,
+            ));
+        };
+        self.extension_calls
+            .insert((call.line, call.column), extension.symbol);
+        self.check_generic_callable(
+            name,
+            &extension.callable,
+            arguments,
+            call,
+            &[],
+            &mut HashMap::new(),
+        )
     }
 
     fn check_type_constructor(
@@ -3478,14 +3828,8 @@ impl Checker {
                     arguments,
                 } = &target_type
                     && let Some(info) = self.types.get(type_name)
+                    && let Some(field) = info.fields.iter().find(|field| field.name == *name)
                 {
-                    let Some(field) = info.fields.iter().find(|field| field.name == *name) else {
-                        return Err(CompileError::new(
-                            format!("type `{type_name}` has no field `{name}`"),
-                            expression.line,
-                            expression.column,
-                        ));
-                    };
                     let generic_arguments: HashMap<String, Type> = info
                         .type_parameters
                         .iter()
@@ -3501,28 +3845,31 @@ impl Checker {
                         expression.line,
                         expression.column,
                     )?;
-                    let Some(property) = properties.iter().find(|property| property.name == *name)
-                    else {
-                        return Err(CompileError::new(
-                            format!("contract has no property `{name}`"),
-                            expression.line,
-                            expression.column,
-                        ));
-                    };
-                    return Ok(property.ty.clone());
+                    if let Some(property) =
+                        properties.iter().find(|property| property.name == *name)
+                    {
+                        return Ok(property.ty.clone());
+                    }
                 }
-                if name == "length" {
-                    return match target_type {
-                        Type::Array(_) | Type::String | Type::Any => Ok(Type::Number),
-                        ty => Err(CompileError::new(
-                            format!("type `{ty}` has no property `length`"),
-                            target.line,
-                            target.column,
-                        )),
-                    };
+                if name == "length"
+                    && matches!(&target_type, Type::Array(_) | Type::String | Type::Any)
+                {
+                    return Ok(Type::Number);
+                }
+                if let Some(extension) = self.find_extension_property(
+                    &target_type,
+                    name,
+                    expression.line,
+                    expression.column,
+                )? {
+                    self.extension_getters.insert(
+                        (expression.line, expression.column),
+                        extension.getter_symbol,
+                    );
+                    return Ok(extension.ty);
                 }
                 Err(CompileError::new(
-                    format!("unknown property `{name}`"),
+                    format!("type `{target_type}` has no property `{name}`"),
                     expression.line,
                     expression.column,
                 ))

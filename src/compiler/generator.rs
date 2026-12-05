@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
     Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
+    extension_setter_symbol, extension_symbol,
 };
 use super::parser::binary_precedence;
 
@@ -30,6 +31,11 @@ struct Context {
     contracts: HashMap<String, ContractDefinition>,
     method_parameters: HashMap<String, Vec<Parameter>>,
     enums: HashMap<String, Vec<EnumVariant>>,
+    extension_calls: HashMap<(usize, usize), String>,
+    extension_getters: HashMap<(usize, usize), String>,
+    extension_setters: HashMap<(usize, usize), String>,
+    extension_parameters: HashMap<String, Vec<Parameter>>,
+    extension_self: Cell<bool>,
     error_helper_used: Cell<bool>,
 }
 
@@ -40,11 +46,20 @@ pub(crate) struct Generator {
 }
 
 impl Generator {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(
+        extension_calls: HashMap<(usize, usize), String>,
+        extension_getters: HashMap<(usize, usize), String>,
+        extension_setters: HashMap<(usize, usize), String>,
+    ) -> Self {
         Self {
             output: String::new(),
             indent: 0,
-            context: Context::default(),
+            context: Context {
+                extension_calls,
+                extension_getters,
+                extension_setters,
+                ..Context::default()
+            },
         }
     }
 
@@ -53,11 +68,29 @@ impl Generator {
             .iter()
             .filter_map(|statement| match statement {
                 Statement::Function {
-                    name, parameters, ..
+                    name,
+                    receiver: None,
+                    parameters,
+                    ..
                 } => Some((name.clone(), parameters.clone())),
                 _ => None,
             })
             .collect();
+        for statement in statements {
+            if let Statement::Function {
+                name,
+                receiver: Some(_),
+                parameters,
+                line,
+                column,
+                ..
+            } = statement
+            {
+                self.context
+                    .extension_parameters
+                    .insert(extension_symbol(name, *line, *column), parameters.clone());
+            }
+        }
         self.context.types = statements
             .iter()
             .filter_map(|statement| match statement {
@@ -149,10 +182,49 @@ impl Generator {
             Statement::Enum { name, variants, .. } => self.enum_declaration(name, variants),
             Statement::Function {
                 name,
+                receiver,
                 parameters,
                 body,
+                line,
+                column,
                 ..
-            } => self.function(name, parameters, body),
+            } => {
+                let is_extension = receiver.is_some();
+                let name = if is_extension {
+                    extension_symbol(name, *line, *column)
+                } else {
+                    name.clone()
+                };
+                self.function(&name, parameters, body, is_extension);
+            }
+            Statement::ExtensionProperty {
+                name,
+                ty: _,
+                receiver: _,
+                mutable: _,
+                getter,
+                setter,
+                line,
+                column,
+            } => {
+                self.function(&extension_symbol(name, *line, *column), &[], getter, true);
+                if let Some(setter) = setter {
+                    let parameter = Parameter {
+                        name: setter.parameter.clone(),
+                        ty: Type::Void,
+                        default: None,
+                        variadic: false,
+                        line: setter.line,
+                        column: setter.column,
+                    };
+                    self.function(
+                        &extension_setter_symbol(name, *line, *column),
+                        &[parameter],
+                        &setter.body,
+                        true,
+                    );
+                }
+            }
             Statement::Declaration {
                 name,
                 mutable,
@@ -181,14 +253,23 @@ impl Generator {
                 target,
                 name,
                 value,
-                ..
+                line,
+                column,
             } => {
-                self.output.push_str(&format!(
-                    "{padding}{}.{} = {};\n",
-                    expression(target, 8, &self.context),
-                    name,
-                    expression(value, 0, &self.context)
-                ));
+                if let Some(setter) = self.context.extension_setters.get(&(*line, *column)) {
+                    self.output.push_str(&format!(
+                        "{padding}{setter}({}, {});\n",
+                        expression(target, 0, &self.context),
+                        expression(value, 0, &self.context)
+                    ));
+                } else {
+                    self.output.push_str(&format!(
+                        "{padding}{}.{} = {};\n",
+                        expression(target, 8, &self.context),
+                        name,
+                        expression(value, 0, &self.context)
+                    ));
+                }
             }
             Statement::Return { value, .. } => {
                 self.output.push_str(&padding);
@@ -371,9 +452,16 @@ impl Generator {
             .push_str(&format!("{padding}    }}\n{padding}}}\n\n"));
     }
 
-    fn function(&mut self, name: &str, parameters: &[Parameter], body: &FunctionBody) {
+    fn function(
+        &mut self,
+        name: &str,
+        parameters: &[Parameter],
+        body: &FunctionBody,
+        is_extension: bool,
+    ) {
         let padding = "    ".repeat(self.indent);
-        let parameters = parameters
+        let previous_self = self.context.extension_self.replace(is_extension);
+        let mut parameters = parameters
             .iter()
             .map(|parameter| {
                 let mut result = String::new();
@@ -387,8 +475,11 @@ impl Generator {
                 }
                 result
             })
-            .collect::<Vec<_>>()
-            .join(", ");
+            .collect::<Vec<_>>();
+        if is_extension {
+            parameters.insert(0, "self".to_string());
+        }
+        let parameters = parameters.join(", ");
         self.output
             .push_str(&format!("{padding}function {name}({parameters}) {{\n"));
         self.indent += 1;
@@ -405,6 +496,7 @@ impl Generator {
         }
         self.indent -= 1;
         self.output.push_str(&format!("{padding}}}\n"));
+        self.context.extension_self.set(previous_self);
     }
 
     fn try_statement(&mut self, body: &[Statement], catches: &[CatchClause]) {
@@ -690,14 +782,23 @@ fn for_component(statement: &Statement, context: &Context) -> String {
             target,
             name,
             value,
-            ..
+            line,
+            column,
         } => {
-            format!(
-                "{}.{} = {}",
-                expression(target, 8, context),
-                name,
-                expression(value, 0, context)
-            )
+            if let Some(setter) = context.extension_setters.get(&(*line, *column)) {
+                format!(
+                    "{setter}({}, {})",
+                    expression(target, 0, context),
+                    expression(value, 0, context)
+                )
+            } else {
+                format!(
+                    "{}.{} = {}",
+                    expression(target, 8, context),
+                    name,
+                    expression(value, 0, context)
+                )
+            }
         }
         Statement::Expression(expr) => expression(expr, 0, context),
         _ => unreachable!(),
@@ -709,7 +810,13 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
         ExprKind::Number(value) | ExprKind::String(value) => value.clone(),
         ExprKind::Boolean(value) => value.to_string(),
         ExprKind::Null => "null".to_string(),
-        ExprKind::Variable(name) if name == "self" => "this".to_string(),
+        ExprKind::Variable(name) if name == "self" => {
+            if context.extension_self.get() {
+                "self".to_string()
+            } else {
+                "this".to_string()
+            }
+        }
         ExprKind::Variable(name) => name.clone(),
         ExprKind::Array(elements) => format!(
             "[{}]",
@@ -787,6 +894,16 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                     expression(target, 0, context),
                     expression(&arguments[0].value, 0, context)
                 );
+            }
+            if let Some(symbol) = context.extension_calls.get(&(expr.line, expr.column)) {
+                let ExprKind::Property { target, .. } = &callee.kind else {
+                    unreachable!();
+                };
+                let parameters = context.extension_parameters.get(symbol);
+                let arguments = call_arguments(arguments, parameters, context);
+                let receiver = expression(target, 0, context);
+                let separator = if arguments.is_empty() { "" } else { ", " };
+                return format!("{symbol}({receiver}{separator}{arguments})");
             }
             if let ExprKind::Variable(type_name) = &callee.kind
                 && let Some(initializer) = context
@@ -866,6 +983,9 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
             )
         }
         ExprKind::Property { target, name } => {
+            if let Some(getter) = context.extension_getters.get(&(expr.line, expr.column)) {
+                return format!("{getter}({})", expression(target, 0, context));
+            }
             if let ExprKind::Variable(enum_name) = &target.kind {
                 if context.enums.contains_key(enum_name) {
                     return format!("{enum_name}${name}");

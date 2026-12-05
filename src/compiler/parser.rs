@@ -1,7 +1,7 @@
 use super::ast::{
-    Argument, CatchClause, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody,
-    MatchArm, Parameter, Pattern, PatternBinding, Statement, Type, TypeField, TypeInitializer,
-    TypeMethod, TypeParameter,
+    Argument, CatchClause, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind,
+    ExtensionSetter, FunctionBody, MatchArm, Parameter, Pattern, PatternBinding, Statement, Type,
+    TypeField, TypeInitializer, TypeMethod, TypeParameter,
 };
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
@@ -130,6 +130,8 @@ impl Parser {
             } else {
                 Ok(Statement::Continue { line, column })
             }
+        } else if (self.at("val") || self.at("var")) && self.extension_property_ahead() {
+            self.parse_extension_property()
         } else if self.at("val") || self.at("var") {
             self.parse_declaration()
         } else if self.at("{") {
@@ -554,8 +556,92 @@ impl Parser {
         })
     }
 
+    fn parse_extension_receiver(&mut self) -> Result<Option<Type>, CompileError> {
+        let checkpoint = self.position;
+        let receiver = self.parse_type();
+        if let Ok(receiver) = receiver
+            && self.consume(".")
+        {
+            return Ok(Some(receiver));
+        }
+        self.position = checkpoint;
+        Ok(None)
+    }
+
+    fn extension_property_ahead(&mut self) -> bool {
+        let checkpoint = self.position;
+        self.advance();
+        let result = self.parse_type().is_ok() && self.consume(".");
+        self.position = checkpoint;
+        result
+    }
+
+    fn parse_extension_property(&mut self) -> Result<Statement, CompileError> {
+        let keyword = self.advance().clone();
+        let mutable = keyword.text == "var";
+        let receiver = self.parse_type()?;
+        self.expect(".")?;
+        let name = self.expect_identifier()?;
+        self.expect(":")?;
+        let ty = self.parse_type()?;
+        self.expect("get")?;
+        self.expect("(")?;
+        self.expect(")")?;
+        let getter = if self.at("{") {
+            match self.parse_block()? {
+                Statement::Block(statements) => FunctionBody::Block(statements),
+                _ => unreachable!(),
+            }
+        } else {
+            self.expect("=")?;
+            let body = FunctionBody::Expression(self.parse_expression(0)?);
+            self.finish_statement()?;
+            body
+        };
+        let setter = if self.consume("set") {
+            let line = self.current().line;
+            let column = self.current().column;
+            self.expect("(")?;
+            let parameter = self.expect_identifier()?;
+            self.expect(")")?;
+            let body = match self.parse_block()? {
+                Statement::Block(statements) => FunctionBody::Block(statements),
+                _ => unreachable!(),
+            };
+            Some(ExtensionSetter {
+                parameter: parameter.text,
+                body,
+                line,
+                column,
+            })
+        } else {
+            None
+        };
+        if !mutable && setter.is_some() {
+            return Err(self.error_current("a val extension property cannot have a setter"));
+        }
+        if mutable && setter.is_none() {
+            return Err(CompileError::new(
+                "a var extension property requires a setter",
+                keyword.line,
+                keyword.column,
+            ));
+        }
+        Ok(Statement::ExtensionProperty {
+            receiver,
+            name: name.text,
+            ty,
+            mutable,
+            getter,
+            setter,
+            line: keyword.line,
+            column: keyword.column,
+        })
+    }
+
     fn parse_function(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
+        let receiver = self.parse_extension_receiver()?;
         let name = self.expect_identifier()?;
         if is_reserved_word(&name.text) {
             return Err(CompileError::new(
@@ -587,6 +673,7 @@ impl Parser {
         };
         Ok(Statement::Function {
             name: name.text,
+            receiver,
             parameters,
             return_type,
             throws,

@@ -1,5 +1,13 @@
 use std::fmt;
 
+pub(crate) fn extension_symbol(name: &str, line: usize, column: usize) -> String {
+    format!("{name}${line}_{column}")
+}
+
+pub(crate) fn extension_setter_symbol(name: &str, line: usize, column: usize) -> String {
+    format!("{name}$set_{line}_{column}")
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Type {
     Number,
@@ -249,6 +257,14 @@ pub(crate) enum ExprKind {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct ExtensionSetter {
+    pub(crate) parameter: String,
+    pub(crate) body: FunctionBody,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) enum Statement {
     Contract {
         name: String,
@@ -284,10 +300,21 @@ pub(crate) enum Statement {
     },
     Function {
         name: String,
+        receiver: Option<Type>,
         parameters: Vec<Parameter>,
         return_type: Type,
         throws: Vec<Type>,
         body: FunctionBody,
+        line: usize,
+        column: usize,
+    },
+    ExtensionProperty {
+        receiver: Type,
+        name: String,
+        ty: Type,
+        mutable: bool,
+        getter: FunctionBody,
+        setter: Option<ExtensionSetter>,
         line: usize,
         column: usize,
     },

@@ -16,8 +16,14 @@ pub fn transpile(source: &str) -> Result<String, CompileError> {
     let tokens = Lexer::new(source).tokenize()?;
     let mut parser = Parser::new(tokens);
     let program = parser.parse_program()?;
-    Checker::new().check_program(&program)?;
-    Ok(Generator::new().generate(&program))
+    let mut checker = Checker::new();
+    checker.check_program(&program)?;
+    Ok(Generator::new(
+        checker.extension_calls,
+        checker.extension_getters,
+        checker.extension_setters,
+    )
+    .generate(&program))
 }
 
 #[cfg(test)]
@@ -433,6 +439,94 @@ mod tests {
     }
 
     #[test]
+    fn generates_extension_function() {
+        assert_transpiles(
+            "type UserDto { name: String }\ntype UserModel { name: String }\nfun UserDto.toModel(): UserModel = UserModel { name: self.name }\nval model = UserDto { name: \"Lynx\" }.toModel()\nval name = model.name",
+            "class UserDto {\n    constructor(name) {\n        this.name = name;\n    }\n}\nclass UserModel {\n    constructor(name) {\n        this.name = name;\n    }\n}\nfunction toModel$3_1(self) {\n    return new UserModel(self.name);\n}\nconst model = toModel$3_1(new UserDto(\"Lynx\"));\nconst name = model.name;\n",
+        );
+    }
+
+    #[test]
+    fn supports_extension_function_parameters_and_receiver_overloads() {
+        assert_generated_contains(
+            "fun Number.plus(value: Number = 1): Number = self + value\nval result = 2.plus(value = 3)",
+            "const result = plus$1_1(2, 3);",
+        );
+        assert_transpiles(
+            "fun String.describe(): String = \"string\"\nfun Number.describe(): String = \"number\"\nval text = \"Lynx\".describe()\nval number = 1.describe()",
+            "function describe$1_1(self) {\n    return \"string\";\n}\nfunction describe$2_1(self) {\n    return \"number\";\n}\nconst text = describe$1_1(\"Lynx\");\nconst number = describe$2_1(1);\n",
+        );
+    }
+
+    #[test]
+    fn supports_generic_and_nullable_extension_receivers() {
+        assert_generated_contains(
+            "type Box<T> { value: T }\nfun Box<Number>.get(): Number = self.value\nval result = Box { value: 42 }.get()",
+            "const result = get$2_1(new Box(42));",
+        );
+        assert_generated_contains(
+            "fun String?.orDefault(): String {\n    if self == null {\n        return \"default\"\n    }\n    return self\n}\nval value: String? = null\nval result = value.orDefault()",
+            "const result = orDefault$1_1(value);",
+        );
+    }
+
+    #[test]
+    fn selects_the_most_specific_extension_receiver() {
+        assert_generated_contains(
+            "contract Named {}\ntype User\nextend type User : Named {}\nfun Named.describe(): String = \"contract\"\nfun User.describe(): String = \"type\"\nval result = User {}.describe()",
+            "const result = describe$5_1(new User());",
+        );
+        assert_compile_error(
+            "contract First {}\ncontract Second {}\ntype Both\nextend type Both : First, Second {}\nfun First.visit() {}\nfun Second.visit() {}\nBoth {}.visit()",
+            "ambiguous extension function `visit` for receiver `Both`",
+        );
+    }
+
+    #[test]
+    fn members_take_priority_over_extensions() {
+        assert_generated_contains(
+            "contract Named { fun label(): String = \"contract\" }\ntype User { name: String }\nextend type User : Named {\n    fun label(): String = \"member\"\n}\nfun Named.label(): String = \"extension\"\nval user = User { name: \"Lynx\" }\nval result = user.label()",
+            "const result = user.label();",
+        );
+        assert_generated_contains(
+            "type User { name: String }\nval User.name: String get() = \"extension\"\nval user = User { name: \"member\" }\nval result = user.name",
+            "const result = user.name;",
+        );
+    }
+
+    #[test]
+    fn validates_extension_function_declarations_and_calls() {
+        for (source, message) in [
+            (
+                "type User {}\nfun User.visit() {}\nfun User.visit() {}",
+                "extension function `visit` is already declared for receiver `User`",
+            ),
+            (
+                "fun Missing.visit() {}",
+                "unknown extension receiver type `Missing`",
+            ),
+            (
+                "fun Void.visit() {}",
+                "Void cannot be used as an extension receiver",
+            ),
+            (
+                "type Box<T> { value: T }\nfun Box<T>.visit() {}",
+                "unknown extension receiver type `T`",
+            ),
+            (
+                "fun Number.text(): String = \"number\"\nval result = \"text\".text()",
+                "type `String` has no method `text`",
+            ),
+            (
+                "fun Number.text(): String = \"number\"\nval result = text(1)",
+                "unknown function `text`",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
     fn rejects_lambda_with_void_body() {
         assert_compile_error(
             "val invalid = { value: Number -> println(value) }",
@@ -557,6 +651,58 @@ mod tests {
             (
                 "contract Contract1 {}\ntype SomeType<T: Contract1 + Contract1> { value: T }",
                 "constraint `Contract1` is listed more than once for type parameter `T`",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn generates_read_only_extension_property() {
+        assert_transpiles(
+            "type User { name: String }\nval User.displayName: String get() = \"User: \" + self.name\nval user = User { name: \"Lynx\" }\nval displayName = user.displayName",
+            "class User {\n    constructor(name) {\n        this.name = name;\n    }\n}\nfunction displayName$2_1(self) {\n    return \"User: \" + self.name;\n}\nconst user = new User(\"Lynx\");\nconst displayName = displayName$2_1(user);\n",
+        );
+    }
+
+    #[test]
+    fn generates_mutable_extension_property_accessor_calls() {
+        assert_transpiles(
+            "type Counter { var value: Number }\nvar Counter.double: Number\n    get() = self.value * 2\n    set(value) {\n        self.value = value / 2\n    }\nval counter = Counter { value: 3 }\nval initial = counter.double\ncounter.double = 10",
+            "class Counter {\n    constructor(value) {\n        this.value = value;\n    }\n}\nfunction double$2_1(self) {\n    return self.value * 2;\n}\nfunction double$set_2_1(self, value) {\n    self.value = value / 2;\n}\nconst counter = new Counter(3);\nconst initial = double$2_1(counter);\ndouble$set_2_1(counter, 10);\n",
+        );
+    }
+
+    #[test]
+    fn validates_extension_properties() {
+        for (source, message) in [
+            (
+                "type Counter { value: Number }\nval Counter.value: Number get() = 0\nval counter = Counter { value: 1 }\ncounter.value = 2",
+                "cannot assign to immutable field `Counter.value`",
+            ),
+            (
+                "type User { name: String }\nval User.displayName: String get() = self.name\nval user = User { name: \"Lynx\" }\nuser.displayName = \"Other\"",
+                "extension property `displayName` is read-only",
+            ),
+            (
+                "type User { name: String }\nval User.displayName: String get() = 42",
+                "cannot assign a value of type Number to a location of type String",
+            ),
+            (
+                "type Counter { var value: Number }\nvar Counter.double: Number\n    get() = self.value * 2\n    set(value) { self.value = \"wrong\" }",
+                "cannot assign a value of type String to a location of type Number",
+            ),
+            (
+                "type User {}\nval User.name: String get() = \"one\"\nval User.name: String get() = \"two\"",
+                "extension property `name` is already declared for receiver `User`",
+            ),
+            (
+                "type User {}\nvar User.name: String get() = \"name\"",
+                "a var extension property requires a setter",
+            ),
+            (
+                "type User {}\nval User.name: String\n    get() = \"name\"\n    set(value) {}",
+                "a val extension property cannot have a setter",
             ),
         ] {
             assert_compile_error(source, message);
