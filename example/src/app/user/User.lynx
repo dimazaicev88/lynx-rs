@@ -1,0 +1,15 @@
+package app.user
+
+public type User {
+  uid: String
+  name: String
+}
+
+extend type User {
+  init(uid: String, name: String) {
+    self.uid = uid
+    self.name = name
+  }
+
+  fun describe(): String = self.name + " (uid: " + self.uid + ")"
+}

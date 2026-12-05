@@ -1,0 +1,15 @@
+package app.greeting
+
+import app.user.User
+
+public type GreetingService {
+  prefix: String
+}
+
+extend type GreetingService {
+  init(prefix: String) {
+    self.prefix = prefix
+  }
+
+  fun greet(user: User): String = self.prefix + ", " + user.describe() + "!"
+}

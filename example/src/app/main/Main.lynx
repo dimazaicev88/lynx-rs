@@ -1,0 +1,9 @@
+package app.main
+
+import app.user.User
+import app.greeting.GreetingService
+
+val user = User(uid = "1", name = "Lynx")
+val greetings = GreetingService(prefix = "Hello")
+
+println(greetings.greet(user))
