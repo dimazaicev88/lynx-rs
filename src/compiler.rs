@@ -891,4 +891,116 @@ mod tests {
             "else if ($error === IoError$PermissionDenied || $error.rootCause === IoError$PermissionDenied)",
         );
     }
+
+    #[test]
+    fn narrows_nullable_val_inside_if() {
+        assert_generated_contains(
+            "fun first(numbers: Array<Number>): Number {\n    val value = numbers[0]\n    if value != null {\n        return value\n    }\n    return 0\n}",
+            "if (value !== null) {\n        return value;",
+        );
+    }
+
+    #[test]
+    fn narrows_nullable_parameter_after_early_return() {
+        assert_generated_contains(
+            "fun length(value: String?): Number {\n    if value == null {\n        return 0\n    }\n    return value.length\n}",
+            "return value.length;",
+        );
+    }
+
+    #[test]
+    fn narrows_nullable_value_in_logical_operands() {
+        assert_generated_contains(
+            "fun notEmpty(value: String?): Boolean {\n    return value != null && value.length > 0\n}\nfun length(value: String?): Number {\n    if value == null || value.length == 0 {\n        return 0\n    }\n    return value.length\n}",
+            "value !== null && value.length > 0",
+        );
+    }
+
+    #[test]
+    fn narrows_nullable_value_in_loop_body() {
+        assert_generated_contains(
+            "fun length(value: String?): Number {\n    for value != null {\n        return value.length\n    }\n    return 0\n}",
+            "return value.length;",
+        );
+    }
+
+    #[test]
+    fn does_not_narrow_nullable_value_after_if() {
+        assert_compile_error(
+            "fun length(value: String?): Number {\n    if value != null {\n    }\n    return value.length\n}",
+            "type `String?` has no property `length`",
+        );
+    }
+
+    #[test]
+    fn does_not_narrow_mutable_var() {
+        assert_compile_error(
+            "fun length(value: String?): Number {\n    var copy = value\n    if copy != null {\n        return copy.length\n    }\n    return 0\n}",
+            "type `String?` has no property `length`",
+        );
+    }
+
+    #[test]
+    fn narrows_unknown_with_is() {
+        assert_generated_contains(
+            "fun describe(value: Unknown): String {\n    if value is String {\n        return value\n    }\n    return \"not a string\"\n}",
+            "if (typeof (value) === \"string\") {\n        return value;",
+        );
+    }
+
+    #[test]
+    fn narrows_any_with_is() {
+        assert_generated_contains(
+            "fun number(value: Any): Number {\n    if value is Number {\n        return value\n    }\n    return 0\n}",
+            "typeof (value) === \"number\"",
+        );
+    }
+
+    #[test]
+    fn narrows_with_negated_is() {
+        assert_generated_contains(
+            "fun describe(value: Unknown): String {\n    if value !is String {\n        return \"not a string\"\n    }\n    return value\n}",
+            "if (!(typeof (value) === \"string\"))",
+        );
+    }
+
+    #[test]
+    fn narrows_unknown_to_array_and_named_type() {
+        assert_generated_contains(
+            "type User { name: String }\nfun length(value: Unknown): Number {\n    if value is Array {\n        return value.length\n    }\n    return 0\n}\nfun name(value: Unknown): String {\n    if value is User {\n        return value.name\n    }\n    return \"unknown\"\n}",
+            "Array.isArray(value)",
+        );
+        assert_generated_contains(
+            "type User { name: String }\nfun name(value: Unknown): String {\n    if value is User {\n        return value.name\n    }\n    return \"unknown\"\n}",
+            "value instanceof User",
+        );
+    }
+
+    #[test]
+    fn does_not_narrow_negative_is_branch_without_flow_proof() {
+        assert_compile_error(
+            "fun describe(value: Unknown): String {\n    if value is String {\n    }\n    return value\n}",
+            "cannot assign a value of type Unknown to a location of type String",
+        );
+    }
+
+    #[test]
+    fn rejects_runtime_checks_with_erased_types() {
+        for (source, message) in [
+            (
+                "fun check(value: Unknown): Boolean {\n    return value is Array<Number>\n}",
+                "type `Array<Number>` cannot be checked at runtime",
+            ),
+            (
+                "type Box<T> { value: T }\nfun check(value: Unknown): Boolean {\n    return value is Box\n}",
+                "type `Box` cannot be checked at runtime",
+            ),
+            (
+                "contract Named { name: String }\nfun check(value: Unknown): Boolean {\n    return value is Named\n}",
+                "type `Named` cannot be checked at runtime",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
 }

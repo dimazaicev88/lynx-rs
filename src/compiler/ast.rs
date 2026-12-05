@@ -206,6 +206,11 @@ pub(crate) enum ExprKind {
         operator: String,
         right: Box<Expr>,
     },
+    TypeCheck {
+        value: Box<Expr>,
+        checked_type: Type,
+        negated: bool,
+    },
     Call {
         callee: Box<Expr>,
         arguments: Vec<Argument>,

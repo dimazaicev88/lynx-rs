@@ -744,6 +744,39 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                 result
             }
         }
+        ExprKind::TypeCheck {
+            value,
+            checked_type,
+            negated,
+        } => {
+            let check = match checked_type {
+                Type::Number => {
+                    format!("typeof ({}) === \"number\"", expression(value, 0, context))
+                }
+                Type::String => {
+                    format!("typeof ({}) === \"string\"", expression(value, 0, context))
+                }
+                Type::Boolean => {
+                    format!("typeof ({}) === \"boolean\"", expression(value, 0, context))
+                }
+                Type::Null => format!("{} === null", expression(value, 4, context)),
+                Type::Array(_) => format!("Array.isArray({})", expression(value, 0, context)),
+                Type::Named { name, .. } => {
+                    format!("{} instanceof {}", expression(value, 4, context), name)
+                }
+                _ => unreachable!(),
+            };
+            let result = if *negated {
+                format!("!({check})")
+            } else {
+                check
+            };
+            if 4 < parent_precedence {
+                format!("({result})")
+            } else {
+                result
+            }
+        }
         ExprKind::Call { callee, arguments } => {
             if let ExprKind::Property { target, name } = &callee.kind
                 && name == "error"

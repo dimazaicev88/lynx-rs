@@ -62,6 +62,7 @@ struct EnumInfo {
 #[derive(Clone)]
 struct Variable {
     ty: Type,
+    narrowed_ty: Option<Type>,
     mutable: bool,
     initialized: bool,
     callable: Option<Callable>,
@@ -113,6 +114,7 @@ impl Checker {
                     ty: callable.ty(),
                     mutable: false,
                     initialized: true,
+                    narrowed_ty: None,
                     callable: Some(callable),
                 },
             );
@@ -388,6 +390,7 @@ impl Checker {
                     ty: callable.ty(),
                     mutable: false,
                     initialized: true,
+                    narrowed_ty: None,
                     callable: Some(callable),
                 },
             );
@@ -732,6 +735,7 @@ impl Checker {
                         ty: self_type,
                         mutable: false,
                         initialized: true,
+                        narrowed_ty: None,
                         callable: None,
                     },
                 );
@@ -778,6 +782,7 @@ impl Checker {
                         ty,
                         mutable: false,
                         initialized: true,
+                        narrowed_ty: None,
                         callable: None,
                     },
                 );
@@ -946,6 +951,7 @@ impl Checker {
                         ty,
                         mutable: false,
                         initialized: true,
+                        narrowed_ty: None,
                         callable: None,
                     },
                 );
@@ -1082,6 +1088,7 @@ impl Checker {
                         ty,
                         mutable: *mutable,
                         initialized,
+                        narrowed_ty: None,
                         callable: None,
                     },
                 );
@@ -1112,7 +1119,9 @@ impl Checker {
                 if !self.is_assignable(&ty, &value_type) {
                     return Err(type_mismatch(&ty, &value_type, value));
                 }
-                self.lookup_mut(name).unwrap().initialized = true;
+                let variable = self.lookup_mut(name).unwrap();
+                variable.initialized = true;
+                variable.narrowed_ty = None;
                 Ok(())
             }
             Statement::FieldAssignment {
@@ -1254,22 +1263,31 @@ impl Checker {
                     ));
                 }
 
+                let true_narrowings = self.condition_narrowings(condition, true);
+                let false_narrowings = self.condition_narrowings(condition, false);
                 let initial_scopes = self.scopes.clone();
+
+                self.apply_narrowings(&true_narrowings);
                 self.check_block(then_branch)?;
                 let then_scopes = self.scopes.clone();
+                let then_terminates = guarantees_return(then_branch);
 
                 self.scopes = initial_scopes.clone();
+                self.apply_narrowings(&false_narrowings);
                 if let Some(else_branch) = else_branch {
                     self.check_statement(else_branch)?;
                 }
                 let else_scopes = self.scopes.clone();
+                let else_terminates = else_branch
+                    .as_deref()
+                    .is_some_and(statement_guarantees_return);
 
-                self.scopes = initial_scopes;
-                for (scope_index, scope) in self.scopes.iter_mut().enumerate() {
-                    for (name, variable) in scope {
-                        variable.initialized = then_scopes[scope_index][name].initialized
-                            && else_scopes[scope_index][name].initialized;
-                    }
+                if then_terminates {
+                    self.scopes = else_scopes;
+                } else if else_terminates {
+                    self.scopes = then_scopes;
+                } else {
+                    self.merge_branch_states(initial_scopes, then_scopes, else_scopes);
                 }
                 Ok(())
             }
@@ -1332,7 +1350,11 @@ impl Checker {
                 }
             }
 
+            let body_narrowings = condition
+                .map(|condition| self.condition_narrowings(condition, true))
+                .unwrap_or_default();
             let initial_scopes = self.scopes.clone();
+            self.apply_narrowings(&body_narrowings);
             self.loop_depth += 1;
             let body_result = self.check_block(body);
             self.loop_depth -= 1;
@@ -1700,6 +1722,192 @@ impl Checker {
             .iter_mut()
             .rev()
             .find_map(|scope| scope.get_mut(name))
+    }
+
+    fn narrowed_to(&self, name: &str, target: &Type) -> Option<Type> {
+        let variable = self.lookup(name)?;
+        if variable.mutable {
+            return None;
+        }
+        let current = variable.narrowed_ty.as_ref().unwrap_or(&variable.ty);
+        self.intersect_types(current, target)
+    }
+
+    fn narrowed_non_null(&self, name: &str) -> Option<Type> {
+        let variable = self.lookup(name)?;
+        if variable.mutable {
+            return None;
+        }
+        let current = variable.narrowed_ty.as_ref().unwrap_or(&variable.ty);
+        Some(without_null(current))
+    }
+
+    fn intersect_types(&self, current: &Type, target: &Type) -> Option<Type> {
+        if matches!(current, Type::Any | Type::Unknown) {
+            return Some(target.clone());
+        }
+        if current == target {
+            return Some(current.clone());
+        }
+        if let Type::Nullable(inner) = current {
+            if *target == Type::Null {
+                return Some(Type::Null);
+            }
+            return self.intersect_types(inner, target);
+        }
+        if self.is_assignable(target, current) {
+            return Some(current.clone());
+        }
+        if self.is_assignable(current, target) {
+            return Some(target.clone());
+        }
+        None
+    }
+
+    fn validate_runtime_type_check(
+        &self,
+        checked_type: &Type,
+        expression: &Expr,
+    ) -> Result<(), CompileError> {
+        let supported = match checked_type {
+            Type::Number | Type::String | Type::Boolean | Type::Null => true,
+            Type::Array(element) => **element == Type::Unknown,
+            Type::Named { name, arguments } => {
+                arguments.is_empty()
+                    && self
+                        .types
+                        .get(name)
+                        .is_some_and(|info| info.type_parameters.is_empty())
+            }
+            _ => false,
+        };
+        if supported {
+            Ok(())
+        } else {
+            Err(CompileError::new(
+                format!("type `{checked_type}` cannot be checked at runtime"),
+                expression.line,
+                expression.column,
+            ))
+        }
+    }
+
+    fn condition_narrowings(&self, condition: &Expr, when_true: bool) -> HashMap<String, Type> {
+        let mut narrowings = HashMap::new();
+        match &condition.kind {
+            ExprKind::Unary { operator, value } if operator == "!" => {
+                return self.condition_narrowings(value, !when_true);
+            }
+            ExprKind::Binary {
+                left,
+                operator,
+                right,
+            } if (operator == "&&" && when_true) || (operator == "||" && !when_true) => {
+                narrowings = self.condition_narrowings(left, when_true);
+                narrowings.extend(self.condition_narrowings(right, when_true));
+            }
+            ExprKind::Binary {
+                left,
+                operator,
+                right,
+            } if matches!(operator.as_str(), "==" | "!=" | "===" | "!==") => {
+                let name = if matches!(&right.kind, ExprKind::Null) {
+                    match &left.kind {
+                        ExprKind::Variable(name) => Some(name),
+                        _ => None,
+                    }
+                } else if matches!(&left.kind, ExprKind::Null) {
+                    match &right.kind {
+                        ExprKind::Variable(name) => Some(name),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                if let Some(name) = name {
+                    let non_null = when_true == matches!(operator.as_str(), "!=" | "!==");
+                    let narrowed = if non_null {
+                        self.narrowed_non_null(name)
+                    } else {
+                        self.narrowed_to(name, &Type::Null)
+                    };
+                    if let Some(narrowed) = narrowed {
+                        narrowings.insert(name.clone(), narrowed);
+                    }
+                }
+            }
+            ExprKind::TypeCheck {
+                value,
+                checked_type,
+                negated,
+            } => {
+                if let ExprKind::Variable(name) = &value.kind {
+                    let matches_type = when_true != *negated;
+                    let narrowed = if matches_type {
+                        self.narrowed_to(name, checked_type)
+                    } else if *checked_type == Type::Null {
+                        self.narrowed_non_null(name)
+                    } else {
+                        None
+                    };
+                    if let Some(narrowed) = narrowed {
+                        narrowings.insert(name.clone(), narrowed);
+                    }
+                }
+            }
+            _ => {}
+        }
+        narrowings
+    }
+
+    fn apply_narrowings(&mut self, narrowings: &HashMap<String, Type>) {
+        for (name, narrowed) in narrowings {
+            if let Some(variable) = self.lookup_mut(name) {
+                variable.narrowed_ty = if variable.ty == *narrowed {
+                    None
+                } else {
+                    Some(narrowed.clone())
+                };
+            }
+        }
+    }
+
+    fn merge_branch_states(
+        &mut self,
+        initial: Vec<HashMap<String, Variable>>,
+        then_state: Vec<HashMap<String, Variable>>,
+        else_state: Vec<HashMap<String, Variable>>,
+    ) {
+        self.scopes = initial;
+        for (scope_index, scope) in self.scopes.iter_mut().enumerate() {
+            for (name, variable) in scope {
+                let then_variable = &then_state[scope_index][name];
+                let else_variable = &else_state[scope_index][name];
+                variable.initialized = then_variable.initialized && else_variable.initialized;
+                if variable.mutable {
+                    variable.narrowed_ty = None;
+                    continue;
+                }
+                let then_type = then_variable
+                    .narrowed_ty
+                    .as_ref()
+                    .unwrap_or(&then_variable.ty);
+                let else_type = else_variable
+                    .narrowed_ty
+                    .as_ref()
+                    .unwrap_or(&else_variable.ty);
+                let merged = if then_type == else_type {
+                    then_type.clone()
+                } else {
+                    common_type(then_type, else_type)
+                };
+                variable.narrowed_ty = if merged == variable.ty {
+                    None
+                } else {
+                    Some(merged)
+                };
+            }
+        }
     }
 
     fn check_struct_literal(
@@ -2304,6 +2512,7 @@ impl Checker {
                 ty: ty.clone(),
                 mutable: false,
                 initialized: true,
+                narrowed_ty: None,
                 callable: None,
             },
         );
@@ -2386,7 +2595,10 @@ impl Checker {
                 callee.column,
             ));
         }
-        let ty = variable.ty.clone();
+        let ty = variable
+            .narrowed_ty
+            .clone()
+            .unwrap_or_else(|| variable.ty.clone());
         let callable = variable.callable.clone();
 
         if ty == Type::Any {
@@ -2781,7 +2993,10 @@ impl Checker {
                         expression.column,
                     ));
                 }
-                Ok(variable.ty.clone())
+                Ok(variable
+                    .narrowed_ty
+                    .clone()
+                    .unwrap_or_else(|| variable.ty.clone()))
             }
             ExprKind::Array(elements) => {
                 if elements.is_empty() {
@@ -2844,8 +3059,26 @@ impl Checker {
                 right,
             } => {
                 let left_type = self.check_expression(left, None)?;
-                let right_type = self.check_expression(right, None)?;
+                let right_type = if matches!(operator.as_str(), "&&" | "||") {
+                    let initial_scopes = self.scopes.clone();
+                    let narrowings = self.condition_narrowings(left, operator == "&&");
+                    self.apply_narrowings(&narrowings);
+                    let result = self.check_expression(right, None);
+                    self.scopes = initial_scopes;
+                    result?
+                } else {
+                    self.check_expression(right, None)?
+                };
                 check_binary(operator, &left_type, &right_type, expression)
+            }
+            ExprKind::TypeCheck {
+                value,
+                checked_type,
+                ..
+            } => {
+                self.check_expression(value, None)?;
+                self.validate_runtime_type_check(checked_type, expression)?;
+                Ok(Type::Boolean)
             }
             ExprKind::Call { callee, arguments } => {
                 self.check_call(callee, arguments, expression, expected)
@@ -2885,6 +3118,7 @@ impl Checker {
                                 ty: parameter.ty.clone(),
                                 mutable: false,
                                 initialized: true,
+                                narrowed_ty: None,
                                 callable: None,
                             },
                         );
@@ -3279,6 +3513,13 @@ fn is_assignable(target: &Type, source: &Type) -> bool {
             is_assignable(target_inner, source_inner)
         }
         _ => false,
+    }
+}
+
+fn without_null(ty: &Type) -> Type {
+    match ty {
+        Type::Nullable(inner) => inner.as_ref().clone(),
+        other => other.clone(),
     }
 }
 

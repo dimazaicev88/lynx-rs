@@ -928,7 +928,36 @@ impl Parser {
 
     fn parse_expression(&mut self, minimum_precedence: u8) -> Result<Expr, CompileError> {
         let mut left = self.parse_prefix()?;
-        while let Some(precedence) = binary_precedence(&self.current().text) {
+        loop {
+            let is_type_check = self.at("is")
+                || (self.at("!")
+                    && self
+                        .tokens
+                        .get(self.position + 1)
+                        .is_some_and(|token| token.text == "is"));
+            if is_type_check {
+                if 4 < minimum_precedence {
+                    break;
+                }
+                let negated = self.consume("!");
+                self.expect("is")?;
+                let checked_type = self.parse_type()?;
+                let line = left.line;
+                let column = left.column;
+                left = Expr {
+                    kind: ExprKind::TypeCheck {
+                        value: Box::new(left),
+                        checked_type,
+                        negated,
+                    },
+                    line,
+                    column,
+                };
+                continue;
+            }
+            let Some(precedence) = binary_precedence(&self.current().text) else {
+                break;
+            };
             if precedence < minimum_precedence {
                 break;
             }
