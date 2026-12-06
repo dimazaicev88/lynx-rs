@@ -156,8 +156,8 @@ CLI записывает одиночный модуль в stdout или `.js`-
 - `TypeField`, `TypeMethod`, `TypeInitializer` — элементы составных типов;
 - `Statement::Function.receiver` — необязательный получатель функции расширения;
 - `type_parameters` в `TypeMethod`, `Statement::Function`, `ExprKind::Lambda` и
-  `Type::Function` — модель собственных параметров типа; соответствующий синтаксис
-  реализуется следующими этапами roadmap;
+  `Type::Function` — модель собственных параметров типа; их синтаксис уже разбирается,
+  а семантическая поддержка реализуется следующими этапами roadmap;
 - `Statement::ExtensionProperty` и `ExtensionSetter` — вычисляемые свойства
   расширения и их сеттеры;
 - `EnumVariant`, `EnumVariantFields` — варианты `enum`;
@@ -475,8 +475,9 @@ Generic-параметры существуют только во время к�
 
 Каждый параметр представлен `TypeParameter`: помимо имени и позиции он хранит
 `constraints: Vec<Type>`. Синтаксис `T: Contract1 + Contract2` разбирает общий
-`Parser::parse_type_parameters`; он используется для `type`, `contract`, `enum` и
-`extend type`. Ограничениями могут быть только контракты.
+`Parser::parse_type_parameters`; он используется для `type`, `contract`, `enum`,
+`extend type`, методов, функций расширения, лямбд и обобщённых функциональных типов.
+Ограничениями могут быть только контракты.
 
 `Checker::validate_type_parameters` проверяет сами ограничения, а
 `validate_generic_arguments` — количество аргументов и их соответствие каждому
@@ -781,10 +782,12 @@ README и тесты CLI, если они появятся. Сейчас осн�
 
 ## 13. Тестирование
 
-Все автоматические тесты находятся в `src/compiler.rs` и используют реальный
-конвейер `transpile`.
+Интеграционные тесты компилятора находятся в `src/compiler.rs` и используют реальный
+конвейер `transpile`. Unit-тесты модели AST и парсера находятся в `src/compiler/ast.rs`
+и `src/compiler/parser.rs`; последние проверяют построенное AST и диагностику без
+семантического анализа.
 
-Доступные helper-функции:
+Доступные helper-функции интеграционных тестов:
 
 ```rust
 assert_transpiles(source, expected_javascript);

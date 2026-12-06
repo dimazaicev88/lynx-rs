@@ -17,9 +17,7 @@ enum Action {
     Help,
 }
 
-fn usage() -> &'static str {
-    "Usage: lynxc [-check] [-o <file>] [-version] <file.lynx|->"
-}
+const USAGE: &str = "Usage: lynxc [-check] [-o <file>] [-version] <file.lynx|->";
 
 fn parse_arguments() -> Result<Action, String> {
     let mut arguments = env::args().skip(1);
@@ -160,7 +158,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Action::Help) => {
-            println!("{}", usage());
+            println!("{}", USAGE);
             ExitCode::SUCCESS
         }
         Ok(Action::Run(options)) => match run(options) {
@@ -168,7 +166,7 @@ fn main() -> ExitCode {
             Err(code) => code,
         },
         Err(error) => {
-            eprintln!("error: {error}\n{}", usage());
+            eprintln!("error: {error}\n{}", USAGE);
             ExitCode::from(2)
         }
     }

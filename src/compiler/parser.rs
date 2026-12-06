@@ -336,6 +336,9 @@ impl Parser {
             return Ok(parameters);
         }
         loop {
+            if self.at_kind(TokenKind::Eof) {
+                return Err(self.error_current("expected `>` after type parameters"));
+            }
             let name = self.expect_identifier()?;
             let mut constraints = Vec::new();
             if self.consume(":") {
@@ -355,7 +358,9 @@ impl Parser {
             if self.consume(">") {
                 break;
             }
-            self.expect(",")?;
+            if !self.consume(",") {
+                return Err(self.error_current("expected `,` or `>` after type parameter"));
+            }
         }
         Ok(parameters)
     }
@@ -505,6 +510,7 @@ impl Parser {
         allow_abstract: bool,
     ) -> Result<TypeMethod, CompileError> {
         let keyword = self.advance().clone();
+        let type_parameters = self.parse_type_parameters()?;
         let name = self.expect_identifier()?;
         let parameters = self.parse_parameters()?;
         let return_type = if self.consume(":") {
@@ -530,7 +536,7 @@ impl Parser {
         };
         Ok(TypeMethod {
             name: name.text,
-            type_parameters: Vec::new(),
+            type_parameters,
             parameters,
             return_type,
             throws,
@@ -752,6 +758,7 @@ impl Parser {
 
     fn parse_function(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
+        let type_parameters = self.parse_type_parameters()?;
         let receiver = self.parse_extension_receiver()?;
         let name = self.expect_identifier()?;
         if is_reserved_word(&name.text) {
@@ -787,7 +794,7 @@ impl Parser {
             visibility: self.visibility,
             module: 0,
             receiver,
-            type_parameters: Vec::new(),
+            type_parameters,
             parameters,
             return_type,
             throws,
@@ -1053,6 +1060,10 @@ impl Parser {
     }
 
     fn parse_type(&mut self) -> Result<Type, CompileError> {
+        let type_parameters = self.parse_type_parameters()?;
+        if !type_parameters.is_empty() && !self.at("(") {
+            return Err(self.error_current("expected `(` after type parameters"));
+        }
         let mut ty = if self.consume("[") {
             let element = self.parse_type()?;
             self.expect("]")?;
@@ -1075,7 +1086,7 @@ impl Parser {
             let result = self.parse_type()?;
             let throws = self.parse_throws()?;
             Type::Function {
-                type_parameters: Vec::new(),
+                type_parameters,
                 parameters,
                 result: Box::new(result),
                 throws,
@@ -1462,6 +1473,7 @@ impl Parser {
     }
 
     fn parse_lambda(&mut self) -> Result<Expr, CompileError> {
+        let type_parameters = self.parse_type_parameters()?;
         let mut parameters = Vec::new();
         if !self.consume("->") {
             loop {
@@ -1479,7 +1491,9 @@ impl Parser {
                 if self.consume("->") {
                     break;
                 }
-                self.expect(",")?;
+                if !self.consume(",") {
+                    return Err(self.error_current("expected `,` or `->` after lambda parameter"));
+                }
             }
         }
         let body = self.parse_expression(0)?;
@@ -1493,7 +1507,7 @@ impl Parser {
         Ok(Expr {
             module: 0,
             kind: ExprKind::Lambda {
-                type_parameters: Vec::new(),
+                type_parameters,
                 parameters,
                 body: Box::new(body),
             },
@@ -1631,5 +1645,115 @@ pub(crate) fn binary_precedence(operator: &str) -> Option<u8> {
         "+" | "-" => Some(5),
         "*" | "/" | "%" => Some(6),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ast::{ExprKind, Statement, Type};
+    use super::super::error::CompileError;
+    use super::super::lexer::Lexer;
+    use super::Parser;
+
+    fn parse(source: &str) -> Result<Vec<Statement>, CompileError> {
+        let tokens = Lexer::new(source).tokenize()?;
+        Parser::new(tokens).parse_program()
+    }
+
+    fn assert_parse_error(source: &str, expected: &str) {
+        let error = parse(source).unwrap_err();
+        let rendered = error.render("<test>", source);
+        assert!(
+            rendered.contains(expected),
+            "expected error containing `{expected}`, got:\n{rendered}"
+        );
+    }
+
+    #[test]
+    fn parses_generic_type_methods_and_extension_function() {
+        let statements = parse(
+            "type Box<T> { value: T }\n\
+             extend type Box<T> {\n\
+                 fun <R: Contract1 + Contract2> map(value: R): R = value\n\
+                 static fun <R> of(value: R): R = value\n\
+             }\n\
+             fun <T, R> Box<T>.identity(value: R): R = value",
+        )
+        .unwrap();
+
+        let Statement::ExtendType { methods, .. } = &statements[1] else {
+            panic!("expected type extension");
+        };
+        assert_eq!(methods.len(), 2);
+        assert_eq!(methods[0].type_parameters.len(), 1);
+        assert_eq!(methods[0].type_parameters[0].name, "R");
+        assert_eq!(methods[0].type_parameters[0].constraints.len(), 2);
+        assert_eq!(methods[1].type_parameters.len(), 1);
+        assert_eq!(methods[1].type_parameters[0].name, "R");
+
+        let Statement::Function {
+            type_parameters,
+            receiver: Some(Type::Named { name, arguments }),
+            ..
+        } = &statements[2]
+        else {
+            panic!("expected generic extension function");
+        };
+        assert_eq!(type_parameters.len(), 2);
+        assert_eq!(type_parameters[0].name, "T");
+        assert_eq!(type_parameters[1].name, "R");
+        assert_eq!(name, "Box");
+        assert_eq!(arguments.len(), 1);
+    }
+
+    #[test]
+    fn parses_generic_lambda_and_function_type() {
+        let statements = parse("val identity: <T>(T) -> T = { <T> value: T -> value }").unwrap();
+
+        let Statement::Declaration {
+            annotation:
+                Some(Type::Function {
+                    type_parameters: annotation_parameters,
+                    ..
+                }),
+            initializer: Some(initializer),
+            ..
+        } = &statements[0]
+        else {
+            panic!("expected generic function annotation");
+        };
+        assert_eq!(annotation_parameters.len(), 1);
+        assert_eq!(annotation_parameters[0].name, "T");
+
+        let ExprKind::Lambda {
+            type_parameters,
+            parameters,
+            ..
+        } = &initializer.kind
+        else {
+            panic!("expected generic lambda");
+        };
+        assert_eq!(type_parameters.len(), 1);
+        assert_eq!(type_parameters[0].name, "T");
+        assert_eq!(parameters.len(), 1);
+        assert_eq!(parameters[0].ty.to_string(), "T");
+    }
+
+    #[test]
+    fn reports_incomplete_generic_syntax() {
+        for (source, expected) in [
+            ("type Box<T", "expected `,` or `>` after type parameter"),
+            ("type Box<T,", "expected `>` after type parameters"),
+            (
+                "val identity = { <T> value: T value }",
+                "expected `,` or `->` after lambda parameter",
+            ),
+            (
+                "val identity: <T> T = { <T> value: T -> value }",
+                "expected `(` after type parameters",
+            ),
+        ] {
+            assert_parse_error(source, expected);
+        }
     }
 }

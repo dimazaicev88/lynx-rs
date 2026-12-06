@@ -614,7 +614,7 @@ impl Resolver {
         for id in 0..self.modules.len() {
             let mut statements = std::mem::take(&mut self.modules[id].statements);
             for statement in &mut statements {
-                self.resolve_statement(id, statement)?;
+                self.resolve_statement(id, &[], statement)?;
             }
             self.modules[id].statements = statements;
         }
@@ -722,7 +722,7 @@ impl Resolver {
         for parameter in parameters {
             self.resolve_type(module, &mut parameter.ty, generics);
             if let Some(default) = &mut parameter.default {
-                self.resolve_expression(module, default);
+                self.resolve_expression(module, generics, default);
             }
         }
     }
@@ -733,12 +733,19 @@ impl Resolver {
         method: &mut TypeMethod,
         generics: &[String],
     ) -> Result<(), Failure> {
-        self.resolve_parameters(module, &mut method.parameters, generics);
-        self.resolve_type(module, &mut method.return_type, generics);
-        for error in &mut method.throws {
-            self.resolve_type(module, error, generics);
+        let mut generics = generics.to_vec();
+        generics.extend(Self::parameter_names(&method.type_parameters));
+        for parameter in &mut method.type_parameters {
+            for constraint in &mut parameter.constraints {
+                self.resolve_type(module, constraint, &generics);
+            }
         }
-        self.resolve_body(module, &mut method.body, generics)
+        self.resolve_parameters(module, &mut method.parameters, &generics);
+        self.resolve_type(module, &mut method.return_type, &generics);
+        for error in &mut method.throws {
+            self.resolve_type(module, error, &generics);
+        }
+        self.resolve_body(module, &mut method.body, &generics)
     }
 
     fn resolve_body(
@@ -750,19 +757,19 @@ impl Resolver {
         match body {
             FunctionBody::Block(statements) => {
                 for statement in statements {
-                    self.resolve_statement(module, statement)?;
+                    self.resolve_statement(module, generics, statement)?;
                 }
             }
-            FunctionBody::Expression(expression) => self.resolve_expression(module, expression),
+            FunctionBody::Expression(expression) => self.resolve_expression(module, generics, expression),
             FunctionBody::Abstract => {}
         }
-        let _ = generics;
         Ok(())
     }
 
     fn resolve_statement(
         &mut self,
         module: usize,
+        generics: &[String],
         statement: &mut Statement,
     ) -> Result<(), Failure> {
         match statement {
@@ -912,7 +919,7 @@ impl Resolver {
                 if let Some(initializer) = initializer {
                     self.resolve_parameters(module, &mut initializer.parameters, &generics);
                     for statement in &mut initializer.body {
-                        self.resolve_statement(module, statement)?;
+                        self.resolve_statement(module, generics, statement)?;
                     }
                 }
                 for method in methods {
@@ -942,26 +949,26 @@ impl Resolver {
                 ..
             } => {
                 if let Some(annotation) = annotation {
-                    self.resolve_type(module, annotation, &[]);
+                    self.resolve_type(module, annotation, generics);
                 }
                 if let Some(initializer) = initializer {
-                    self.resolve_expression(module, initializer);
+                    self.resolve_expression(module, generics, initializer);
                 }
             }
-            Statement::Assignment { value, .. } => self.resolve_expression(module, value),
+            Statement::Assignment { value, .. } => self.resolve_expression(module, generics, value),
             Statement::FieldAssignment { target, value, .. } => {
-                self.resolve_expression(module, target);
-                self.resolve_expression(module, value);
+                self.resolve_expression(module, generics, target);
+                self.resolve_expression(module, generics, value);
             }
             Statement::Return { value, .. } => {
                 if let Some(value) = value {
-                    self.resolve_expression(module, value);
+                    self.resolve_expression(module, generics, value);
                 }
             }
-            Statement::Raise { value, .. } => self.resolve_expression(module, value),
+            Statement::Raise { value, .. } => self.resolve_expression(module, generics, value),
             Statement::Try { body, catches, .. } => {
                 for statement in body {
-                    self.resolve_statement(module, statement)?;
+                    self.resolve_statement(module, generics, statement)?;
                 }
                 for catch in catches {
                     if let Some(declaration) = self.declaration(module, &catch.error_type) {
@@ -969,14 +976,14 @@ impl Resolver {
                         self.record_reference(module, &declaration);
                     }
                     for statement in &mut catch.body {
-                        self.resolve_statement(module, statement)?;
+                        self.resolve_statement(module, generics, statement)?;
                     }
                 }
             }
-            Statement::Expression(expression) => self.resolve_expression(module, expression),
+            Statement::Expression(expression) => self.resolve_expression(module, generics, expression),
             Statement::Block(statements) => {
                 for statement in statements {
-                    self.resolve_statement(module, statement)?;
+                    self.resolve_statement(module, generics, statement)?;
                 }
             }
             Statement::If {
@@ -984,12 +991,12 @@ impl Resolver {
                 then_branch,
                 else_branch,
             } => {
-                self.resolve_expression(module, condition);
+                self.resolve_expression(module, generics, condition);
                 for statement in then_branch {
-                    self.resolve_statement(module, statement)?;
+                    self.resolve_statement(module, generics, statement)?;
                 }
                 if let Some(else_branch) = else_branch {
-                    self.resolve_statement(module, else_branch)?;
+                    self.resolve_statement(module, generics, else_branch)?;
                 }
             }
             Statement::For {
@@ -999,16 +1006,16 @@ impl Resolver {
                 body,
             } => {
                 if let Some(initializer) = initializer {
-                    self.resolve_statement(module, initializer)?;
+                    self.resolve_statement(module, generics, initializer)?;
                 }
                 if let Some(condition) = condition {
-                    self.resolve_expression(module, condition);
+                    self.resolve_expression(module, generics, condition);
                 }
                 if let Some(post) = post {
-                    self.resolve_statement(module, post)?;
+                    self.resolve_statement(module, generics, post)?;
                 }
                 for statement in body {
-                    self.resolve_statement(module, statement)?;
+                    self.resolve_statement(module, generics, statement)?;
                 }
             }
             Statement::Break { .. } | Statement::Continue { .. } => {}
@@ -1039,12 +1046,12 @@ impl Resolver {
         for field in fields {
             self.resolve_type(module, &mut field.ty, generics);
             if let Some(default) = &mut field.default {
-                self.resolve_expression(module, default);
+                self.resolve_expression(module, generics, default);
             }
         }
     }
 
-    fn resolve_expression(&mut self, module: usize, expression: &mut Expr) {
+    fn resolve_expression(&mut self, module: usize, generics: &[String], expression: &mut Expr) {
         expression.module = module;
         match &mut expression.kind {
             ExprKind::Variable(name) => {
@@ -1055,25 +1062,25 @@ impl Resolver {
             }
             ExprKind::Array(elements) => {
                 for element in elements {
-                    self.resolve_expression(module, element);
+                    self.resolve_expression(module, generics, element);
                 }
             }
-            ExprKind::Unary { value, .. } => self.resolve_expression(module, value),
+            ExprKind::Unary { value, .. } => self.resolve_expression(module, generics, value),
             ExprKind::Binary { left, right, .. } => {
-                self.resolve_expression(module, left);
-                self.resolve_expression(module, right);
+                self.resolve_expression(module, generics, left);
+                self.resolve_expression(module, generics, right);
             }
             ExprKind::TypeCheck {
                 value,
                 checked_type,
                 ..
             } => {
-                self.resolve_expression(module, value);
+                self.resolve_expression(module, generics, value);
                 let original_name = match checked_type {
                     Type::Named { name, .. } => Some(name.clone()),
                     _ => None,
                 };
-                self.resolve_type(module, checked_type, &[]);
+                self.resolve_type(module, checked_type, generics);
                 if let Some(original_name) = original_name
                     && let Some(declaration) = self.declaration(module, &original_name)
                 {
@@ -1081,23 +1088,30 @@ impl Resolver {
                 }
             }
             ExprKind::Call { callee, arguments } => {
-                self.resolve_expression(module, callee);
-                Self::resolve_arguments(self, module, arguments);
+                self.resolve_expression(module, generics, callee);
+                Self::resolve_arguments(self, module, generics, arguments);
             }
             ExprKind::Lambda {
-                type_parameters: _,
+                type_parameters,
                 parameters,
                 body,
             } => {
-                self.resolve_parameters(module, parameters, &[]);
-                self.resolve_expression(module, body);
+                let mut generics = generics.to_vec();
+                generics.extend(Self::parameter_names(type_parameters));
+                for parameter in type_parameters {
+                    for constraint in &mut parameter.constraints {
+                        self.resolve_type(module, constraint, &generics);
+                    }
+                }
+                self.resolve_parameters(module, parameters, &generics);
+                self.resolve_expression(module, &generics, body);
             }
             ExprKind::Match { target, arms } => {
-                self.resolve_expression(module, target);
+                self.resolve_expression(module, generics, target);
                 for arm in arms {
                     match &mut arm.pattern {
                         Pattern::Wildcard => {}
-                        Pattern::Value(value) => self.resolve_expression(module, value),
+                        Pattern::Value(value) => self.resolve_expression(module, generics, value),
                         Pattern::Variant { enum_name, .. } => {
                             if let Some(declaration) = self.declaration(module, enum_name) {
                                 *enum_name = declaration.canonical.clone();
@@ -1105,20 +1119,20 @@ impl Resolver {
                             }
                         }
                     }
-                    self.resolve_expression(module, &mut arm.body);
+                    self.resolve_expression(module, generics, &mut arm.body);
                 }
             }
-            ExprKind::Propagate { value } => self.resolve_expression(module, value),
+            ExprKind::Propagate { value } => self.resolve_expression(module, generics, value),
             ExprKind::StructLiteral { name, arguments } => {
                 if let Some(declaration) = self.declaration(module, name) {
                     *name = declaration.canonical.clone();
                     self.record_reference(module, &declaration);
                 }
-                Self::resolve_arguments(self, module, arguments);
+                Self::resolve_arguments(self, module, generics, arguments);
             }
             ExprKind::Index { target, index } => {
-                self.resolve_expression(module, target);
-                self.resolve_expression(module, index);
+                self.resolve_expression(module, generics, target);
+                self.resolve_expression(module, generics, index);
             }
             ExprKind::Property { target, name } => {
                 if let ExprKind::Variable(alias) = &target.kind
@@ -1128,15 +1142,15 @@ impl Resolver {
                     self.record_reference(module, &declaration);
                     return;
                 }
-                self.resolve_expression(module, target);
+                self.resolve_expression(module, generics, target);
             }
             ExprKind::Number(_) | ExprKind::String(_) | ExprKind::Boolean(_) | ExprKind::Null => {}
         }
     }
 
-    fn resolve_arguments(&mut self, module: usize, arguments: &mut [Argument]) {
+    fn resolve_arguments(&mut self, module: usize, generics: &[String], arguments: &mut [Argument]) {
         for argument in arguments {
-            self.resolve_expression(module, &mut argument.value);
+            self.resolve_expression(module, generics, &mut argument.value);
         }
     }
 
