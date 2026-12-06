@@ -1564,6 +1564,326 @@ mod tests {
     }
 
     #[test]
+    fn erases_generic_method_type_parameters_in_javascript() {
+        assert_transpiles(
+            "type Box<T> { value: T }\nextend type Box<T> {\n    static fun <R> of(value: R): Box<R> = Box { value: value }\n    fun <R> map(value: R): Box<R> = Box { value: value }\n}\nval mapped = Box.of(1).map(\"text\")",
+            "class Box {\n    constructor(value) {\n        this.value = value;\n    }\n    static of(value) {\n        return new Box(value);\n    }\n    map(value) {\n        return new Box(value);\n    }\n}\nconst mapped = Box.of(1).map(\"text\");\n",
+        );
+    }
+
+    #[test]
+    fn erases_generic_extension_type_parameters_in_javascript() {
+        assert_transpiles(
+            "type Box<T> { value: T }\nfun <T> Box<T>.get(): T = self.value\nval value = Box { value: 42 }.get()",
+            "class Box {\n    constructor(value) {\n        this.value = value;\n    }\n}\nfunction get$2_1(self) {\n    return self.value;\n}\nconst value = get$2_1(new Box(42));\n",
+        );
+    }
+
+    #[test]
+    fn generates_nested_generic_extension_and_static_calls() {
+        assert_transpiles(
+            "type Box<T> { value: T }\nextend type Box<T> {\n    static fun <R> of(value: R): Box<R> = Box { value: value }\n}\nfun <T> Box<T>.get(): T = self.value\nval result = Box.of(42).get()",
+            "class Box {\n    constructor(value) {\n        this.value = value;\n    }\n    static of(value) {\n        return new Box(value);\n    }\n}\nfunction get$5_1(self) {\n    return self.value;\n}\nconst result = get$5_1(Box.of(42));\n",
+        );
+    }
+
+    #[test]
+    fn erases_generic_lambda_type_parameters_in_javascript() {
+        assert_transpiles(
+            "val identity: <T>(T) -> T = { <T> value: T -> value }\nval number = identity(42)\nval text = identity(\"text\")",
+            "const identity = (value) => value;\nconst number = identity(42);\nconst text = identity(\"text\");\n",
+        );
+    }
+
+    #[test]
+    fn supports_generic_lambda_with_multiple_call_types() {
+        let source = "val identity = { <T> value: T -> value }\nval number: Number = identity(42)\nval text: String = identity(\"Lynx\")";
+        assert_generated_contains(source, "const number = identity(42);");
+        assert_generated_contains(source, "const text = identity(\"Lynx\");");
+    }
+
+    #[test]
+    fn supports_generic_lambda_with_two_type_parameters() {
+        let source = "val apply = { <T, R> value: T, transform: (T) -> R -> transform(value) }\nval number: Number = apply(41, { value: Number -> value + 1 })\nval text: String = apply(\"Lynx\", { value: String -> value + \"!\" })\nprintln(toString(apply(41, { value: Number -> value + 1 })))";
+        assert_generated_contains(source, "const number = apply(41, (value) => value + 1);");
+        assert_generated_contains(
+            source,
+            "console.log(String(apply(41, (value) => value + 1)));",
+        );
+        assert_generated_contains(
+            source,
+            "const text = apply(\"Lynx\", (value) => value + \"!\");",
+        );
+    }
+
+    #[test]
+    fn supports_generic_function_types_and_monomorphic_instantiation() {
+        let source = "fun applyGeneric(action: <T>(T) -> T, value: Number): Number = action(value)\nfun applyNumber(action: (Number) -> Number, value: Number): Number = action(value)\nval identity = { <T> value: T -> value }\nval first: Number = applyGeneric(identity, 42)\nval second: Number = applyNumber(identity, 41)\nval aliased: <R>(R) -> R = identity\nval third: Number = aliased(1)";
+        assert_generated_contains(source, "const first = applyGeneric(identity, 42);");
+        assert_generated_contains(source, "const second = applyNumber(identity, 41);");
+        assert_generated_contains(source, "const third = aliased(1);");
+    }
+
+    #[test]
+    fn supports_nested_generic_lambdas_and_expected_result() {
+        let source = "val factory = { <T> -> { value: T -> value } }\nval identity: (Number) -> Number = factory()\nval result: Number = identity(42)\nval outer = { <T> value: T -> { <R> other: R -> value } }\nval numberFactory = outer(42)\nval textFactory = outer(\"text\")\nval number: Number = numberFactory(0)\nval text: String = textFactory(\"\")";
+        assert_generated_contains(source, "const identity = factory();");
+        assert_generated_contains(source, "const number = numberFactory(0);");
+        assert_generated_contains(source, "const text = textFactory(\"\");");
+    }
+
+    #[test]
+    fn supports_generic_lambda_inside_generic_method() {
+        let source = "type Box<T> { value: T }\nextend type Box<T> {\n    fun <R> map(transform: (T) -> R): Box<R> {\n        val apply = { <X> value: X, action: (X) -> R -> action(value) }\n        return Box { value: apply(self.value, transform) }\n    }\n}\nval mapped: Box<String> = Box { value: 42 }.map({ value: Number -> toString(value) })";
+        assert_generated_contains(source, "const apply = (value, action) => action(value);");
+        assert_generated_contains(source, "return new Box(apply(this.value, transform));");
+    }
+
+    #[test]
+    fn validates_generic_lambda_constraints_and_signatures() {
+        assert_generated_contains(
+            "contract Named {}\ntype Implementation\nextend type Implementation : Named {}\nval identity = { <T: Named> value: T -> value }\nval result: Implementation = identity(Implementation {})",
+            "const result = identity(new Implementation());",
+        );
+        assert_compile_error(
+            "contract Named {}\nval identity = { <T: Named> value: T -> value }\nval result = identity(1)",
+            "generic argument `Number` does not satisfy constraint `Named` for type parameter `T` of function value `identity`",
+        );
+        assert_compile_error(
+            "val identity: <T>(T) -> T = { <T> value: T -> value }\nval invalid: <R>(R) -> Number = identity",
+            "cannot assign a value of type <T>(T) -> T to a location of type <R>(R) -> Number",
+        );
+        assert_compile_error(
+            "val numberIdentity: (Number) -> Number = { value: Number -> value }\nval invalid: <T>(T) -> T = numberIdentity",
+            "cannot assign a value of type (Number) -> Number to a location of type <T>(T) -> T",
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_generic_lambda_calls() {
+        assert_compile_error(
+            "val identity = { <T> value: T -> value }\nval result = identity(value = 1)",
+            "named arguments are not supported for function values",
+        );
+        assert_compile_error(
+            "val factory = { <T> -> { value: T -> value } }\nval identity = factory()",
+            "cannot infer generic argument `T`",
+        );
+    }
+
+    #[test]
+    fn supports_generic_extension_function_inference() {
+        let source = "type Box<T> { value: T }\nfun <T, R> Box<T>.map(transform: (T) -> R): Box<R> = Box { value: transform(self.value) }\nfun <T, R> Box<T>.empty(): R? = null\nval box = Box { value: 42 }\nval mapped: Box<String> = box.map({ value: Number -> toString(value) })\nval empty: String? = box.empty()";
+        assert_generated_contains(
+            source,
+            "const mapped = map$2_1(box, (value) => String(value));",
+        );
+        assert_generated_contains(source, "const empty = empty$3_1(box);");
+    }
+
+    #[test]
+    fn supports_generic_extension_on_builtin_and_nullable_receivers() {
+        let source = "fun <T> Array<T>.first(): T? = self[0]\nfun <T> T?.orDefault(fallback: T): T {\n    if self == null {\n        return fallback\n    }\n    return self\n}\nval first: Number? = [1, 2].first()\nval present: String = \"present\".orDefault(\"default\")\nval missing: String? = null\nval fallback: String = missing.orDefault(\"default\")";
+        assert_generated_contains(source, "const first = first$1_1([1, 2]);");
+        assert_generated_contains(
+            source,
+            "const present = orDefault$2_1(\"present\", \"default\");",
+        );
+        assert_generated_contains(
+            source,
+            "const fallback = orDefault$2_1(missing, \"default\");",
+        );
+    }
+
+    #[test]
+    fn rejects_inconsistent_generic_extension_receiver() {
+        assert_generated_contains(
+            "type Pair<A, B> { first: A, second: B }\nfun <T> Pair<T, T>.same(): Boolean = self.first == self.second\nval result = Pair { first: 1, second: 1 }.same()",
+            "const result = same$2_1(new Pair(1, 1));",
+        );
+        assert_compile_error(
+            "type Pair<A, B> { first: A, second: B }\nfun <T> Pair<T, T>.same(): Boolean = self.first == self.second\nval result = Pair { first: 1, second: \"wrong\" }.same()",
+            "has no method `same`",
+        );
+    }
+
+    #[test]
+    fn validates_generic_extension_constraints() {
+        let source = "contract Named {}\ntype Implementation\nextend type Implementation : Named {}\nfun <T: Named> T.identity(): T = self\nval result: Implementation = Implementation {}.identity()";
+        assert_generated_contains(source, "const result = identity$4_1(new Implementation());");
+        assert_compile_error(
+            "contract Named {}\nfun <T: Named> T.identity(): T = self\nval result = 1.identity()",
+            "generic argument `Number` does not satisfy constraint `Named` for type parameter `T` of extension function `identity`",
+        );
+    }
+
+    #[test]
+    fn prefers_concrete_and_more_specific_generic_receivers() {
+        let source = "type Box<T> { value: T }\nfun <T> Box<T>.describe(): String = \"generic\"\nfun Box<Number>.describe(): String = \"concrete\"\nval number = Box { value: 1 }.describe()\nval text = Box { value: \"text\" }.describe()";
+        assert_generated_contains(source, "const number = describe$3_1(new Box(1));");
+        assert_generated_contains(source, "const text = describe$2_1(new Box(\"text\"));");
+        assert_generated_contains(
+            "type Box<T> { value: T }\nfun <T> T.kind(): String = \"any\"\nfun <T> Box<T>.kind(): String = \"box\"\nval result = Box { value: 1 }.kind()",
+            "const result = kind$3_1(new Box(1));",
+        );
+        assert_generated_contains(
+            "contract Named {}\ntype User\nextend type User : Named {}\nfun Named.describe(): String = \"named\"\nfun <T> T.describe(): String = \"generic\"\nval result = User {}.describe()",
+            "const result = describe$4_1(new User());",
+        );
+    }
+
+    #[test]
+    fn rejects_alpha_equivalent_generic_extensions() {
+        assert_compile_error(
+            "type Box<T> { value: T }\nfun <T> Box<T>.visit() {}\nfun <U> Box<U>.visit() {}",
+            "extension function `visit` is already declared for receiver `Box<U>`",
+        );
+    }
+
+    #[test]
+    fn supports_generic_extension_across_modules() {
+        let project = compile_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\nimport app.model.Box\nimport app.model.map\nval mapped: Box<String> = Box { value: 42 }.map({ value: Number -> toString(value) })",
+            ),
+            (
+                "app/model/Model.lynx",
+                "package app.model\npublic type Box<T> { value: T }\npublic fun <T, R> Box<T>.map(transform: (T) -> R): Box<R> = Box { value: transform(self.value) }",
+            ),
+        ])
+        .unwrap();
+        let main = project_module(&project, "app/main/Main.js");
+        assert!(main.contains("map$m"), "{main}");
+        assert!(main.contains("../model/Model.js"), "{main}");
+        assert!(main.contains("String(value)"));
+    }
+
+    #[test]
+    fn supports_generic_instance_method_inference() {
+        let source = "type Box<T> { value: T }\nextend type Box<T> {\n    fun <R> map(transform: (T) -> R): Box<R> = Box { value: transform(self.value) }\n    fun <R> empty(): R? = null\n}\nval box = Box { value: 42 }\nval mapped: Box<String> = box.map({ value: Number -> toString(value) })\nval empty: String? = box.empty()";
+        assert_generated_contains(source, "box.map((value) => String(value))");
+        assert_generated_contains(source, "const empty = box.empty();");
+    }
+
+    #[test]
+    fn supports_generic_static_method_inference() {
+        let source = "type Box<T> { value: T }\nextend type Box<T> {\n    static fun <R> of(value: R): Box<R> = Box { value: value }\n    static fun <R> empty(): R? = null\n}\nval box: Box<Number> = Box.of(42)\nval empty: String? = Box.empty()";
+        assert_generated_contains(source, "const box = Box.of(42);");
+        assert_generated_contains(source, "const empty = Box.empty();");
+    }
+
+    #[test]
+    fn supports_generic_method_named_default_and_variadic_arguments() {
+        let source = "type Box<T> { value: T }\nextend type Box<T> {\n    fun <R> withDefault(value: R, other: R = value): R = other\n    fun <R> named(first: R, second: R): R = second\n    fun <R> first(values: R...): R? = values[0]\n}\nval box = Box { value: 0 }\nval first: String = box.withDefault(\"first\")\nval second: String = box.named(second = \"second\", first = \"first\")\nval number: Number? = box.first(1, 2, 3)";
+        assert_generated_contains(source, "withDefault(value, other = value)");
+        assert_generated_contains(source, "box.named(\"first\", \"second\")");
+        assert_generated_contains(source, "box.first(1, 2, 3)");
+    }
+
+    #[test]
+    fn validates_generic_method_constraints_and_throws() {
+        let source = "contract Named {}\ntype Implementation\nextend type Implementation : Named {}\nenum ContainerError<T> { Value(T) }\ntype Box<T> { value: T }\nextend type Box<T> {\n    fun <R: Named> identify(value: R): R = value\n    fun <R> fail(value: R): R throws { ContainerError<R> } {\n        raise ContainerError.Value(value)\n    }\n}\nval implementation: Implementation = Box { value: 1 }.identify(Implementation {})\nfun fail(): Number throws { ContainerError<Number> } {\n    return Box { value: 1 }.fail(1)?\n}";
+        assert_generated_contains(source, ".identify(new Implementation())");
+        assert_generated_contains(
+            "contract Container<T> {}\ntype Implementation<T>\nextend type Implementation<T> : Container<T> {}\ntype Box<T> { value: T }\nextend type Box<T> { fun <R: Container<T>> identify(value: R): R = value }\nval result: Implementation<Number> = Box { value: 1 }.identify(Implementation {})",
+            ".identify(new Implementation())",
+        );
+        assert_compile_error(
+            "contract Named {}\ntype Box<T> { value: T }\nextend type Box<T> { fun <R: Named> identify(value: R): R = value }\nval result = Box { value: 1 }.identify(1)",
+            "generic argument `Number` does not satisfy constraint `Named` for type parameter `R` of method `identify`",
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_generic_method_inference() {
+        for (source, message) in [
+            (
+                "type Box<T> { value: T }\nextend type Box<T> { fun <R> unknown(): Number = 1 }\nval result = Box { value: 1 }.unknown()",
+                "cannot infer generic argument `R`",
+            ),
+            (
+                "type Box<T> { value: T }\nextend type Box<T> { fun <R> same(left: R, right: R): R = left }\nval result = Box { value: 1 }.same(1, \"wrong\")",
+                "cannot assign a value of type String to a location of type Number",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn checks_generic_declaration_scopes() {
+        let source = "contract Named {}\n\ntype Box<T> { value: T }\n\nextend type Box<T> {\n    fun <R> map(transform: (T) -> R): Box<R> = Box { value: transform(self.value) }\n    static fun <R: Named> identity(value: R): R = value\n}\n\nfun <T: Named, R> Box<T>.transform(transform: (T) -> R): Box<R> = Box { value: transform(self.value) }\n\nval identity: <T: Named>(T) -> T = { <T: Named> value: T -> value }";
+        assert_generated_contains(source, "static identity(value)");
+        assert_generated_contains(source, "function transform$");
+        assert_generated_contains(source, "const identity = (value) => value;");
+    }
+
+    #[test]
+    fn rejects_invalid_generic_declaration_scopes() {
+        for (source, message) in [
+            (
+                "type Box<T> { value: T }\nextend type Box<T> { fun <R, R> identity(value: R): R = value }",
+                "type parameter `R` is already declared",
+            ),
+            (
+                "type Box<T> { value: T }\nextend type Box<T> { fun <T> identity(value: T): T = value }",
+                "type parameter `T` is already declared",
+            ),
+            (
+                "type Box<T> { value: T }\nfun <T, T> Box<T>.identity(value: T): T = value",
+                "type parameter `T` is already declared",
+            ),
+            (
+                "val identity = { <T, T> value: T -> value }",
+                "type parameter `T` is already declared",
+            ),
+            (
+                "type Box<T> { value: T }\nextend type Box<T> { fun <R> identity(value: R): R = { <R> inner: R -> inner } }",
+                "type parameter `R` is already declared",
+            ),
+            (
+                "type Box<T> { value: T }\nextend type Box<T> { fun <R: Missing> identity(value: R): R = value }",
+                "unknown contract `Missing`",
+            ),
+            (
+                "type Box<T> { value: T }\nfun <T: Missing> Box<T>.identity(value: T): T = value",
+                "unknown contract `Missing`",
+            ),
+            (
+                "val identity = { <T: Missing> value: T -> value }",
+                "unknown contract `Missing`",
+            ),
+            (
+                "val identity: <T: Missing>(T) -> T = { <T: Missing> value: T -> value }",
+                "unknown contract `Missing`",
+            ),
+            (
+                "type Box<T> { value: T }\nextend type Box<T> { fun <R: Number> identity(value: R): R = value }",
+                "constraint for type parameter `R` must be a contract",
+            ),
+            (
+                "type Box<T> { value: T }\nextend type Box<T> { fun <R> invalid(value: R): Box<Number, String> = Box { value: value } }",
+                "wrong number of generic arguments for type `Box`",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn rejects_unsupported_generic_functions_and_contract_methods() {
+        assert_compile_error(
+            "fun <T> identity(value: T): T = value",
+            "generic functions are not supported yet",
+        );
+        assert_compile_error(
+            "contract Factory { fun <T> create(value: T): T }",
+            "generic contract methods are not supported yet",
+        );
+    }
+
+    #[test]
     fn rejects_runtime_checks_with_erased_types() {
         for (source, message) in [
             (

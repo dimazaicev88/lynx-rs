@@ -1377,10 +1377,11 @@ impl Parser {
                 };
                 expression =
                     self.parse_struct_literal(name.clone(), expression.line, expression.column)?;
-            } else if self.consume("(") {
+            } else if self.at("(") {
+                let line = self.current().line;
+                let column = self.current().column;
+                self.advance();
                 let arguments = self.parse_arguments()?;
-                let line = expression.line;
-                let column = expression.column;
                 expression = Expr {
                     module: 0,
                     kind: ExprKind::Call {

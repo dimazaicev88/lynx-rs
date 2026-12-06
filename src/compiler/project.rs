@@ -760,7 +760,9 @@ impl Resolver {
                     self.resolve_statement(module, generics, statement)?;
                 }
             }
-            FunctionBody::Expression(expression) => self.resolve_expression(module, generics, expression),
+            FunctionBody::Expression(expression) => {
+                self.resolve_expression(module, generics, expression)
+            }
             FunctionBody::Abstract => {}
         }
         Ok(())
@@ -919,7 +921,7 @@ impl Resolver {
                 if let Some(initializer) = initializer {
                     self.resolve_parameters(module, &mut initializer.parameters, &generics);
                     for statement in &mut initializer.body {
-                        self.resolve_statement(module, generics, statement)?;
+                        self.resolve_statement(module, &generics, statement)?;
                     }
                 }
                 for method in methods {
@@ -980,7 +982,9 @@ impl Resolver {
                     }
                 }
             }
-            Statement::Expression(expression) => self.resolve_expression(module, generics, expression),
+            Statement::Expression(expression) => {
+                self.resolve_expression(module, generics, expression)
+            }
             Statement::Block(statements) => {
                 for statement in statements {
                     self.resolve_statement(module, generics, statement)?;
@@ -1148,7 +1152,12 @@ impl Resolver {
         }
     }
 
-    fn resolve_arguments(&mut self, module: usize, generics: &[String], arguments: &mut [Argument]) {
+    fn resolve_arguments(
+        &mut self,
+        module: usize,
+        generics: &[String],
+        arguments: &mut [Argument],
+    ) {
         for argument in arguments {
             self.resolve_expression(module, generics, &mut argument.value);
         }
@@ -1167,4 +1176,183 @@ fn meta_id(metas: &[ModuleMeta], meta: &ModuleMeta) -> usize {
         .iter()
         .position(|candidate| std::ptr::eq(candidate, meta))
         .unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::super::ast::{ExprKind, FunctionBody, Statement, Type};
+    use super::{ResolvedProject, load_project};
+
+    static PROJECT_ID: AtomicUsize = AtomicUsize::new(0);
+
+    fn resolve_project(files: &[(&str, &str)]) -> ResolvedProject {
+        let id = PROJECT_ID.fetch_add(1, Ordering::Relaxed);
+        let root = PathBuf::from("target")
+            .join("resolver-tests")
+            .join(id.to_string());
+        for (path, source) in files {
+            let path = root.join("src").join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, source).unwrap();
+        }
+        let entry = root.join("src/app/main/Main.lynx");
+        let result = load_project(&entry).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        result
+    }
+
+    #[test]
+    fn resolves_generic_scopes_across_modules() {
+        let project = resolve_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\n\
+                 import app.model.Box\n\
+                 import app.model.Named\n\
+                 import app.model.R\n\
+                 fun <T: Named, R> Box<T>.convert(value: R): R {\n\
+                     val identity: <R>(R) -> R = { <R> item: R -> item }\n\
+                     return identity(value)\n\
+                 }",
+            ),
+            (
+                "app/model/Model.lynx",
+                "package app.model\n\
+                 public type T\n\
+                 public type R\n\
+                 public type Box<T> { value: T }\n\
+                 public contract Named {}\n\
+                 public enum Error<T> { Value(T) }\n\
+                 public fun make(): R = R {}\n\
+                 extend type Box<T> {\n\
+                     fun <R: Named> map(\n\
+                         transform: (T) -> R,\n\
+                         fallback: R = make()\n\
+                     ): Box<R> throws { Error<R> } {\n\
+                         val identity: <R>(R) -> R = { <R> value: R -> value }\n\
+                         return Box { value: identity(transform(self.value)) }\n\
+                     }\n\
+                 }",
+            ),
+        ]);
+
+        let main_module = project
+            .modules
+            .iter()
+            .find(|module| module.package == "app.main")
+            .unwrap()
+            .id;
+        assert!(
+            !project
+                .runtime_references
+                .iter()
+                .any(|(consumer, _)| *consumer == main_module)
+        );
+
+        let extension = project
+            .statements
+            .iter()
+            .find_map(|statement| match statement {
+                Statement::Function {
+                    receiver: Some(_), ..
+                } => Some(statement),
+                _ => None,
+            })
+            .unwrap();
+        let Statement::Function {
+            type_parameters,
+            receiver: Some(Type::Named { name, arguments }),
+            parameters,
+            return_type,
+            body,
+            ..
+        } = extension
+        else {
+            unreachable!();
+        };
+        assert_eq!(
+            type_parameters[0].constraints[0].to_string(),
+            "app.model.Named"
+        );
+        assert_eq!(name, "app.model.Box");
+        assert_eq!(arguments[0].to_string(), "T");
+        assert_eq!(parameters[0].ty.to_string(), "R");
+        assert_eq!(return_type.to_string(), "R");
+        assert_generic_lambda(body);
+
+        let extend = project
+            .statements
+            .iter()
+            .find_map(|statement| match statement {
+                Statement::ExtendType { name, .. } if name == "app.model.Box" => Some(statement),
+                _ => None,
+            })
+            .unwrap();
+        let Statement::ExtendType { methods, .. } = extend else {
+            unreachable!();
+        };
+        let method = &methods[0];
+        assert_eq!(
+            method.type_parameters[0].constraints[0].to_string(),
+            "app.model.Named"
+        );
+        assert_eq!(method.parameters[0].ty.to_string(), "(T) -> R");
+        assert_eq!(method.parameters[1].ty.to_string(), "R");
+        assert_eq!(method.return_type.to_string(), "app.model.Box<R>");
+        assert_eq!(method.throws[0].to_string(), "app.model.Error<R>");
+        let default = method.parameters[1].default.as_ref().unwrap();
+        let ExprKind::Call { callee, .. } = &default.kind else {
+            panic!("expected default function call");
+        };
+        let ExprKind::Variable(name) = &callee.kind else {
+            panic!("expected named default function");
+        };
+        assert_eq!(name, "app.model.make");
+        assert_generic_lambda(&method.body);
+
+        let model_module = project
+            .modules
+            .iter()
+            .find(|module| module.package == "app.model")
+            .unwrap()
+            .id;
+        for name in ["app.model.Box", "app.model.make", "app.model.R"] {
+            assert!(
+                project
+                    .runtime_references
+                    .contains(&(model_module, name.to_string())),
+                "missing runtime reference to {name}"
+            );
+        }
+    }
+
+    fn assert_generic_lambda(body: &FunctionBody) {
+        let FunctionBody::Block(statements) = body else {
+            panic!("expected block body");
+        };
+        let Statement::Declaration {
+            annotation: Some(Type::Function {
+                type_parameters, ..
+            }),
+            initializer: Some(initializer),
+            ..
+        } = &statements[0]
+        else {
+            panic!("expected generic function annotation");
+        };
+        assert_eq!(type_parameters[0].name, "R");
+        let ExprKind::Lambda {
+            type_parameters,
+            parameters,
+            ..
+        } = &initializer.kind
+        else {
+            panic!("expected generic lambda");
+        };
+        assert_eq!(type_parameters[0].name, "R");
+        assert_eq!(parameters[0].ty.to_string(), "R");
+    }
 }

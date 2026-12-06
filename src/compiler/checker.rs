@@ -40,10 +40,23 @@ impl Callable {
 #[derive(Clone)]
 struct ExtensionFunctionInfo {
     receiver: Type,
+    type_parameters: Vec<TypeParameter>,
     callable: Callable,
     symbol: String,
     module: usize,
     visibility: Visibility,
+}
+
+struct ResolvedExtensionFunction {
+    extension: ExtensionFunctionInfo,
+    generic_arguments: HashMap<String, Type>,
+}
+
+struct MatchedExtensionFunction {
+    index: usize,
+    resolved_receiver: Type,
+    generic_arguments: HashMap<String, Type>,
+    specificity: u8,
 }
 
 #[derive(Clone)]
@@ -421,6 +434,7 @@ impl Checker {
                 receiver,
                 visibility,
                 module,
+                type_parameters,
                 parameters,
                 return_type,
                 throws,
@@ -431,6 +445,13 @@ impl Checker {
             else {
                 continue;
             };
+            if receiver.is_none() && !type_parameters.is_empty() {
+                return Err(CompileError::new(
+                    "generic functions are not supported yet",
+                    *line,
+                    *column,
+                ));
+            }
             let callable = Callable {
                 parameters: parameters
                     .iter()
@@ -445,22 +466,34 @@ impl Checker {
                 throws: throws.clone(),
             };
             if let Some(receiver) = receiver {
-                self.validate_receiver(receiver, *line, *column)?;
+                let previous_parameters = std::mem::take(&mut self.type_parameters);
+                let result = (|| {
+                    self.type_parameters =
+                        extended_type_parameters(&HashMap::new(), type_parameters)?;
+                    self.validate_type_parameters(type_parameters)?;
+                    self.validate_receiver(receiver, *line, *column)
+                })();
+                self.type_parameters = previous_parameters;
+                result?;
                 let candidates = self.extension_functions.get(name);
                 if candidates.is_some_and(|candidates| {
                     candidates.iter().any(|candidate| {
-                        candidate.receiver == *receiver
-                            && (self.extension_is_visible(
-                                candidate.module,
-                                candidate.visibility,
-                                name,
-                                *module,
-                            ) || self.extension_is_visible(
-                                *module,
-                                *visibility,
-                                name,
-                                candidate.module,
-                            ))
+                        extension_receivers_equivalent(
+                            &candidate.receiver,
+                            receiver,
+                            &candidate.type_parameters,
+                            type_parameters,
+                        ) && (self.extension_is_visible(
+                            candidate.module,
+                            candidate.visibility,
+                            name,
+                            *module,
+                        ) || self.extension_is_visible(
+                            *module,
+                            *visibility,
+                            name,
+                            candidate.module,
+                        ))
                     })
                 }) {
                     return Err(CompileError::new(
@@ -476,6 +509,7 @@ impl Checker {
                     .or_default()
                     .push(ExtensionFunctionInfo {
                         receiver: receiver.clone(),
+                        type_parameters: type_parameters.clone(),
                         callable,
                         symbol: extension_symbol(name, *module, *line, *column),
                         module: *module,
@@ -629,6 +663,13 @@ impl Checker {
                         self.validate_type(&property.ty, property.line, property.column)?;
                     }
                     for method in methods {
+                        if !method.type_parameters.is_empty() {
+                            return Err(CompileError::new(
+                                "generic contract methods are not supported yet",
+                                method.line,
+                                method.column,
+                            ));
+                        }
                         self.validate_callable_types(
                             &method.parameters,
                             &method.return_type,
@@ -664,6 +705,14 @@ impl Checker {
     }
 
     fn validate_type_parameters(&self, parameters: &[TypeParameter]) -> Result<(), CompileError> {
+        self.validate_type_parameters_in_scope(parameters, &self.type_parameters)
+    }
+
+    fn validate_type_parameters_in_scope(
+        &self,
+        parameters: &[TypeParameter],
+        scope: &HashMap<String, Vec<Type>>,
+    ) -> Result<(), CompileError> {
         for parameter in parameters {
             for (index, constraint) in parameter.constraints.iter().enumerate() {
                 let Type::Named { name, .. } = constraint else {
@@ -693,7 +742,7 @@ impl Checker {
                         parameter.column,
                     ));
                 }
-                self.validate_type(constraint, parameter.line, parameter.column)?;
+                self.validate_type_in_scope(constraint, parameter.line, parameter.column, scope)?;
             }
         }
         Ok(())
@@ -718,57 +767,72 @@ impl Checker {
     }
 
     fn validate_type(&self, ty: &Type, line: usize, column: usize) -> Result<(), CompileError> {
+        self.validate_type_in_scope(ty, line, column, &self.type_parameters)
+    }
+
+    fn validate_type_in_scope(
+        &self,
+        ty: &Type,
+        line: usize,
+        column: usize,
+        scope: &HashMap<String, Vec<Type>>,
+    ) -> Result<(), CompileError> {
         match ty {
             Type::Array(element) | Type::Nullable(element) => {
-                self.validate_type(element, line, column)?;
+                self.validate_type_in_scope(element, line, column, scope)?;
             }
             Type::Function {
-                type_parameters: _,
+                type_parameters,
                 parameters,
                 result,
                 throws,
             } => {
+                let scope = extended_type_parameters(scope, type_parameters)?;
+                self.validate_type_parameters_in_scope(type_parameters, &scope)?;
                 for parameter in parameters {
-                    self.validate_type(parameter, line, column)?;
+                    self.validate_type_in_scope(parameter, line, column, &scope)?;
                 }
-                self.validate_type(result, line, column)?;
+                self.validate_type_in_scope(result, line, column, &scope)?;
                 for error in throws {
-                    self.validate_type(error, line, column)?;
+                    self.validate_type_in_scope(error, line, column, &scope)?;
                 }
             }
             Type::Named { name, arguments } => {
                 for argument in arguments {
-                    self.validate_type(argument, line, column)?;
+                    self.validate_type_in_scope(argument, line, column, scope)?;
                 }
-                if arguments.is_empty() && self.type_parameters.contains_key(name) {
+                if arguments.is_empty() && scope.contains_key(name) {
                     return Ok(());
                 }
                 if let Some(info) = self.types.get(name) {
-                    self.validate_generic_arguments(
+                    self.validate_generic_arguments_in_scope(
                         "type",
                         name,
                         &info.type_parameters,
                         arguments,
                         line,
                         column,
+                        scope,
                     )?;
                 } else if let Some(info) = self.contracts.get(name) {
-                    self.validate_generic_arguments(
+                    self.validate_generic_arguments_in_scope(
                         "contract",
                         name,
                         &info.type_parameters,
                         arguments,
                         line,
                         column,
+                        scope,
                     )?;
                 } else if let Some(info) = self.enums.get(name) {
-                    self.validate_generic_arguments(
+                    self.validate_generic_arguments_in_scope(
                         "enum",
                         name,
                         &info.type_parameters,
                         arguments,
                         line,
                         column,
+                        scope,
                     )?;
                 }
             }
@@ -786,6 +850,28 @@ impl Checker {
         line: usize,
         column: usize,
     ) -> Result<(), CompileError> {
+        self.validate_generic_arguments_in_scope(
+            kind,
+            name,
+            parameters,
+            arguments,
+            line,
+            column,
+            &self.type_parameters,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn validate_generic_arguments_in_scope(
+        &self,
+        kind: &str,
+        name: &str,
+        parameters: &[TypeParameter],
+        arguments: &[Type],
+        line: usize,
+        column: usize,
+        scope: &HashMap<String, Vec<Type>>,
+    ) -> Result<(), CompileError> {
         if arguments.len() != parameters.len() {
             return Err(CompileError::new(
                 format!("wrong number of generic arguments for {kind} `{name}`"),
@@ -801,7 +887,7 @@ impl Checker {
         for (parameter, argument) in parameters.iter().zip(arguments) {
             for constraint in &parameter.constraints {
                 let constraint = resolve_generics(constraint, &substitutions);
-                if !self.is_assignable(&constraint, argument) {
+                if !self.is_assignable_in_scope(&constraint, argument, scope) {
                     return Err(CompileError::new(
                         format!(
                             "generic argument `{argument}` does not satisfy constraint `{constraint}` for type parameter `{}` of {kind} `{name}`",
@@ -839,8 +925,21 @@ impl Checker {
         line: usize,
         column: usize,
     ) -> Result<(), CompileError> {
+        self.validate_receiver_type_names_in_scope(receiver, line, column, &self.type_parameters)
+    }
+
+    fn validate_receiver_type_names_in_scope(
+        &self,
+        receiver: &Type,
+        line: usize,
+        column: usize,
+        scope: &HashMap<String, Vec<Type>>,
+    ) -> Result<(), CompileError> {
         match receiver {
             Type::Named { name, arguments } => {
+                if arguments.is_empty() && scope.contains_key(name) {
+                    return Ok(());
+                }
                 if !self.types.contains_key(name)
                     && !self.contracts.contains_key(name)
                     && !self.enums.contains_key(name)
@@ -852,24 +951,25 @@ impl Checker {
                     ));
                 }
                 for argument in arguments {
-                    self.validate_receiver_type_names(argument, line, column)?;
+                    self.validate_receiver_type_names_in_scope(argument, line, column, scope)?;
                 }
             }
             Type::Array(inner) | Type::Nullable(inner) => {
-                self.validate_receiver_type_names(inner, line, column)?;
+                self.validate_receiver_type_names_in_scope(inner, line, column, scope)?;
             }
             Type::Function {
-                type_parameters: _,
+                type_parameters,
                 parameters,
                 result,
                 throws,
             } => {
+                let scope = extended_type_parameters(scope, type_parameters)?;
                 for parameter in parameters {
-                    self.validate_receiver_type_names(parameter, line, column)?;
+                    self.validate_receiver_type_names_in_scope(parameter, line, column, &scope)?;
                 }
-                self.validate_receiver_type_names(result, line, column)?;
+                self.validate_receiver_type_names_in_scope(result, line, column, &scope)?;
                 for error in throws {
-                    self.validate_receiver_type_names(error, line, column)?;
+                    self.validate_receiver_type_names_in_scope(error, line, column, &scope)?;
                 }
             }
             _ => {}
@@ -932,6 +1032,7 @@ impl Checker {
             self.check_type_callable(
                 name,
                 &info,
+                &method.type_parameters,
                 &method.parameters,
                 &method.return_type,
                 &method.throws,
@@ -1137,6 +1238,7 @@ impl Checker {
             self.check_type_callable(
                 name,
                 &info,
+                &[],
                 &initializer.parameters,
                 &Type::Void,
                 &[],
@@ -1152,6 +1254,7 @@ impl Checker {
             self.check_type_callable(
                 name,
                 &info,
+                &method.type_parameters,
                 &method.parameters,
                 &method.return_type,
                 &method.throws,
@@ -1171,6 +1274,7 @@ impl Checker {
         &mut self,
         type_name: &str,
         info: &TypeInfo,
+        method_type_parameters: &[TypeParameter],
         parameters: &[Parameter],
         return_type: &Type,
         throws: &[Type],
@@ -1189,6 +1293,9 @@ impl Checker {
         self.in_initializer = is_initializer;
         self.scopes.push(HashMap::new());
         let result = (|| {
+            self.type_parameters =
+                extended_type_parameters(&self.type_parameters, method_type_parameters)?;
+            self.validate_type_parameters(method_type_parameters)?;
             self.validate_callable_types(parameters, return_type, throws, line, column)?;
             self.validate_throws(throws, line, column)?;
             if has_self {
@@ -1372,6 +1479,7 @@ impl Checker {
         let Statement::Function {
             name,
             receiver,
+            type_parameters,
             parameters,
             return_type,
             throws,
@@ -1389,6 +1497,8 @@ impl Checker {
         let previous_throws = std::mem::replace(&mut self.current_throws, throws.clone());
         let previous_parameters = std::mem::take(&mut self.type_parameters);
         let result = (|| {
+            self.type_parameters = extended_type_parameters(&HashMap::new(), type_parameters)?;
+            self.validate_type_parameters(type_parameters)?;
             self.validate_callable_types(parameters, return_type, throws, *line, *column)?;
             if let Some(receiver) = receiver {
                 self.validate_type(receiver, *line, *column)?;
@@ -2005,6 +2115,53 @@ impl Checker {
         }
     }
 
+    fn select_generic_extension_candidate(
+        &self,
+        candidates: &[MatchedExtensionFunction],
+        description: &str,
+        line: usize,
+        column: usize,
+    ) -> Result<Option<usize>, CompileError> {
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        let specificity = candidates
+            .iter()
+            .map(|candidate| candidate.specificity)
+            .max()
+            .unwrap();
+        let most_specific = candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| candidate.specificity == specificity)
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        let most_specific = most_specific
+            .iter()
+            .filter(|index| {
+                !most_specific.iter().any(|other| {
+                    let candidate = &candidates[**index];
+                    let other = &candidates[*other];
+                    other.resolved_receiver != candidate.resolved_receiver
+                        && self
+                            .is_assignable(&candidate.resolved_receiver, &other.resolved_receiver)
+                        && !self
+                            .is_assignable(&other.resolved_receiver, &candidate.resolved_receiver)
+                })
+            })
+            .copied()
+            .collect::<Vec<_>>();
+        if most_specific.len() == 1 {
+            Ok(Some(most_specific[0]))
+        } else {
+            Err(CompileError::new(
+                format!("ambiguous {description}"),
+                line,
+                column,
+            ))
+        }
+    }
+
     fn extension_is_visible(
         &self,
         candidate_module: usize,
@@ -2033,21 +2190,40 @@ impl Checker {
         module: usize,
         line: usize,
         column: usize,
-    ) -> Result<Option<ExtensionFunctionInfo>, CompileError> {
+    ) -> Result<Option<ResolvedExtensionFunction>, CompileError> {
         let Some(candidates) = self.extension_functions.get(name) else {
             return Ok(None);
         };
-        let applicable = candidates
-            .iter()
-            .enumerate()
-            .filter(|(_, candidate)| {
-                self.extension_is_visible(candidate.module, candidate.visibility, name, module)
-                    && self.is_assignable(&candidate.receiver, receiver)
-            })
-            .map(|(index, candidate)| (&candidate.receiver, index))
-            .collect();
-        let Some(index) = self.select_extension_candidate(
-            applicable,
+        let mut applicable = Vec::new();
+        for (index, candidate) in candidates.iter().enumerate() {
+            if !self.extension_is_visible(candidate.module, candidate.visibility, name, module) {
+                continue;
+            }
+            let generic_receiver =
+                contains_generic_parameter(&candidate.receiver, &candidate.type_parameters);
+            let mut generic_arguments = HashMap::new();
+            let matches = if generic_receiver {
+                match_receiver_template(
+                    &candidate.receiver,
+                    receiver,
+                    &candidate.type_parameters,
+                    &mut generic_arguments,
+                )
+            } else {
+                self.is_assignable(&candidate.receiver, receiver)
+            };
+            let resolved_receiver = resolve_generics(&candidate.receiver, &generic_arguments);
+            if matches && self.is_assignable(&resolved_receiver, receiver) {
+                applicable.push(MatchedExtensionFunction {
+                    index,
+                    resolved_receiver,
+                    generic_arguments,
+                    specificity: extension_receiver_specificity(candidate),
+                });
+            }
+        }
+        let Some(index) = self.select_generic_extension_candidate(
+            &applicable,
             &format!("extension function `{name}` for receiver `{receiver}`"),
             line,
             column,
@@ -2055,7 +2231,11 @@ impl Checker {
         else {
             return Ok(None);
         };
-        Ok(Some(candidates[index].clone()))
+        let matched = &applicable[index];
+        Ok(Some(ResolvedExtensionFunction {
+            extension: candidates[matched.index].clone(),
+            generic_arguments: matched.generic_arguments.clone(),
+        }))
     }
 
     fn find_extension_property(
@@ -2091,8 +2271,143 @@ impl Checker {
     }
 
     fn is_assignable(&self, target: &Type, source: &Type) -> bool {
+        self.is_assignable_in_scope(target, source, &self.type_parameters)
+    }
+
+    fn function_types_assignable(
+        &self,
+        target: &Type,
+        source: &Type,
+        scope: &HashMap<String, Vec<Type>>,
+    ) -> Option<bool> {
+        let Type::Function {
+            type_parameters: target_type_parameters,
+            parameters: target_parameters,
+            result: target_result,
+            throws: target_throws,
+        } = target
+        else {
+            return None;
+        };
+        let Type::Function {
+            type_parameters: source_type_parameters,
+            parameters: source_parameters,
+            result: source_result,
+            throws: source_throws,
+        } = source
+        else {
+            return None;
+        };
+        if target_type_parameters.is_empty() && !source_type_parameters.is_empty() {
+            let mut substitutions = HashMap::new();
+            for (template, actual) in source_parameters.iter().zip(target_parameters) {
+                infer_generics(template, actual, source_type_parameters, &mut substitutions);
+            }
+            infer_generics(
+                source_result,
+                target_result,
+                source_type_parameters,
+                &mut substitutions,
+            );
+            for (template, actual) in source_throws.iter().zip(target_throws) {
+                infer_generics(template, actual, source_type_parameters, &mut substitutions);
+            }
+            if source_type_parameters
+                .iter()
+                .any(|parameter| !substitutions.contains_key(&parameter.name))
+            {
+                return Some(false);
+            }
+            let arguments = source_type_parameters
+                .iter()
+                .map(|parameter| substitutions[&parameter.name].clone())
+                .collect::<Vec<_>>();
+            if self
+                .validate_generic_arguments_in_scope(
+                    "function type",
+                    "",
+                    source_type_parameters,
+                    &arguments,
+                    1,
+                    1,
+                    scope,
+                )
+                .is_err()
+            {
+                return Some(false);
+            }
+            return Some(
+                source_parameters.len() == target_parameters.len()
+                    && source_throws.len() == target_throws.len()
+                    && source_parameters.iter().zip(target_parameters).all(
+                        |(parameter, target)| {
+                            resolve_generics(parameter, &substitutions) == *target
+                        },
+                    )
+                    && resolve_generics(source_result, &substitutions) == **target_result
+                    && source_throws
+                        .iter()
+                        .zip(target_throws)
+                        .all(|(error, target)| resolve_generics(error, &substitutions) == *target),
+            );
+        }
+        if source_type_parameters.is_empty() || target_type_parameters.is_empty() {
+            return Some(false);
+        }
+        if source_type_parameters.len() != target_type_parameters.len() {
+            return Some(false);
+        }
+        let substitutions: HashMap<String, Type> = source_type_parameters
+            .iter()
+            .zip(target_type_parameters)
+            .map(|(source, target)| {
+                (
+                    source.name.clone(),
+                    Type::Named {
+                        name: target.name.clone(),
+                        arguments: Vec::new(),
+                    },
+                )
+            })
+            .collect();
+        Some(
+            source_parameters.len() == target_parameters.len()
+                && source_throws.len() == target_throws.len()
+                && source_parameters
+                    .iter()
+                    .zip(target_parameters)
+                    .all(|(parameter, target)| {
+                        resolve_generics(parameter, &substitutions) == *target
+                    })
+                && resolve_generics(source_result, &substitutions) == **target_result
+                && source_throws
+                    .iter()
+                    .zip(target_throws)
+                    .all(|(error, target)| resolve_generics(error, &substitutions) == *target)
+                && source_type_parameters
+                    .iter()
+                    .zip(target_type_parameters)
+                    .all(|(source, target)| {
+                        source
+                            .constraints
+                            .iter()
+                            .map(|constraint| resolve_generics(constraint, &substitutions))
+                            .eq(target.constraints.iter().cloned())
+                    }),
+        )
+    }
+
+    fn is_assignable_in_scope(
+        &self,
+        target: &Type,
+        source: &Type,
+        type_parameters: &HashMap<String, Vec<Type>>,
+    ) -> bool {
         if is_assignable(target, source) {
             return true;
+        }
+        if let Some(assignable) = self.function_types_assignable(target, source, type_parameters) {
+            return assignable;
         }
         let Type::Named {
             name: contract_name,
@@ -2108,8 +2423,8 @@ impl Checker {
             Type::Named {
                 name: source_name,
                 arguments,
-            } if arguments.is_empty() && self.type_parameters.contains_key(source_name) => {
-                self.type_parameters[source_name].iter().any(|constraint| {
+            } if arguments.is_empty() && type_parameters.contains_key(source_name) => {
+                type_parameters[source_name].iter().any(|constraint| {
                     self.contract_matches(
                         constraint,
                         contract_name,
@@ -3285,7 +3600,8 @@ impl Checker {
             if let ExprKind::Variable(type_name) = &target.kind
                 && self.types.contains_key(type_name)
             {
-                return self.check_type_method_call(type_name, name, None, arguments, call);
+                return self
+                    .check_type_method_call(type_name, name, None, arguments, call, expected);
             }
             let receiver_type = self.check_expression(target, None)?;
             if let Type::Named {
@@ -3303,6 +3619,7 @@ impl Checker {
                     Some(receiver_type.clone()),
                     arguments,
                     call,
+                    expected,
                 );
             }
             if matches!(&receiver_type, Type::Named { name: type_name, .. } if self.contracts.contains_key(type_name))
@@ -3313,7 +3630,13 @@ impl Checker {
                     return self.check_contract_method_call(&receiver_type, name, arguments, call);
                 }
             }
-            return self.check_extension_function_call(&receiver_type, name, arguments, call);
+            return self.check_extension_function_call(
+                &receiver_type,
+                name,
+                arguments,
+                call,
+                expected,
+            );
         }
         let ExprKind::Variable(name) = &callee.kind else {
             return Err(CompileError::new(
@@ -3357,7 +3680,7 @@ impl Checker {
         }
 
         let Type::Function {
-            type_parameters: _,
+            type_parameters,
             parameters,
             result,
             throws,
@@ -3438,6 +3761,80 @@ impl Checker {
             }
             self.handle_call_result(callable.result, callable.throws, call)
         } else {
+            if !type_parameters.is_empty() {
+                if arguments.len() != parameters.len() {
+                    return Err(CompileError::new(
+                        format!(
+                            "function value expects {} arguments, found {}",
+                            parameters.len(),
+                            arguments.len()
+                        ),
+                        call.line,
+                        call.column,
+                    ));
+                }
+                if arguments.iter().any(|argument| argument.name.is_some()) {
+                    return Err(CompileError::new(
+                        "named arguments are not supported for function values",
+                        arguments
+                            .iter()
+                            .find(|argument| argument.name.is_some())
+                            .unwrap()
+                            .line,
+                        arguments
+                            .iter()
+                            .find(|argument| argument.name.is_some())
+                            .unwrap()
+                            .column,
+                    ));
+                }
+                let callable = Callable {
+                    parameters: parameters
+                        .iter()
+                        .map(|ty| CallableParameter {
+                            name: String::new(),
+                            ty: ty.clone(),
+                            has_default: false,
+                            variadic: false,
+                        })
+                        .collect(),
+                    result: result.as_ref().clone(),
+                    throws: throws.clone(),
+                };
+                let mut generic_arguments = HashMap::new();
+                if let Some(expected) = expected
+                    && !matches!(expected, Type::Any | Type::Unknown)
+                {
+                    infer_generics(
+                        result.as_ref(),
+                        expected,
+                        &type_parameters,
+                        &mut generic_arguments,
+                    );
+                }
+                let result = self.check_generic_callable(
+                    name,
+                    &callable,
+                    arguments,
+                    call,
+                    &type_parameters,
+                    &mut generic_arguments,
+                )?;
+                let resolved_arguments = type_parameters
+                    .iter()
+                    .map(|parameter| generic_arguments[&parameter.name].clone())
+                    .collect::<Vec<_>>();
+                self.validate_generic_arguments(
+                    "function value",
+                    name,
+                    &type_parameters,
+                    &resolved_arguments,
+                    call.line,
+                    call.column,
+                )?;
+                self.validate_type(&result, call.line, call.column)?;
+                return Ok(result);
+            }
             if arguments.len() != parameters.len() {
                 return Err(CompileError::new(
                     format!(
@@ -3469,9 +3866,12 @@ impl Checker {
         name: &str,
         arguments: &[Argument],
         call: &Expr,
+        expected: Option<&Type>,
     ) -> Result<Type, CompileError> {
-        let Some(extension) =
-            self.find_extension_function(receiver, name, call.module, call.line, call.column)?
+        let Some(ResolvedExtensionFunction {
+            extension,
+            mut generic_arguments,
+        }) = self.find_extension_function(receiver, name, call.module, call.line, call.column)?
         else {
             return Err(CompileError::new(
                 format!("type `{receiver}` has no method `{name}`"),
@@ -3479,16 +3879,41 @@ impl Checker {
                 call.column,
             ));
         };
-        self.extension_calls
-            .insert((call.module, call.line, call.column), extension.symbol);
-        self.check_generic_callable(
+        if let Some(expected) = expected
+            && !matches!(expected, Type::Any | Type::Unknown)
+        {
+            infer_generics(
+                &extension.callable.result,
+                expected,
+                &extension.type_parameters,
+                &mut generic_arguments,
+            );
+        }
+        let result = self.check_generic_callable(
             name,
             &extension.callable,
             arguments,
             call,
-            &[],
-            &mut HashMap::new(),
-        )
+            &extension.type_parameters,
+            &mut generic_arguments,
+        )?;
+        let resolved_arguments = extension
+            .type_parameters
+            .iter()
+            .map(|parameter| generic_arguments[&parameter.name].clone())
+            .collect::<Vec<_>>();
+        self.validate_generic_arguments(
+            "extension function",
+            name,
+            &extension.type_parameters,
+            &resolved_arguments,
+            call.line,
+            call.column,
+        )?;
+        self.validate_type(&result, call.line, call.column)?;
+        self.extension_calls
+            .insert((call.module, call.line, call.column), extension.symbol);
+        Ok(result)
     }
 
     fn check_type_constructor(
@@ -3580,6 +4005,7 @@ impl Checker {
         receiver: Option<Type>,
         arguments: &[Argument],
         call: &Expr,
+        expected: Option<&Type>,
     ) -> Result<Type, CompileError> {
         let info = self.types.get(type_name).unwrap().clone();
         let Some(method) = info.methods.get(method_name).cloned() else {
@@ -3605,11 +4031,31 @@ impl Checker {
                 call.column,
             ));
         }
+        let type_parameters =
+            if receiver.is_none() && !method_uses_outer_type_parameters(&info, &method) {
+                method.type_parameters.clone()
+            } else {
+                info.type_parameters
+                    .iter()
+                    .chain(method.type_parameters.iter())
+                    .cloned()
+                    .collect()
+            };
         let mut generic_arguments = HashMap::new();
-        if let Some(Type::Named { arguments, .. }) = receiver {
+        if let Some(Type::Named { arguments, .. }) = &receiver {
             for (parameter, argument) in info.type_parameters.iter().zip(arguments) {
-                generic_arguments.insert(parameter.name.clone(), argument);
+                generic_arguments.insert(parameter.name.clone(), argument.clone());
             }
+        }
+        if let Some(expected) = expected
+            && !matches!(expected, Type::Any | Type::Unknown)
+        {
+            infer_generics(
+                &method.return_type,
+                expected,
+                &type_parameters,
+                &mut generic_arguments,
+            );
         }
         let callable = callable_from_parameters(
             &method.parameters,
@@ -3621,8 +4067,20 @@ impl Checker {
             &callable,
             arguments,
             call,
-            &info.type_parameters,
+            &type_parameters,
             &mut generic_arguments,
+        )?;
+        let resolved_arguments = type_parameters
+            .iter()
+            .map(|parameter| generic_arguments[&parameter.name].clone())
+            .collect::<Vec<_>>();
+        self.validate_generic_arguments(
+            "method",
+            method_name,
+            &type_parameters,
+            &resolved_arguments,
+            call.line,
+            call.column,
         )?;
         self.validate_type(&result, call.line, call.column)?;
         Ok(result)
@@ -3869,7 +4327,11 @@ impl Checker {
             } => {
                 self.scopes.push(HashMap::new());
                 let previous_collected = self.collected_errors.replace(Vec::new());
+                let previous_parameters = std::mem::take(&mut self.type_parameters);
                 let result = (|| {
+                    self.type_parameters =
+                        extended_type_parameters(&previous_parameters, type_parameters)?;
+                    self.validate_type_parameters(type_parameters)?;
                     for parameter in parameters {
                         if parameter.ty == Type::Void {
                             return Err(CompileError::new(
@@ -3919,6 +4381,7 @@ impl Checker {
                 })();
                 let throws = self.collected_errors.take().unwrap();
                 self.collected_errors = previous_collected;
+                self.type_parameters = previous_parameters;
                 self.scopes.pop();
                 Ok(Type::Function {
                     type_parameters: type_parameters.clone(),
@@ -4105,6 +4568,28 @@ fn callable_from_parameters(parameters: &[Parameter], result: Type, throws: Vec<
     }
 }
 
+fn extended_type_parameters(
+    outer: &HashMap<String, Vec<Type>>,
+    parameters: &[TypeParameter],
+) -> Result<HashMap<String, Vec<Type>>, CompileError> {
+    let mut extended = outer.clone();
+    for (index, parameter) in parameters.iter().enumerate() {
+        if extended.contains_key(&parameter.name)
+            || parameters[..index]
+                .iter()
+                .any(|other| other.name == parameter.name)
+        {
+            return Err(CompileError::new(
+                format!("type parameter `{}` is already declared", parameter.name),
+                parameter.line,
+                parameter.column,
+            ));
+        }
+        extended.insert(parameter.name.clone(), parameter.constraints.clone());
+    }
+    Ok(extended)
+}
+
 fn check_unique_names(
     parameters: &[TypeParameter],
     kind: &str,
@@ -4132,6 +4617,215 @@ fn type_parameters_match(left: &[TypeParameter], right: &[TypeParameter]) -> boo
             .iter()
             .zip(right)
             .all(|(left, right)| left.name == right.name && left.constraints == right.constraints)
+}
+
+fn extension_receiver_specificity(candidate: &ExtensionFunctionInfo) -> u8 {
+    if !contains_generic_parameter(&candidate.receiver, &candidate.type_parameters) {
+        return 2;
+    }
+    if let Type::Named { name, arguments } = &candidate.receiver
+        && arguments.is_empty()
+        && candidate
+            .type_parameters
+            .iter()
+            .any(|parameter| parameter.name == *name)
+    {
+        return 0;
+    }
+    1
+}
+
+fn match_receiver_template(
+    template: &Type,
+    actual: &Type,
+    parameters: &[TypeParameter],
+    arguments: &mut HashMap<String, Type>,
+) -> bool {
+    match template {
+        Type::Named {
+            name,
+            arguments: args,
+        } if args.is_empty() && parameters.iter().any(|parameter| parameter.name == *name) => {
+            if let Some(existing) = arguments.get(name) {
+                existing == actual
+            } else {
+                arguments.insert(name.clone(), actual.clone());
+                true
+            }
+        }
+        Type::Named {
+            name,
+            arguments: template_arguments,
+        } => {
+            if let Type::Named {
+                name: actual_name,
+                arguments: actual_arguments,
+            } = actual
+            {
+                name == actual_name
+                    && template_arguments.len() == actual_arguments.len()
+                    && template_arguments
+                        .iter()
+                        .zip(actual_arguments)
+                        .all(|(template, actual)| {
+                            match_receiver_template(template, actual, parameters, arguments)
+                        })
+            } else {
+                false
+            }
+        }
+        Type::Array(template) => {
+            if let Type::Array(actual) = actual {
+                match_receiver_template(template, actual, parameters, arguments)
+            } else {
+                false
+            }
+        }
+        Type::Nullable(template) => {
+            if let Type::Nullable(actual) = actual {
+                match_receiver_template(template, actual, parameters, arguments)
+            } else {
+                match_receiver_template(template, actual, parameters, arguments)
+            }
+        }
+        Type::Function {
+            parameters: template_parameters,
+            result: template_result,
+            throws: template_throws,
+            ..
+        } => {
+            if let Type::Function {
+                parameters: actual_parameters,
+                result: actual_result,
+                throws: actual_throws,
+                ..
+            } = actual
+            {
+                template_parameters.len() == actual_parameters.len()
+                    && template_throws.len() == actual_throws.len()
+                    && template_parameters.iter().zip(actual_parameters).all(
+                        |(template, actual)| {
+                            match_receiver_template(template, actual, parameters, arguments)
+                        },
+                    )
+                    && match_receiver_template(
+                        template_result,
+                        actual_result,
+                        parameters,
+                        arguments,
+                    )
+                    && template_throws
+                        .iter()
+                        .zip(actual_throws)
+                        .all(|(template, actual)| {
+                            match_receiver_template(template, actual, parameters, arguments)
+                        })
+            } else {
+                false
+            }
+        }
+        _ => template == actual,
+    }
+}
+
+fn extension_receivers_equivalent(
+    left: &Type,
+    right: &Type,
+    left_generics: &[TypeParameter],
+    right_generics: &[TypeParameter],
+) -> bool {
+    let left_generic = matches!(
+        left,
+        Type::Named { name, arguments }
+            if arguments.is_empty() && left_generics.iter().any(|parameter| parameter.name == *name)
+    );
+    let right_generic = matches!(
+        right,
+        Type::Named { name, arguments }
+            if arguments.is_empty() && right_generics.iter().any(|parameter| parameter.name == *name)
+    );
+    if left_generic || right_generic {
+        return left_generic && right_generic;
+    }
+    match (left, right) {
+        (
+            Type::Named {
+                name: left_name,
+                arguments: left_arguments,
+            },
+            Type::Named {
+                name: right_name,
+                arguments: right_arguments,
+            },
+        ) => {
+            left_name == right_name
+                && left_arguments.len() == right_arguments.len()
+                && left_arguments
+                    .iter()
+                    .zip(right_arguments)
+                    .all(|(left, right)| {
+                        extension_receivers_equivalent(left, right, left_generics, right_generics)
+                    })
+        }
+        (Type::Array(left), Type::Array(right)) | (Type::Nullable(left), Type::Nullable(right)) => {
+            extension_receivers_equivalent(left, right, left_generics, right_generics)
+        }
+        (
+            Type::Function {
+                type_parameters: left_type_parameters,
+                parameters: left_function_parameters,
+                result: left_result,
+                throws: left_throws,
+            },
+            Type::Function {
+                type_parameters: right_type_parameters,
+                parameters: right_function_parameters,
+                result: right_result,
+                throws: right_throws,
+            },
+        ) => {
+            left_type_parameters == right_type_parameters
+                && left_function_parameters.len() == right_function_parameters.len()
+                && left_throws.len() == right_throws.len()
+                && left_function_parameters
+                    .iter()
+                    .zip(right_function_parameters)
+                    .all(|(left, right)| {
+                        extension_receivers_equivalent(left, right, left_generics, right_generics)
+                    })
+                && extension_receivers_equivalent(
+                    left_result,
+                    right_result,
+                    left_generics,
+                    right_generics,
+                )
+                && left_throws.iter().zip(right_throws).all(|(left, right)| {
+                    extension_receivers_equivalent(left, right, left_generics, right_generics)
+                })
+        }
+        _ => left == right,
+    }
+}
+
+fn method_uses_outer_type_parameters(info: &TypeInfo, method: &TypeMethod) -> bool {
+    info.type_parameters.iter().any(|parameter| {
+        let parameters = std::slice::from_ref(parameter);
+        method
+            .parameters
+            .iter()
+            .any(|method_parameter| contains_generic_parameter(&method_parameter.ty, parameters))
+            || contains_generic_parameter(&method.return_type, parameters)
+            || method
+                .throws
+                .iter()
+                .any(|error| contains_generic_parameter(error, parameters))
+            || method.type_parameters.iter().any(|method_parameter| {
+                method_parameter
+                    .constraints
+                    .iter()
+                    .any(|constraint| contains_generic_parameter(constraint, parameters))
+            })
+    })
 }
 
 fn contains_generic_parameter(ty: &Type, parameters: &[TypeParameter]) -> bool {
