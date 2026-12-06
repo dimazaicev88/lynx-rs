@@ -155,6 +155,9 @@ CLI записывает одиночный модуль в stdout или `.js`-
 - `FunctionBody` — блок, тело-выражение или абстрактный метод;
 - `TypeField`, `TypeMethod`, `TypeInitializer` — элементы составных типов;
 - `Statement::Function.receiver` — необязательный получатель функции расширения;
+- `type_parameters` в `TypeMethod`, `Statement::Function`, `ExprKind::Lambda` и
+  `Type::Function` — модель собственных параметров типа; соответствующий синтаксис
+  реализуется следующими этапами roadmap;
 - `Statement::ExtensionProperty` и `ExtensionSetter` — вычисляемые свойства
   расширения и их сеттеры;
 - `EnumVariant`, `EnumVariantFields` — варианты `enum`;
@@ -178,6 +181,7 @@ pub(crate) enum Type {
     Array(Box<Type>),
     Nullable(Box<Type>),
     Function {
+        type_parameters: Vec<TypeParameter>,
         parameters: Vec<Type>,
         result: Box<Type>,
         throws: Vec<Type>,

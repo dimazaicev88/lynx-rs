@@ -682,16 +682,24 @@ impl Resolver {
                 self.resolve_type(module, inner, parameters);
             }
             Type::Function {
+                type_parameters,
                 parameters: function_parameters,
                 result,
                 throws,
             } => {
-                for parameter in function_parameters {
-                    self.resolve_type(module, parameter, parameters);
+                let mut parameters = parameters.to_vec();
+                parameters.extend(Self::parameter_names(type_parameters));
+                for parameter in type_parameters {
+                    for constraint in &mut parameter.constraints {
+                        self.resolve_type(module, constraint, &parameters);
+                    }
                 }
-                self.resolve_type(module, result, parameters);
+                for parameter in function_parameters {
+                    self.resolve_type(module, parameter, &parameters);
+                }
+                self.resolve_type(module, result, &parameters);
                 for error in throws {
-                    self.resolve_type(module, error, parameters);
+                    self.resolve_type(module, error, &parameters);
                 }
             }
             _ => {}
@@ -845,6 +853,7 @@ impl Resolver {
             Statement::Function {
                 name,
                 receiver,
+                type_parameters,
                 parameters,
                 return_type,
                 throws,
@@ -855,7 +864,12 @@ impl Resolver {
                 ..
             } => {
                 *declaration_module = module;
-                let generics = Vec::new();
+                let generics = Self::parameter_names(type_parameters);
+                for parameter in type_parameters {
+                    for constraint in &mut parameter.constraints {
+                        self.resolve_type(module, constraint, &generics);
+                    }
+                }
                 if let Some(receiver) = receiver {
                     self.resolve_type(module, receiver, &generics);
                 } else {
@@ -1070,7 +1084,11 @@ impl Resolver {
                 self.resolve_expression(module, callee);
                 Self::resolve_arguments(self, module, arguments);
             }
-            ExprKind::Lambda { parameters, body } => {
+            ExprKind::Lambda {
+                type_parameters: _,
+                parameters,
+                body,
+            } => {
                 self.resolve_parameters(module, parameters, &[]);
                 self.resolve_expression(module, body);
             }

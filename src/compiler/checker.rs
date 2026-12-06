@@ -25,6 +25,7 @@ struct Callable {
 impl Callable {
     fn ty(&self) -> Type {
         Type::Function {
+            type_parameters: Vec::new(),
             parameters: self
                 .parameters
                 .iter()
@@ -722,6 +723,7 @@ impl Checker {
                 self.validate_type(element, line, column)?;
             }
             Type::Function {
+                type_parameters: _,
                 parameters,
                 result,
                 throws,
@@ -857,6 +859,7 @@ impl Checker {
                 self.validate_receiver_type_names(inner, line, column)?;
             }
             Type::Function {
+                type_parameters: _,
                 parameters,
                 result,
                 throws,
@@ -1511,6 +1514,7 @@ impl Checker {
             visibility: Visibility::Private,
             module: *module,
             receiver: Some(receiver.clone()),
+            type_parameters: Vec::new(),
             parameters: Vec::new(),
             return_type: ty.clone(),
             throws: Vec::new(),
@@ -1524,6 +1528,7 @@ impl Checker {
                 visibility: Visibility::Private,
                 module: *module,
                 receiver: Some(receiver.clone()),
+                type_parameters: Vec::new(),
                 parameters: vec![Parameter {
                     name: setter.parameter.clone(),
                     ty: ty.clone(),
@@ -3352,6 +3357,7 @@ impl Checker {
         }
 
         let Type::Function {
+            type_parameters: _,
             parameters,
             result,
             throws,
@@ -3856,7 +3862,11 @@ impl Checker {
             ExprKind::Call { callee, arguments } => {
                 self.check_call(callee, arguments, expression, expected)
             }
-            ExprKind::Lambda { parameters, body } => {
+            ExprKind::Lambda {
+                type_parameters,
+                parameters,
+                body,
+            } => {
                 self.scopes.push(HashMap::new());
                 let previous_collected = self.collected_errors.replace(Vec::new());
                 let result = (|| {
@@ -3911,6 +3921,7 @@ impl Checker {
                 self.collected_errors = previous_collected;
                 self.scopes.pop();
                 Ok(Type::Function {
+                    type_parameters: type_parameters.clone(),
                     parameters: parameters
                         .iter()
                         .map(|parameter| parameter.ty.clone())
@@ -4030,6 +4041,11 @@ fn statement_module(statement: &Statement) -> usize {
 
 fn resolve_method_generics(method: &TypeMethod, arguments: &HashMap<String, Type>) -> TypeMethod {
     let mut method = method.clone();
+    for parameter in &mut method.type_parameters {
+        for constraint in &mut parameter.constraints {
+            *constraint = resolve_generics(constraint, arguments);
+        }
+    }
     for parameter in &mut method.parameters {
         parameter.ty = resolve_generics(&parameter.ty, arguments);
     }
@@ -4128,11 +4144,17 @@ fn contains_generic_parameter(ty: &Type, parameters: &[TypeParameter]) -> bool {
         }
         Type::Array(inner) | Type::Nullable(inner) => contains_generic_parameter(inner, parameters),
         Type::Function {
+            type_parameters,
             parameters: function_parameters,
             result,
             throws,
         } => {
-            function_parameters
+            type_parameters.iter().any(|parameter| {
+                parameter
+                    .constraints
+                    .iter()
+                    .any(|constraint| contains_generic_parameter(constraint, parameters))
+            }) || function_parameters
                 .iter()
                 .any(|parameter| contains_generic_parameter(parameter, parameters))
                 || contains_generic_parameter(result, parameters)
@@ -4163,10 +4185,22 @@ fn resolve_generics(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
         Type::Array(inner) => Type::Array(Box::new(resolve_generics(inner, arguments))),
         Type::Nullable(inner) => Type::Nullable(Box::new(resolve_generics(inner, arguments))),
         Type::Function {
+            type_parameters,
             parameters,
             result,
             throws,
         } => Type::Function {
+            type_parameters: type_parameters
+                .iter()
+                .map(|parameter| TypeParameter {
+                    constraints: parameter
+                        .constraints
+                        .iter()
+                        .map(|constraint| resolve_generics(constraint, arguments))
+                        .collect(),
+                    ..parameter.clone()
+                })
+                .collect(),
             parameters: parameters
                 .iter()
                 .map(|parameter| resolve_generics(parameter, arguments))

@@ -32,6 +32,7 @@ pub(crate) enum Type {
     Array(Box<Type>),
     Nullable(Box<Type>),
     Function {
+        type_parameters: Vec<TypeParameter>,
         parameters: Vec<Type>,
         result: Box<Type>,
         throws: Vec<Type>,
@@ -55,10 +56,31 @@ impl fmt::Display for Type {
             Type::Array(element) => write!(f, "Array<{element}>"),
             Type::Nullable(inner) => write!(f, "{inner}?"),
             Type::Function {
+                type_parameters,
                 parameters,
                 result,
                 throws,
             } => {
+                if !type_parameters.is_empty() {
+                    let type_parameters = type_parameters
+                        .iter()
+                        .map(|parameter| {
+                            if parameter.constraints.is_empty() {
+                                parameter.name.clone()
+                            } else {
+                                let constraints = parameter
+                                    .constraints
+                                    .iter()
+                                    .map(ToString::to_string)
+                                    .collect::<Vec<_>>()
+                                    .join(" + ");
+                                format!("{}: {constraints}", parameter.name)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    write!(f, "<{type_parameters}>")?;
+                }
                 let parameters = parameters
                     .iter()
                     .map(ToString::to_string)
@@ -103,6 +125,12 @@ pub(crate) struct TypeParameter {
     pub(crate) column: usize,
 }
 
+impl PartialEq for TypeParameter {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.constraints == other.constraints
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Parameter {
     pub(crate) name: String,
@@ -139,6 +167,7 @@ pub(crate) struct TypeInitializer {
 #[derive(Clone, Debug)]
 pub(crate) struct TypeMethod {
     pub(crate) name: String,
+    pub(crate) type_parameters: Vec<TypeParameter>,
     pub(crate) parameters: Vec<Parameter>,
     pub(crate) return_type: Type,
     pub(crate) throws: Vec<Type>,
@@ -252,6 +281,7 @@ pub(crate) enum ExprKind {
         arguments: Vec<Argument>,
     },
     Lambda {
+        type_parameters: Vec<TypeParameter>,
         parameters: Vec<Parameter>,
         body: Box<Expr>,
     },
@@ -342,6 +372,7 @@ pub(crate) enum Statement {
         visibility: Visibility,
         module: usize,
         receiver: Option<Type>,
+        type_parameters: Vec<TypeParameter>,
         parameters: Vec<Parameter>,
         return_type: Type,
         throws: Vec<Type>,
@@ -420,4 +451,58 @@ pub(crate) enum Statement {
         line: usize,
         column: usize,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Type, TypeParameter};
+
+    fn named(name: &str) -> Type {
+        Type::Named {
+            name: name.to_string(),
+            arguments: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn type_parameter_equality_ignores_source_position() {
+        let left = TypeParameter {
+            name: "T".to_string(),
+            constraints: Vec::new(),
+            line: 1,
+            column: 1,
+        };
+        let right = TypeParameter {
+            line: 10,
+            column: 20,
+            ..left.clone()
+        };
+
+        assert_eq!(left, right);
+    }
+
+    #[test]
+    fn displays_generic_function_type() {
+        let ty = Type::Function {
+            type_parameters: vec![
+                TypeParameter {
+                    name: "T".to_string(),
+                    constraints: Vec::new(),
+                    line: 1,
+                    column: 1,
+                },
+                TypeParameter {
+                    name: "R".to_string(),
+                    constraints: vec![named("Contract")],
+                    line: 1,
+                    column: 4,
+                },
+            ],
+            parameters: vec![named("T")],
+            result: Box::new(named("R")),
+            throws: Vec::new(),
+        };
+
+        assert_eq!(ty.to_string(), "<T, R: Contract>(T) -> R");
+    }
 }

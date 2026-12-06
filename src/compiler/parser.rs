@@ -530,6 +530,7 @@ impl Parser {
         };
         Ok(TypeMethod {
             name: name.text,
+            type_parameters: Vec::new(),
             parameters,
             return_type,
             throws,
@@ -786,6 +787,7 @@ impl Parser {
             visibility: self.visibility,
             module: 0,
             receiver,
+            type_parameters: Vec::new(),
             parameters,
             return_type,
             throws,
@@ -1073,6 +1075,7 @@ impl Parser {
             let result = self.parse_type()?;
             let throws = self.parse_throws()?;
             Type::Function {
+                type_parameters: Vec::new(),
                 parameters,
                 result: Box::new(result),
                 throws,
@@ -1490,6 +1493,7 @@ impl Parser {
         Ok(Expr {
             module: 0,
             kind: ExprKind::Lambda {
+                type_parameters: Vec::new(),
                 parameters,
                 body: Box::new(body),
             },

@@ -750,6 +750,11 @@ fn contract_methods(contract: &Type, context: &Context) -> Vec<TypeMethod> {
 
 fn resolve_method(method: &TypeMethod, arguments: &HashMap<String, Type>) -> TypeMethod {
     let mut method = method.clone();
+    for parameter in &mut method.type_parameters {
+        for constraint in &mut parameter.constraints {
+            *constraint = resolve_type(constraint, arguments);
+        }
+    }
     for parameter in &mut method.parameters {
         parameter.ty = resolve_type(&parameter.ty, arguments);
     }
@@ -781,10 +786,22 @@ fn resolve_type(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
         Type::Array(inner) => Type::Array(Box::new(resolve_type(inner, arguments))),
         Type::Nullable(inner) => Type::Nullable(Box::new(resolve_type(inner, arguments))),
         Type::Function {
+            type_parameters,
             parameters,
             result,
             throws,
         } => Type::Function {
+            type_parameters: type_parameters
+                .iter()
+                .map(|parameter| TypeParameter {
+                    constraints: parameter
+                        .constraints
+                        .iter()
+                        .map(|constraint| resolve_type(constraint, arguments))
+                        .collect(),
+                    ..parameter.clone()
+                })
+                .collect(),
             parameters: parameters
                 .iter()
                 .map(|parameter| resolve_type(parameter, arguments))
@@ -1060,7 +1077,11 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                 call_arguments(arguments, parameters, context)
             )
         }
-        ExprKind::Lambda { parameters, body } => {
+        ExprKind::Lambda {
+            type_parameters: _,
+            parameters,
+            body,
+        } => {
             let parameters = parameters
                 .iter()
                 .map(|parameter| parameter.name.as_str())
