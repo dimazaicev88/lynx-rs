@@ -181,7 +181,7 @@ impl<'a> Lexer<'a> {
                     .any(|symbol| remaining.starts_with(symbol))
                 {
                     2
-                } else if "{}()[];,:.=+-*/%!<>?".contains(ch) {
+                } else if "{}()[];,:.=+-*/%!<>?@".contains(ch) {
                     1
                 } else {
                     return Err(self.error(format!("unexpected character `{ch}`")));

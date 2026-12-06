@@ -30,16 +30,16 @@ compiler-pass'ы, например Env или DI, читают метаданн�
 Возможный синтаксис:
 
 ```lynx
-metadata Env targets(TypeField) {
+metadata Env targets[TypeField] {
     name: String
     required: Boolean = true
 }
 
-metadata Route targets(Contract, ContractMethod, ExtendTypeMethod) {
+metadata Route targets[Contract, ContractMethod, ExtendTypeMethod] {
     path: String
 }
 
-metadata Scope targets(ExtendType) {
+metadata Scope targets[ExtendType] {
     value: String
 }
 ```
@@ -62,20 +62,24 @@ metadata Scope targets(ExtendType) {
 
 ```text
 Method
+Type
 ExtendType
 Contract
 ContractMethod
 ExtendTypeMethod
 TypeField
+Initializer
+Parameter
 ```
 
 `Method` относится к обычным функциям, если их поддержка будет включена в первую
 реализацию. Методы контрактов и методы `extend type` сейчас представлены общим
 AST-узлом `TypeMethod`; конкретный target может определять checker по контексту
-объявления.
+объявления. `Initializer` относится к объявлению `init`, а `Parameter` — к каждому
+параметру функции, метода или инициализатора независимо от его позиции.
 
-В дальнейшем тот же механизм можно распространить на типы, поля контрактов,
-инициализаторы, функции и свойства расширения.
+В дальнейшем тот же механизм можно распространить на поля контрактов и свойства
+расширения.
 
 ### Примеры использования
 
@@ -108,6 +112,22 @@ contract UserController {
 extend type UserService {
     @Route(path = "/load")
     fun load(): User {
+        // ...
+    }
+}
+```
+
+Метаданные на инициализаторе и каждом его параметре:
+
+```lynx
+metadata Inject targets[Initializer, Parameter] {}
+
+extend type UserService {
+    @Inject
+    init(
+        @Inject userRepository: UserRepository,
+        @Inject config: Config
+    ) {
         // ...
     }
 }
@@ -173,7 +193,7 @@ let required = env.boolean("required");
 Runtime-доступ разрешён только для схем, объявленных как `runtime metadata`:
 
 ```lynx
-runtime metadata Env targets(TypeField) {
+runtime metadata Env targets[TypeField] {
     name: String
     required: Boolean = true
 }
@@ -380,11 +400,14 @@ pub(crate) struct MetadataUsage {
 
 pub(crate) enum MetadataTarget {
     Method,
+    Type,
     ExtendType,
     Contract,
     ContractMethod,
     ExtendTypeMethod,
     TypeField,
+    Initializer,
+    Parameter,
 }
 ```
 
@@ -392,6 +415,9 @@ pub(crate) enum MetadataTarget {
 
 - `TypeMethod`;
 - `TypeField`;
+- `TypeInitializer`;
+- `Parameter`;
+- `Statement::Type`;
 - `Statement::Contract`;
 - `Statement::ExtendType`;
 - `Statement::Function`, если обычные функции входят в первую реализацию.
@@ -428,8 +454,9 @@ fn parse_metadata(&mut self) -> Result<Vec<MetadataUsage>, CompileError>
 @ Identifier ( "(" MetadataArguments? ")" )?
 ```
 
-Общий метод вызывается перед поддерживаемыми объявлениями, полями и методами.
-Не требуется отдельная реализация синтаксиса для каждого target.
+Общий метод вызывается перед поддерживаемыми объявлениями, полями, методами,
+инициализаторами и каждым параметром. Не требуется отдельная реализация синтаксиса
+для каждого target.
 
 Необходимо сохранять позиции использования схемы и каждого аргумента, чтобы ошибки
 указывали на конкретный неверный фрагмент. Разбор должен корректно обрабатывать

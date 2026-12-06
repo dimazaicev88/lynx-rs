@@ -131,12 +131,51 @@ impl PartialEq for TypeParameter {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MetadataTarget {
+    Method,
+    Type,
+    ExtendType,
+    Contract,
+    ContractMethod,
+    ExtendTypeMethod,
+    TypeField,
+    Initializer,
+    Parameter,
+}
+
+impl fmt::Display for MetadataTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = match self {
+            Self::Method => "Method",
+            Self::Type => "Type",
+            Self::ExtendType => "ExtendType",
+            Self::Contract => "Contract",
+            Self::ContractMethod => "ContractMethod",
+            Self::ExtendTypeMethod => "ExtendTypeMethod",
+            Self::TypeField => "TypeField",
+            Self::Initializer => "Initializer",
+            Self::Parameter => "Parameter",
+        };
+        write!(f, "{name}")
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct MetadataUsage {
+    pub(crate) name: String,
+    pub(crate) arguments: Vec<Argument>,
+    pub(crate) line: usize,
+    pub(crate) column: usize,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Parameter {
     pub(crate) name: String,
     pub(crate) ty: Type,
     pub(crate) default: Option<Expr>,
     pub(crate) variadic: bool,
+    pub(crate) metadata: Vec<MetadataUsage>,
     pub(crate) line: usize,
     pub(crate) column: usize,
 }
@@ -160,6 +199,7 @@ pub(crate) enum FunctionBody {
 pub(crate) struct TypeInitializer {
     pub(crate) parameters: Vec<Parameter>,
     pub(crate) body: Vec<Statement>,
+    pub(crate) metadata: Vec<MetadataUsage>,
     pub(crate) line: usize,
     pub(crate) column: usize,
 }
@@ -173,6 +213,7 @@ pub(crate) struct TypeMethod {
     pub(crate) throws: Vec<Type>,
     pub(crate) body: FunctionBody,
     pub(crate) is_static: bool,
+    pub(crate) metadata: Vec<MetadataUsage>,
     pub(crate) line: usize,
     pub(crate) column: usize,
 }
@@ -183,6 +224,7 @@ pub(crate) struct TypeField {
     pub(crate) ty: Type,
     pub(crate) mutable: bool,
     pub(crate) default: Option<Expr>,
+    pub(crate) metadata: Vec<MetadataUsage>,
     pub(crate) line: usize,
     pub(crate) column: usize,
 }
@@ -328,6 +370,16 @@ pub(crate) enum Statement {
         line: usize,
         column: usize,
     },
+    Metadata {
+        name: String,
+        visibility: Visibility,
+        module: usize,
+        targets: Vec<MetadataTarget>,
+        parameters: Vec<Parameter>,
+        retained_at_runtime: bool,
+        line: usize,
+        column: usize,
+    },
     Contract {
         name: String,
         visibility: Visibility,
@@ -336,6 +388,7 @@ pub(crate) enum Statement {
         parents: Vec<Type>,
         properties: Vec<TypeField>,
         methods: Vec<TypeMethod>,
+        metadata: Vec<MetadataUsage>,
         line: usize,
         column: usize,
     },
@@ -346,6 +399,7 @@ pub(crate) enum Statement {
         contracts: Vec<Type>,
         initializer: Option<TypeInitializer>,
         methods: Vec<TypeMethod>,
+        metadata: Vec<MetadataUsage>,
         line: usize,
         column: usize,
     },
@@ -355,6 +409,7 @@ pub(crate) enum Statement {
         module: usize,
         type_parameters: Vec<TypeParameter>,
         fields: Vec<TypeField>,
+        metadata: Vec<MetadataUsage>,
         line: usize,
         column: usize,
     },
@@ -377,6 +432,7 @@ pub(crate) enum Statement {
         return_type: Type,
         throws: Vec<Type>,
         body: FunctionBody,
+        metadata: Vec<MetadataUsage>,
         line: usize,
         column: usize,
     },

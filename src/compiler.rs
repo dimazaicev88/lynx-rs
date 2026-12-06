@@ -1884,6 +1884,184 @@ mod tests {
     }
 
     #[test]
+    fn supports_all_metadata_targets_and_erases_annotations() {
+        let source = "metadata Marker targets[Type, TypeField, Contract, ContractMethod, ExtendType, ExtendTypeMethod, Initializer, Parameter, Method] { name: String = \"default\" }\n\
+                      @Marker type User { @Marker value: String }\n\
+                      @Marker contract Named { @Marker fun name(): String }\n\
+                      @Marker extend type User {\n\
+                          @Marker init(@Marker value: String) { self.value = value }\n\
+                          @Marker fun name(@Marker prefix: String): String = prefix + self.value\n\
+                      }\n\
+                      @Marker fun run(@Marker value: String): String = value\n\
+                      val user = User(\"Lynx\")\n\
+                      println(user.name(\"user: \"))\n\
+                      println(run(\"test\"))";
+        let javascript = transpile(source).unwrap();
+        assert!(javascript.contains("constructor(value)"));
+        assert!(javascript.contains("console.log(user.name(\"user: \"));"));
+        assert!(!javascript.contains("Marker"));
+        assert!(!javascript.contains("metadata"));
+        assert!(!javascript.contains('@'));
+    }
+
+    #[test]
+    fn supports_metadata_constant_arrays_defaults_and_late_schema_declaration() {
+        let source = "@Config(names = [\"first\", \"second\"]) type User\n\
+                      val user = User {}\n\
+                      runtime metadata Config targets[Type] {\n\
+                          names: [String]\n\
+                          count: Number = -1\n\
+                          note: String? = null\n\
+                      }";
+        assert_transpiles(
+            source,
+            "class User {\n    constructor() {\n    }\n}\nconst user = new User();\n",
+        );
+    }
+
+    #[test]
+    fn validates_metadata_declarations() {
+        for (source, message) in [
+            (
+                "metadata Env targets[] {}\nmetadata Env targets[] {}",
+                "name `Env` is already declared",
+            ),
+            (
+                "metadata User targets[] {}\ntype User",
+                "name `User` is already declared",
+            ),
+            (
+                "metadata Env targets[Type, Type] {}",
+                "metadata target `Type` is listed more than once",
+            ),
+            (
+                "metadata Env targets[] { name: String, name: String }",
+                "parameter `name` is already declared",
+            ),
+            (
+                "metadata Env targets[] { values: Number... }",
+                "metadata parameters cannot be variadic",
+            ),
+            (
+                "metadata Env targets[] { value: Void }",
+                "metadata parameter `value` has unsupported type `Void`",
+            ),
+            (
+                "metadata Env targets[] { value: Number = \"wrong\" }",
+                "cannot assign a value of type String to a location of type Number",
+            ),
+            (
+                "metadata Env targets[] { value: String = read() }",
+                "metadata values must be compile-time constants",
+            ),
+            (
+                "if true { metadata Local targets[] {} }",
+                "metadata declarations can only be declared at the top level",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn validates_metadata_targets_and_repeated_usage() {
+        for (source, message) in [
+            ("@Missing type User", "unknown metadata `Missing`"),
+            (
+                "metadata Route targets[Contract] {}\n@Route type User",
+                "metadata `Route` cannot be applied to target `Type`",
+            ),
+            (
+                "metadata Route targets[ContractMethod] {}\ntype User\nextend type User { @Route fun load() {} }",
+                "cannot be applied to target `ExtendTypeMethod`",
+            ),
+            (
+                "metadata Inject targets[Initializer] {}\ntype User { value: String }\nextend type User { @Inject init(@Inject value: String) { self.value = value } }",
+                "cannot be applied to target `Parameter`",
+            ),
+            (
+                "metadata Route targets[Type] {}\n@Route @Route type User",
+                "metadata `Route` is applied more than once",
+            ),
+            (
+                "metadata Env targets[TypeField] {}\ncontract Config { @Env name: String }",
+                "metadata cannot be applied to contract properties yet",
+            ),
+            (
+                "metadata Route targets[Method] {}\n@Route fun String.describe(): String = self",
+                "metadata cannot be applied to extension functions yet",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn validates_metadata_arguments() {
+        let schema = "metadata Env targets[TypeField] { name: String, required: Boolean = true }\n";
+        for (usage, message) in [
+            ("@Env", "missing argument for parameter `name`"),
+            (
+                "@Env(name = \"HOST\", other = 1)",
+                "unknown parameter `other`",
+            ),
+            (
+                "@Env(name = \"FIRST\", name = \"SECOND\")",
+                "parameter `name` is passed more than once",
+            ),
+            (
+                "@Env(\"HOST\", name = \"OTHER\")",
+                "parameter `name` is passed more than once",
+            ),
+            (
+                "@Env(name = \"HOST\", true)",
+                "positional arguments cannot follow named arguments",
+            ),
+            (
+                "@Env(\"HOST\", true, 1)",
+                "too many arguments for metadata `Env`",
+            ),
+            (
+                "@Env(name = 1)",
+                "cannot assign a value of type Number to a location of type String",
+            ),
+        ] {
+            assert_compile_error(
+                &format!("{schema}type Config {{ {usage} host: String }}"),
+                message,
+            );
+        }
+        assert_compile_error(
+            "metadata Tags targets[Type] { values: [String] }\n@Tags(values = [\"ok\", 1]) type User",
+            "cannot assign a value of type Number to a location of type String",
+        );
+    }
+
+    #[test]
+    fn rejects_nonconstant_metadata_arguments() {
+        for source in [
+            "metadata Env targets[Type] { name: String }\nval name = \"HOST\"\n@Env(name = name) type User",
+            "metadata Env targets[Type] { name: String }\n@Env(name = read()) type User",
+            "metadata Env targets[Type] { name: String }\n@Env(name = \"DB_\" + \"HOST\") type User",
+        ] {
+            assert_compile_error(source, "metadata values must be compile-time constants");
+        }
+    }
+
+    #[test]
+    fn rejects_private_metadata_from_another_file_in_same_package() {
+        let error = compile_project(&[
+            ("app/main/Main.lynx", "package app.main\n@Secret type Main"),
+            (
+                "app/main/Schema.lynx",
+                "package app.main\nprivate metadata Secret targets[Type] {}",
+            ),
+        ])
+        .unwrap_err();
+        assert!(error.contains("unknown metadata `Secret`"));
+    }
+
+    #[test]
     fn rejects_runtime_checks_with_erased_types() {
         for (source, message) in [
             (

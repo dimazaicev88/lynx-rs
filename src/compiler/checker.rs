@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
-    Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
-    Visibility, extension_setter_symbol, extension_symbol,
+    MetadataTarget, MetadataUsage, Parameter, Pattern, Statement, Type, TypeField, TypeInitializer,
+    TypeMethod, TypeParameter, Visibility, extension_setter_symbol, extension_symbol,
 };
 use super::error::CompileError;
 
@@ -96,6 +96,14 @@ struct EnumInfo {
 }
 
 #[derive(Clone)]
+struct MetadataInfo {
+    targets: Vec<MetadataTarget>,
+    parameters: Vec<Parameter>,
+    #[allow(dead_code)]
+    retained_at_runtime: bool,
+}
+
+#[derive(Clone)]
 struct Variable {
     ty: Type,
     narrowed_ty: Option<Type>,
@@ -106,6 +114,7 @@ struct Variable {
 
 pub(crate) struct Checker {
     scopes: Vec<HashMap<String, Variable>>,
+    metadata_schemas: HashMap<String, MetadataInfo>,
     types: HashMap<String, TypeInfo>,
     contracts: HashMap<String, ContractInfo>,
     enums: HashMap<String, EnumInfo>,
@@ -130,6 +139,7 @@ impl Checker {
     pub(crate) fn new() -> Self {
         let mut checker = Self {
             scopes: vec![HashMap::new()],
+            metadata_schemas: HashMap::new(),
             types: HashMap::new(),
             contracts: HashMap::new(),
             enums: HashMap::new(),
@@ -192,6 +202,69 @@ impl Checker {
     fn check_program_inner(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         for statement in statements {
             self.current_module = statement_module(statement);
+            let Statement::Metadata {
+                name,
+                targets,
+                parameters,
+                retained_at_runtime,
+                line,
+                column,
+                ..
+            } = statement
+            else {
+                continue;
+            };
+            if self.name_is_declared(name) {
+                return Err(CompileError::new(
+                    format!("name `{name}` is already declared in this scope"),
+                    *line,
+                    *column,
+                ));
+            }
+            for (index, target) in targets.iter().enumerate() {
+                if targets[..index].contains(target) {
+                    return Err(CompileError::new(
+                        format!("metadata target `{target}` is listed more than once"),
+                        *line,
+                        *column,
+                    ));
+                }
+            }
+            for (index, parameter) in parameters.iter().enumerate() {
+                if parameters[..index]
+                    .iter()
+                    .any(|other| other.name == parameter.name)
+                {
+                    return Err(CompileError::new(
+                        format!("parameter `{}` is already declared", parameter.name),
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                if parameter.variadic {
+                    return Err(CompileError::new(
+                        "metadata parameters cannot be variadic",
+                        parameter.line,
+                        parameter.column,
+                    ));
+                }
+                validate_metadata_parameter_type(parameter)?;
+                if let Some(default) = &parameter.default {
+                    validate_metadata_constant(default, &parameter.ty)?;
+                }
+            }
+            self.metadata_schemas.insert(
+                name.clone(),
+                MetadataInfo {
+                    targets: targets.clone(),
+                    parameters: parameters.clone(),
+                    retained_at_runtime: *retained_at_runtime,
+                },
+            );
+        }
+
+        for statement in statements {
+            self.current_module = statement_module(statement);
             let Statement::Type {
                 name,
                 type_parameters,
@@ -203,11 +276,7 @@ impl Checker {
             else {
                 continue;
             };
-            if self.types.contains_key(name)
-                || self.contracts.contains_key(name)
-                || self.enums.contains_key(name)
-                || self.scopes[0].contains_key(name)
-            {
+            if self.name_is_declared(name) {
                 return Err(CompileError::new(
                     format!("name `{name}` is already declared in this scope"),
                     *line,
@@ -253,11 +322,7 @@ impl Checker {
             else {
                 continue;
             };
-            if self.types.contains_key(name)
-                || self.contracts.contains_key(name)
-                || self.enums.contains_key(name)
-                || self.scopes[0].contains_key(name)
-            {
+            if self.name_is_declared(name) {
                 return Err(CompileError::new(
                     format!("name `{name}` is already declared in this scope"),
                     *line,
@@ -314,11 +379,7 @@ impl Checker {
             else {
                 continue;
             };
-            if self.types.contains_key(name)
-                || self.contracts.contains_key(name)
-                || self.enums.contains_key(name)
-                || self.scopes[0].contains_key(name)
-            {
+            if self.name_is_declared(name) {
                 return Err(CompileError::new(
                     format!("name `{name}` is already declared in this scope"),
                     *line,
@@ -516,11 +577,7 @@ impl Checker {
                         visibility: *visibility,
                     });
             } else {
-                if self.scopes[0].contains_key(name)
-                    || self.types.contains_key(name)
-                    || self.contracts.contains_key(name)
-                    || self.enums.contains_key(name)
-                {
+                if self.name_is_declared(name) {
                     return Err(CompileError::new(
                         format!("name `{name}` is already declared in this scope"),
                         *line,
@@ -605,17 +662,30 @@ impl Checker {
 
         for statement in statements {
             self.current_module = statement_module(statement);
+            self.check_metadata_statement(statement)?;
+        }
+
+        for statement in statements {
+            self.current_module = statement_module(statement);
             match statement {
                 Statement::Contract { .. } => self.check_contract(statement)?,
                 Statement::ExtendType { .. } => self.check_extend_type(statement)?,
                 Statement::Type { .. } => self.check_type_declaration(statement)?,
                 Statement::Function { .. } => self.check_function(statement)?,
                 Statement::ExtensionProperty { .. } => self.check_extension_property(statement)?,
-                Statement::Enum { .. } => {}
+                Statement::Metadata { .. } | Statement::Enum { .. } => {}
                 _ => self.check_statement(statement)?,
             }
         }
         Ok(())
+    }
+
+    fn name_is_declared(&self, name: &str) -> bool {
+        self.metadata_schemas.contains_key(name)
+            || self.types.contains_key(name)
+            || self.contracts.contains_key(name)
+            || self.enums.contains_key(name)
+            || self.scopes[0].contains_key(name)
     }
 
     fn set_type_parameters(&mut self, parameters: &[TypeParameter]) -> HashMap<String, Vec<Type>> {
@@ -973,6 +1043,189 @@ impl Checker {
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn check_metadata_statement(&self, statement: &Statement) -> Result<(), CompileError> {
+        match statement {
+            Statement::Type {
+                metadata, fields, ..
+            } => {
+                self.check_metadata_usages(metadata, MetadataTarget::Type)?;
+                for field in fields {
+                    self.check_metadata_usages(&field.metadata, MetadataTarget::TypeField)?;
+                }
+            }
+            Statement::Contract {
+                metadata,
+                properties,
+                methods,
+                ..
+            } => {
+                self.check_metadata_usages(metadata, MetadataTarget::Contract)?;
+                for property in properties {
+                    if let Some(usage) = property.metadata.first() {
+                        return Err(CompileError::new(
+                            "metadata cannot be applied to contract properties yet",
+                            usage.line,
+                            usage.column,
+                        ));
+                    }
+                }
+                for method in methods {
+                    self.check_metadata_usages(&method.metadata, MetadataTarget::ContractMethod)?;
+                    self.check_metadata_parameters(&method.parameters)?;
+                }
+            }
+            Statement::ExtendType {
+                metadata,
+                initializer,
+                methods,
+                ..
+            } => {
+                self.check_metadata_usages(metadata, MetadataTarget::ExtendType)?;
+                if let Some(initializer) = initializer {
+                    self.check_metadata_usages(&initializer.metadata, MetadataTarget::Initializer)?;
+                    self.check_metadata_parameters(&initializer.parameters)?;
+                }
+                for method in methods {
+                    self.check_metadata_usages(&method.metadata, MetadataTarget::ExtendTypeMethod)?;
+                    self.check_metadata_parameters(&method.parameters)?;
+                }
+            }
+            Statement::Function {
+                metadata,
+                receiver,
+                parameters,
+                ..
+            } => {
+                if receiver.is_some() && !metadata.is_empty() {
+                    return Err(CompileError::new(
+                        "metadata cannot be applied to extension functions yet",
+                        metadata[0].line,
+                        metadata[0].column,
+                    ));
+                }
+                if receiver.is_none() {
+                    self.check_metadata_usages(metadata, MetadataTarget::Method)?;
+                }
+                self.check_metadata_parameters(parameters)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn check_metadata_parameters(&self, parameters: &[Parameter]) -> Result<(), CompileError> {
+        for parameter in parameters {
+            self.check_metadata_usages(&parameter.metadata, MetadataTarget::Parameter)?;
+        }
+        Ok(())
+    }
+
+    fn check_metadata_usages(
+        &self,
+        usages: &[MetadataUsage],
+        target: MetadataTarget,
+    ) -> Result<(), CompileError> {
+        let mut applied = HashSet::new();
+        for usage in usages {
+            if !applied.insert(&usage.name) {
+                return Err(CompileError::new(
+                    format!("metadata `{}` is applied more than once", usage.name),
+                    usage.line,
+                    usage.column,
+                ));
+            }
+            let Some(schema) = self.metadata_schemas.get(&usage.name).cloned() else {
+                return Err(CompileError::new(
+                    format!("unknown metadata `{}`", usage.name),
+                    usage.line,
+                    usage.column,
+                ));
+            };
+            if !schema.targets.contains(&target) {
+                return Err(CompileError::new(
+                    format!(
+                        "metadata `{}` cannot be applied to target `{target}`",
+                        usage.name
+                    ),
+                    usage.line,
+                    usage.column,
+                ));
+            }
+            self.check_metadata_arguments(usage, &schema)?;
+        }
+        Ok(())
+    }
+
+    fn check_metadata_arguments(
+        &self,
+        usage: &MetadataUsage,
+        schema: &MetadataInfo,
+    ) -> Result<(), CompileError> {
+        let mut assigned = vec![false; schema.parameters.len()];
+        let mut positional_index = 0;
+        let mut has_named = false;
+        for argument in &usage.arguments {
+            let index = if let Some(name) = &argument.name {
+                has_named = true;
+                let Some(index) = schema
+                    .parameters
+                    .iter()
+                    .position(|parameter| parameter.name == *name)
+                else {
+                    return Err(CompileError::new(
+                        format!("unknown parameter `{name}` of metadata `{}`", usage.name),
+                        argument.line,
+                        argument.column,
+                    ));
+                };
+                index
+            } else {
+                if has_named {
+                    return Err(CompileError::new(
+                        "positional arguments cannot follow named arguments",
+                        argument.line,
+                        argument.column,
+                    ));
+                }
+                if positional_index == schema.parameters.len() {
+                    return Err(CompileError::new(
+                        format!("too many arguments for metadata `{}`", usage.name),
+                        argument.line,
+                        argument.column,
+                    ));
+                }
+                let index = positional_index;
+                positional_index += 1;
+                index
+            };
+            if assigned[index] {
+                return Err(CompileError::new(
+                    format!(
+                        "parameter `{}` is passed more than once",
+                        schema.parameters[index].name
+                    ),
+                    argument.line,
+                    argument.column,
+                ));
+            }
+            validate_metadata_constant(&argument.value, &schema.parameters[index].ty)?;
+            assigned[index] = true;
+        }
+        for (parameter, assigned) in schema.parameters.iter().zip(assigned) {
+            if !assigned && parameter.default.is_none() {
+                return Err(CompileError::new(
+                    format!(
+                        "missing argument for parameter `{}` of metadata `{}`",
+                        parameter.name, usage.name
+                    ),
+                    usage.line,
+                    usage.column,
+                ));
+            }
         }
         Ok(())
     }
@@ -1629,6 +1882,7 @@ impl Checker {
             return_type: ty.clone(),
             throws: Vec::new(),
             body: getter.clone(),
+            metadata: Vec::new(),
             line: *line,
             column: *column,
         })?;
@@ -1644,12 +1898,14 @@ impl Checker {
                     ty: ty.clone(),
                     default: None,
                     variadic: false,
+                    metadata: Vec::new(),
                     line: setter.line,
                     column: setter.column,
                 }],
                 return_type: Type::Void,
                 throws: Vec::new(),
                 body: setter.body.clone(),
+                metadata: Vec::new(),
                 line: setter.line,
                 column: setter.column,
             })?;
@@ -1668,6 +1924,11 @@ impl Checker {
     fn check_statement(&mut self, statement: &Statement) -> Result<(), CompileError> {
         match statement {
             Statement::Package { .. } | Statement::Import { .. } => Ok(()),
+            Statement::Metadata { line, column, .. } => Err(CompileError::new(
+                "metadata declarations can only be declared at the top level",
+                *line,
+                *column,
+            )),
             Statement::Contract { line, column, .. } => Err(CompileError::new(
                 "contracts can only be declared at the top level",
                 *line,
@@ -1707,7 +1968,8 @@ impl Checker {
                 column,
                 ..
             } => {
-                if self.types.contains_key(name)
+                if self.metadata_schemas.contains_key(name)
+                    || self.types.contains_key(name)
                     || self.contracts.contains_key(name)
                     || self.enums.contains_key(name)
                     || self
@@ -4481,6 +4743,7 @@ impl Checker {
 fn statement_module(statement: &Statement) -> usize {
     match statement {
         Statement::Type { module, .. }
+        | Statement::Metadata { module, .. }
         | Statement::Contract { module, .. }
         | Statement::Enum { module, .. }
         | Statement::ExtendType { module, .. }
@@ -5012,6 +5275,76 @@ fn loop_contains_break(statements: &[Statement]) -> bool {
         Statement::For { .. } | Statement::Function { .. } => false,
         _ => false,
     })
+}
+
+fn validate_metadata_parameter_type(parameter: &Parameter) -> Result<(), CompileError> {
+    fn supported(ty: &Type) -> bool {
+        match ty {
+            Type::Number
+            | Type::String
+            | Type::Boolean
+            | Type::Any
+            | Type::Unknown
+            | Type::Null => true,
+            Type::Array(element) | Type::Nullable(element) => supported(element),
+            Type::Function { .. } | Type::Named { .. } | Type::Void => false,
+        }
+    }
+
+    if supported(&parameter.ty) {
+        Ok(())
+    } else {
+        Err(CompileError::new(
+            format!(
+                "metadata parameter `{}` has unsupported type `{}`; expected a constant primitive, array, or nullable type",
+                parameter.name, parameter.ty
+            ),
+            parameter.line,
+            parameter.column,
+        ))
+    }
+}
+
+fn validate_metadata_constant(expression: &Expr, expected: &Type) -> Result<(), CompileError> {
+    let actual = match &expression.kind {
+        ExprKind::Number(_) => Type::Number,
+        ExprKind::String(_) => Type::String,
+        ExprKind::Boolean(_) => Type::Boolean,
+        ExprKind::Null => Type::Null,
+        ExprKind::Unary { operator, value }
+            if matches!(operator.as_str(), "+" | "-")
+                && matches!(value.kind, ExprKind::Number(_)) =>
+        {
+            Type::Number
+        }
+        ExprKind::Array(elements) => {
+            let array_element = match expected {
+                Type::Array(element) => Some(element.as_ref()),
+                Type::Nullable(inner) => match inner.as_ref() {
+                    Type::Array(element) => Some(element.as_ref()),
+                    _ => None,
+                },
+                Type::Any | Type::Unknown => Some(expected),
+                _ => None,
+            };
+            for element in elements {
+                validate_metadata_constant(element, array_element.unwrap_or(&Type::Any))?;
+            }
+            Type::Array(Box::new(array_element.cloned().unwrap_or(Type::Any)))
+        }
+        _ => {
+            return Err(CompileError::new(
+                "metadata values must be compile-time constants",
+                expression.line,
+                expression.column,
+            ));
+        }
+    };
+    if is_assignable(expected, &actual) {
+        Ok(())
+    } else {
+        Err(type_mismatch(expected, &actual, expression))
+    }
 }
 
 fn type_mismatch(expected: &Type, actual: &Type, expression: &Expr) -> CompileError {

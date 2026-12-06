@@ -1,7 +1,8 @@
 use super::ast::{
     Argument, CatchClause, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind,
-    ExtensionSetter, FunctionBody, MatchArm, Parameter, Pattern, PatternBinding, Statement, Type,
-    TypeField, TypeInitializer, TypeMethod, TypeParameter, Visibility,
+    ExtensionSetter, FunctionBody, MatchArm, MetadataTarget, MetadataUsage, Parameter, Pattern,
+    PatternBinding, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
+    Visibility,
 };
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
@@ -81,6 +82,7 @@ impl Parser {
     }
 
     fn parse_statement(&mut self) -> Result<Statement, CompileError> {
+        let metadata = self.parse_metadata()?;
         let visibility = if self.consume("public") {
             Visibility::Public
         } else if self.consume("private") {
@@ -94,27 +96,44 @@ impl Parser {
         if visibility == Visibility::Private && (self.at("package") || self.at("import")) {
             return Err(self.error_current("package and import cannot have visibility"));
         }
+        if !metadata.is_empty()
+            && !matches!(
+                self.current().text.as_str(),
+                "contract" | "extend" | "type" | "fun"
+            )
+        {
+            return Err(CompileError::new(
+                "metadata cannot be applied to this declaration",
+                metadata[0].line,
+                metadata[0].column,
+            ));
+        }
         let previous = std::mem::replace(&mut self.visibility, visibility);
-        let result = self.parse_statement_inner();
+        let result = self.parse_statement_inner(metadata);
         self.visibility = previous;
         result
     }
 
-    fn parse_statement_inner(&mut self) -> Result<Statement, CompileError> {
+    fn parse_statement_inner(
+        &mut self,
+        metadata: Vec<MetadataUsage>,
+    ) -> Result<Statement, CompileError> {
         if self.at("package") {
             self.parse_package()
         } else if self.at("import") {
             self.parse_import()
+        } else if self.at("metadata") || self.at("runtime") {
+            self.parse_metadata_declaration()
         } else if self.at("contract") {
-            self.parse_contract()
+            self.parse_contract(metadata)
         } else if self.at("extend") {
-            self.parse_extend_type()
+            self.parse_extend_type(metadata)
         } else if self.at("type") {
-            self.parse_type_declaration()
+            self.parse_type_declaration(metadata)
         } else if self.at("enum") {
             self.parse_enum()
         } else if self.at("fun") {
-            self.parse_function()
+            self.parse_function(metadata)
         } else if self.at("raise") {
             let keyword = self.advance().clone();
             let value = self.parse_expression(0)?;
@@ -229,6 +248,121 @@ impl Parser {
             module: path,
             names,
             alias,
+            line: keyword.line,
+            column: keyword.column,
+        })
+    }
+
+    fn parse_metadata(&mut self) -> Result<Vec<MetadataUsage>, CompileError> {
+        let mut metadata = Vec::new();
+        while self.at("@") {
+            let marker = self.advance().clone();
+            let name = self.expect_identifier()?;
+            let arguments = if self.consume("(") {
+                self.parse_arguments()?
+            } else {
+                Vec::new()
+            };
+            metadata.push(MetadataUsage {
+                name: name.text,
+                arguments,
+                line: marker.line,
+                column: marker.column,
+            });
+        }
+        Ok(metadata)
+    }
+
+    fn parse_metadata_declaration(&mut self) -> Result<Statement, CompileError> {
+        let retained_at_runtime = self.consume("runtime");
+        let keyword = self.current().clone();
+        self.expect("metadata")?;
+        let name = self.expect_identifier()?;
+        self.expect("targets")?;
+        self.expect("[")?;
+        let mut targets = Vec::new();
+        if !self.consume("]") {
+            loop {
+                let token = self.expect_identifier()?;
+                let target = match token.text.as_str() {
+                    "Method" => MetadataTarget::Method,
+                    "Type" => MetadataTarget::Type,
+                    "ExtendType" => MetadataTarget::ExtendType,
+                    "Contract" => MetadataTarget::Contract,
+                    "ContractMethod" => MetadataTarget::ContractMethod,
+                    "ExtendTypeMethod" => MetadataTarget::ExtendTypeMethod,
+                    "TypeField" => MetadataTarget::TypeField,
+                    "Initializer" => MetadataTarget::Initializer,
+                    "Parameter" => MetadataTarget::Parameter,
+                    _ => {
+                        return Err(CompileError::new(
+                            format!("unknown metadata target `{}`", token.text),
+                            token.line,
+                            token.column,
+                        ));
+                    }
+                };
+                targets.push(target);
+                if self.consume("]") {
+                    break;
+                }
+                if self.at_kind(TokenKind::Eof) {
+                    return Err(self.error_current("expected `]` after metadata targets"));
+                }
+                self.expect(",")?;
+                if self.consume("]") {
+                    break;
+                }
+            }
+        }
+        self.expect("{")?;
+        let mut parameters = Vec::new();
+        while !self.at("}") && !self.at_kind(TokenKind::Eof) {
+            while self.consume(",") || self.consume(";") {}
+            if self.at("}") {
+                break;
+            }
+            let parameter_name = self.expect_identifier()?;
+            self.expect(":")?;
+            let ty = self.parse_type()?;
+            let variadic = self.consume("...");
+            let default = if self.consume("=") {
+                Some(self.parse_expression(0)?)
+            } else {
+                None
+            };
+            if variadic && default.is_some() {
+                return Err(CompileError::new(
+                    "a variadic parameter cannot have a default value",
+                    parameter_name.line,
+                    parameter_name.column,
+                ));
+            }
+            parameters.push(Parameter {
+                name: parameter_name.text,
+                ty,
+                default,
+                variadic,
+                metadata: Vec::new(),
+                line: parameter_name.line,
+                column: parameter_name.column,
+            });
+            if !self.consume(",")
+                && !self.consume(";")
+                && !self.at("}")
+                && !self.current().newline_before
+            {
+                return Err(self.error_current("expected a line break between metadata parameters"));
+            }
+        }
+        self.expect("}")?;
+        Ok(Statement::Metadata {
+            name: name.text,
+            visibility: self.visibility,
+            module: 0,
+            targets,
+            parameters,
+            retained_at_runtime,
             line: keyword.line,
             column: keyword.column,
         })
@@ -365,7 +499,7 @@ impl Parser {
         Ok(parameters)
     }
 
-    fn parse_contract(&mut self) -> Result<Statement, CompileError> {
+    fn parse_contract(&mut self, metadata: Vec<MetadataUsage>) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let name = self.expect_identifier()?;
         let type_parameters = self.parse_type_parameters()?;
@@ -386,8 +520,9 @@ impl Parser {
             if self.at("}") {
                 break;
             }
+            let member_metadata = self.parse_metadata()?;
             if self.at("fun") {
-                methods.push(self.parse_type_method(false, true)?);
+                methods.push(self.parse_type_method(member_metadata, false, true)?);
                 continue;
             }
             let property_name = self.expect_identifier()?;
@@ -398,6 +533,7 @@ impl Parser {
                 ty,
                 mutable: false,
                 default: None,
+                metadata: member_metadata,
                 line: property_name.line,
                 column: property_name.column,
             });
@@ -419,12 +555,16 @@ impl Parser {
             parents,
             properties,
             methods,
+            metadata,
             line: keyword.line,
             column: keyword.column,
         })
     }
 
-    fn parse_extend_type(&mut self) -> Result<Statement, CompileError> {
+    fn parse_extend_type(
+        &mut self,
+        metadata: Vec<MetadataUsage>,
+    ) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         self.expect("type")?;
         let name = self.expect_identifier()?;
@@ -446,9 +586,10 @@ impl Parser {
             if self.at("}") {
                 break;
             }
+            let member_metadata = self.parse_metadata()?;
             let is_static = self.consume("static");
             if self.at("fun") {
-                methods.push(self.parse_type_method(is_static, false)?);
+                methods.push(self.parse_type_method(member_metadata, is_static, false)?);
             } else if !is_static && self.at("init") {
                 let init_keyword = self.advance().clone();
                 let parameters = self.parse_parameters()?;
@@ -466,6 +607,7 @@ impl Parser {
                 initializer = Some(TypeInitializer {
                     parameters,
                     body,
+                    metadata: member_metadata,
                     line: init_keyword.line,
                     column: init_keyword.column,
                 });
@@ -481,6 +623,7 @@ impl Parser {
             contracts,
             initializer,
             methods,
+            metadata,
             line: keyword.line,
             column: keyword.column,
         })
@@ -506,6 +649,7 @@ impl Parser {
 
     fn parse_type_method(
         &mut self,
+        metadata: Vec<MetadataUsage>,
         is_static: bool,
         allow_abstract: bool,
     ) -> Result<TypeMethod, CompileError> {
@@ -542,12 +686,16 @@ impl Parser {
             throws,
             body,
             is_static,
+            metadata,
             line: keyword.line,
             column: keyword.column,
         })
     }
 
-    fn parse_type_declaration(&mut self) -> Result<Statement, CompileError> {
+    fn parse_type_declaration(
+        &mut self,
+        metadata: Vec<MetadataUsage>,
+    ) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let name = self.expect_identifier()?;
         let type_parameters = self.parse_type_parameters()?;
@@ -559,6 +707,7 @@ impl Parser {
                 module: 0,
                 type_parameters,
                 fields: Vec::new(),
+                metadata,
                 line: keyword.line,
                 column: keyword.column,
             });
@@ -569,6 +718,7 @@ impl Parser {
             if self.at("}") {
                 break;
             }
+            let field_metadata = self.parse_metadata()?;
             let mutable = self.consume("var");
             if self.consume("val") {
                 return Err(self.error_current(
@@ -588,6 +738,7 @@ impl Parser {
                 ty,
                 mutable,
                 default,
+                metadata: field_metadata,
                 line: field_name.line,
                 column: field_name.column,
             });
@@ -606,6 +757,7 @@ impl Parser {
             module: 0,
             type_parameters,
             fields,
+            metadata,
             line: keyword.line,
             column: keyword.column,
         })
@@ -756,7 +908,7 @@ impl Parser {
         })
     }
 
-    fn parse_function(&mut self) -> Result<Statement, CompileError> {
+    fn parse_function(&mut self, metadata: Vec<MetadataUsage>) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let type_parameters = self.parse_type_parameters()?;
         let receiver = self.parse_extension_receiver()?;
@@ -799,6 +951,7 @@ impl Parser {
             return_type,
             throws,
             body,
+            metadata,
             line: keyword.line,
             column: keyword.column,
         })
@@ -811,6 +964,7 @@ impl Parser {
             return Ok(parameters);
         }
         loop {
+            let metadata = self.parse_metadata()?;
             let name = self.expect_identifier()?;
             self.expect(":")?;
             let ty = self.parse_type()?;
@@ -839,6 +993,7 @@ impl Parser {
                 ty,
                 default,
                 variadic,
+                metadata,
                 line: name.line,
                 column: name.column,
             });
@@ -1486,6 +1641,7 @@ impl Parser {
                     ty,
                     default: None,
                     variadic: false,
+                    metadata: Vec::new(),
                     line: name.line,
                     column: name.column,
                 });
@@ -1611,6 +1767,7 @@ fn is_reserved_word(name: &str) -> bool {
             | "is"
             | "let"
             | "match"
+            | "metadata"
             | "new"
             | "null"
             | "of"
@@ -1620,9 +1777,11 @@ fn is_reserved_word(name: &str) -> bool {
             | "public"
             | "raise"
             | "return"
+            | "runtime"
             | "static"
             | "super"
             | "switch"
+            | "targets"
             | "this"
             | "throws"
             | "true"
@@ -1651,7 +1810,7 @@ pub(crate) fn binary_precedence(operator: &str) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ast::{ExprKind, Statement, Type};
+    use super::super::ast::{ExprKind, MetadataTarget, Statement, Type, Visibility};
     use super::super::error::CompileError;
     use super::super::lexer::Lexer;
     use super::Parser;
@@ -1668,6 +1827,194 @@ mod tests {
             rendered.contains(expected),
             "expected error containing `{expected}`, got:\n{rendered}"
         );
+    }
+
+    #[test]
+    fn parses_metadata_declarations_with_square_bracket_targets() {
+        let statements = parse(
+            "private runtime metadata Env targets[Type, TypeField, Initializer, Parameter,] {\n\
+                 name: String\n\
+                 required: Boolean = true;\n\
+                 tags: [String] = [\"dev\", \"prod\"],\n\
+             }\n\
+             metadata Empty targets[] {}",
+        )
+        .unwrap();
+
+        let Statement::Metadata {
+            name,
+            visibility,
+            targets,
+            parameters,
+            retained_at_runtime,
+            ..
+        } = &statements[0]
+        else {
+            panic!("expected metadata declaration");
+        };
+        assert_eq!(name, "Env");
+        assert_eq!(*visibility, Visibility::Private);
+        assert!(*retained_at_runtime);
+        assert_eq!(
+            targets,
+            &[
+                MetadataTarget::Type,
+                MetadataTarget::TypeField,
+                MetadataTarget::Initializer,
+                MetadataTarget::Parameter,
+            ]
+        );
+        assert_eq!(parameters.len(), 3);
+        assert_eq!(parameters[0].name, "name");
+        assert_eq!(parameters[0].ty, Type::String);
+        assert!(parameters[0].default.is_none());
+        assert_eq!(parameters[1].name, "required");
+        assert!(parameters[1].default.is_some());
+        assert_eq!(parameters[2].ty.to_string(), "Array<String>");
+        let ExprKind::Array(elements) = &parameters[2].default.as_ref().unwrap().kind else {
+            panic!("expected array default");
+        };
+        assert_eq!(elements.len(), 2);
+
+        let Statement::Metadata {
+            name,
+            targets,
+            parameters,
+            retained_at_runtime,
+            ..
+        } = &statements[1]
+        else {
+            panic!("expected empty metadata declaration");
+        };
+        assert_eq!(name, "Empty");
+        assert!(targets.is_empty());
+        assert!(parameters.is_empty());
+        assert!(!retained_at_runtime);
+    }
+
+    #[test]
+    fn parses_metadata_on_all_supported_declaration_kinds() {
+        let statements = parse(
+            "@Route(\"type\") public type Config {\n\
+                 @Route(\"field\") value: String\n\
+             }\n\
+             @Route(\"contract\") contract Api {\n\
+                 @Route(\"contract method\") fun current(): String\n\
+             }\n\
+             @Route(\"extend\") extend type Config {\n\
+                 @Inject init(@Inject value: String, @Inject other: String) {\n\
+                     self.value = value\n\
+                 }\n\
+                 @Route(\"extend method\") static fun load(): String = \"value\"\n\
+             }\n\
+             @Route(\"function\") fun run(@Inject value: String): String = value",
+        )
+        .unwrap();
+
+        let Statement::Type {
+            metadata, fields, ..
+        } = &statements[0]
+        else {
+            panic!("expected type");
+        };
+        assert_eq!(metadata[0].name, "Route");
+        assert_eq!(fields[0].metadata[0].name, "Route");
+        assert!(matches!(
+            metadata[0].arguments[0].value.kind,
+            ExprKind::String(_)
+        ));
+
+        let Statement::Contract {
+            metadata, methods, ..
+        } = &statements[1]
+        else {
+            panic!("expected contract");
+        };
+        assert_eq!(metadata.len(), 1);
+        assert_eq!(methods[0].metadata[0].name, "Route");
+
+        let Statement::ExtendType {
+            metadata,
+            initializer: Some(initializer),
+            methods,
+            ..
+        } = &statements[2]
+        else {
+            panic!("expected type extension with initializer");
+        };
+        assert_eq!(metadata[0].name, "Route");
+        assert_eq!(initializer.metadata[0].name, "Inject");
+        assert_eq!(initializer.parameters.len(), 2);
+        assert!(
+            initializer
+                .parameters
+                .iter()
+                .all(|parameter| parameter.metadata[0].name == "Inject")
+        );
+        assert_eq!(methods[0].metadata[0].name, "Route");
+        assert!(methods[0].is_static);
+
+        let Statement::Function {
+            metadata,
+            parameters,
+            ..
+        } = &statements[3]
+        else {
+            panic!("expected function");
+        };
+        assert_eq!(metadata[0].name, "Route");
+        assert_eq!(parameters[0].metadata[0].name, "Inject");
+    }
+
+    #[test]
+    fn parses_named_metadata_arguments_and_multiple_usages() {
+        let statements = parse(
+            "@Route(\"/users\", flags = [true, false])\n\
+             @Cache\n\
+             contract Users {}",
+        )
+        .unwrap();
+        let Statement::Contract { metadata, .. } = &statements[0] else {
+            panic!("expected contract");
+        };
+        assert_eq!(metadata.len(), 2);
+        assert_eq!(metadata[0].line, 1);
+        assert_eq!(metadata[0].column, 1);
+        assert_eq!(metadata[1].line, 2);
+        assert_eq!(metadata[0].arguments.len(), 2);
+        assert!(metadata[0].arguments[0].name.is_none());
+        assert_eq!(metadata[0].arguments[1].name.as_deref(), Some("flags"));
+        let ExprKind::Array(elements) = &metadata[0].arguments[1].value.kind else {
+            panic!("expected metadata array argument");
+        };
+        assert_eq!(elements.len(), 2);
+        assert!(metadata[1].arguments.is_empty());
+    }
+
+    #[test]
+    fn reports_incomplete_metadata_syntax() {
+        for (source, expected) in [
+            ("@", "expected identifier"),
+            ("@Env( type User", "expected `,`"),
+            ("@Env(name = ) type User", "expected expression, found `)`"),
+            ("metadata Env targets(TypeField) {}", "expected `[`"),
+            (
+                "metadata Env targets[TypeField",
+                "expected `]` after metadata targets",
+            ),
+            (
+                "metadata Env targets[Unknown] {}",
+                "unknown metadata target `Unknown`",
+            ),
+            (
+                "metadata Env targets[TypeField] { name String }",
+                "expected `:`",
+            ),
+            ("@Env val value = 1", "metadata cannot be applied"),
+            ("runtime type User", "expected `metadata`"),
+        ] {
+            assert_parse_error(source, expected);
+        }
     }
 
     #[test]

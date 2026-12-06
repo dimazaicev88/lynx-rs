@@ -212,6 +212,7 @@ impl Generator {
         match statement {
             Statement::Package { .. }
             | Statement::Import { .. }
+            | Statement::Metadata { .. }
             | Statement::Contract { .. }
             | Statement::ExtendType { .. } => {}
             Statement::Type {
@@ -270,6 +271,7 @@ impl Generator {
                         ty: Type::Void,
                         default: None,
                         variadic: false,
+                        metadata: Vec::new(),
                         line: setter.line,
                         column: setter.column,
                     };

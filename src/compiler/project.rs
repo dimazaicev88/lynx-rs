@@ -3,8 +3,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::ast::{
-    Argument, EnumVariantFields, Expr, ExprKind, FunctionBody, Parameter, Pattern, Statement, Type,
-    TypeField, TypeMethod, TypeParameter, Visibility,
+    Argument, EnumVariantFields, Expr, ExprKind, FunctionBody, MetadataUsage, Parameter, Pattern,
+    Statement, Type, TypeField, TypeMethod, TypeParameter, Visibility,
 };
 use super::error::CompileError;
 use super::lexer::Lexer;
@@ -13,6 +13,7 @@ use super::parser::Parser;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum DeclarationKind {
     Type,
+    Metadata,
     Function,
     Contract,
     Enum,
@@ -330,6 +331,7 @@ impl StatementPosition for Statement {
         match self {
             Statement::Package { line, .. }
             | Statement::Import { line, .. }
+            | Statement::Metadata { line, .. }
             | Statement::Contract { line, .. }
             | Statement::ExtendType { line, .. }
             | Statement::Type { line, .. }
@@ -353,6 +355,7 @@ impl StatementPosition for Statement {
         match self {
             Statement::Package { column, .. }
             | Statement::Import { column, .. }
+            | Statement::Metadata { column, .. }
             | Statement::Contract { column, .. }
             | Statement::ExtendType { column, .. }
             | Statement::Type { column, .. }
@@ -445,6 +448,19 @@ impl Resolver {
                     } => (
                         name.clone(),
                         DeclarationKind::Type,
+                        *visibility,
+                        *line,
+                        *column,
+                    ),
+                    Statement::Metadata {
+                        name,
+                        visibility,
+                        line,
+                        column,
+                        ..
+                    } => (
+                        name.clone(),
+                        DeclarationKind::Metadata,
                         *visibility,
                         *line,
                         *column,
@@ -622,21 +638,40 @@ impl Resolver {
     }
 
     fn declaration(&self, module: usize, name: &str) -> Option<Declaration> {
+        self.declaration_where(module, name, |_| true)
+    }
+
+    fn metadata_declaration(&self, module: usize, name: &str) -> Option<Declaration> {
+        self.declaration_where(module, name, |declaration| {
+            declaration.kind == DeclarationKind::Metadata
+        })
+    }
+
+    fn declaration_where(
+        &self,
+        module: usize,
+        name: &str,
+        accepts: impl Fn(&Declaration) -> bool,
+    ) -> Option<Declaration> {
         self.declarations
             .iter()
-            .find(|declaration| declaration.module == module && declaration.name == name)
+            .find(|declaration| {
+                declaration.module == module && declaration.name == name && accepts(declaration)
+            })
             .or_else(|| {
                 self.declarations.iter().find(|declaration| {
                     declaration.module != module
                         && declaration.visibility == Visibility::Public
                         && self.metas[declaration.module].package == self.metas[module].package
                         && declaration.name == name
+                        && accepts(declaration)
                 })
             })
             .or_else(|| {
                 self.declarations.iter().find(|declaration| {
                     declaration.visibility == Visibility::Public
                         && declaration.name == name
+                        && accepts(declaration)
                         && self.metas[module].imports.iter().any(|import| {
                             import.package == self.metas[declaration.module].package
                                 && import.names.iter().any(|imported| imported == name)
@@ -720,10 +755,25 @@ impl Resolver {
         generics: &[String],
     ) {
         for parameter in parameters {
+            self.resolve_metadata(module, &mut parameter.metadata, generics);
             self.resolve_type(module, &mut parameter.ty, generics);
             if let Some(default) = &mut parameter.default {
                 self.resolve_expression(module, generics, default);
             }
+        }
+    }
+
+    fn resolve_metadata(
+        &mut self,
+        module: usize,
+        metadata: &mut [MetadataUsage],
+        generics: &[String],
+    ) {
+        for usage in metadata {
+            if let Some(declaration) = self.metadata_declaration(module, &usage.name) {
+                usage.name = declaration.canonical;
+            }
+            Self::resolve_arguments(self, module, generics, &mut usage.arguments);
         }
     }
 
@@ -735,6 +785,7 @@ impl Resolver {
     ) -> Result<(), Failure> {
         let mut generics = generics.to_vec();
         generics.extend(Self::parameter_names(&method.type_parameters));
+        self.resolve_metadata(module, &mut method.metadata, &generics);
         for parameter in &mut method.type_parameters {
             for constraint in &mut parameter.constraints {
                 self.resolve_type(module, constraint, &generics);
@@ -776,6 +827,7 @@ impl Resolver {
     ) -> Result<(), Failure> {
         match statement {
             Statement::Type { module: owner, .. }
+            | Statement::Metadata { module: owner, .. }
             | Statement::Contract { module: owner, .. }
             | Statement::Enum { module: owner, .. }
             | Statement::ExtendType { module: owner, .. }
@@ -786,16 +838,28 @@ impl Resolver {
         }
         match statement {
             Statement::Package { .. } | Statement::Import { .. } => {}
+            Statement::Metadata {
+                name,
+                parameters,
+                line,
+                column,
+                ..
+            } => {
+                self.rename_declaration(module, name, DeclarationKind::Metadata, *line, *column);
+                self.resolve_parameters(module, parameters, &[]);
+            }
             Statement::Type {
                 name,
                 type_parameters,
                 fields,
+                metadata,
                 line,
                 column,
                 ..
             } => {
                 self.rename_declaration(module, name, DeclarationKind::Type, *line, *column);
                 let generics = Self::parameter_names(type_parameters);
+                self.resolve_metadata(module, metadata, &generics);
                 for parameter in type_parameters {
                     for constraint in &mut parameter.constraints {
                         self.resolve_type(module, constraint, &generics);
@@ -809,12 +873,14 @@ impl Resolver {
                 parents,
                 properties,
                 methods,
+                metadata,
                 line,
                 column,
                 ..
             } => {
                 self.rename_declaration(module, name, DeclarationKind::Contract, *line, *column);
                 let generics = Self::parameter_names(type_parameters);
+                self.resolve_metadata(module, metadata, &generics);
                 for parameter in type_parameters {
                     for constraint in &mut parameter.constraints {
                         self.resolve_type(module, constraint, &generics);
@@ -867,6 +933,7 @@ impl Resolver {
                 return_type,
                 throws,
                 body,
+                metadata,
                 line,
                 column,
                 module: declaration_module,
@@ -874,6 +941,7 @@ impl Resolver {
             } => {
                 *declaration_module = module;
                 let generics = Self::parameter_names(type_parameters);
+                self.resolve_metadata(module, metadata, &generics);
                 for parameter in type_parameters {
                     for constraint in &mut parameter.constraints {
                         self.resolve_type(module, constraint, &generics);
@@ -903,6 +971,7 @@ impl Resolver {
                 contracts,
                 initializer,
                 methods,
+                metadata,
                 line,
                 column,
                 ..
@@ -915,10 +984,12 @@ impl Resolver {
                 };
                 *name = declaration.canonical;
                 let generics = Self::parameter_names(type_parameters);
+                self.resolve_metadata(module, metadata, &generics);
                 for contract in contracts {
                     self.resolve_type(module, contract, &generics);
                 }
                 if let Some(initializer) = initializer {
+                    self.resolve_metadata(module, &mut initializer.metadata, &generics);
                     self.resolve_parameters(module, &mut initializer.parameters, &generics);
                     for statement in &mut initializer.body {
                         self.resolve_statement(module, &generics, statement)?;
@@ -1048,6 +1119,7 @@ impl Resolver {
 
     fn resolve_fields(&mut self, module: usize, fields: &mut [TypeField], generics: &[String]) {
         for field in fields {
+            self.resolve_metadata(module, &mut field.metadata, generics);
             self.resolve_type(module, &mut field.ty, generics);
             if let Some(default) = &mut field.default {
                 self.resolve_expression(module, generics, default);
@@ -1164,7 +1236,10 @@ impl Resolver {
     }
 
     fn record_reference(&mut self, module: usize, declaration: &Declaration) {
-        if declaration.kind != DeclarationKind::Contract {
+        if !matches!(
+            declaration.kind,
+            DeclarationKind::Contract | DeclarationKind::Metadata
+        ) {
             self.runtime_references
                 .insert((module, declaration.canonical.clone()));
         }
@@ -1188,7 +1263,7 @@ mod tests {
 
     static PROJECT_ID: AtomicUsize = AtomicUsize::new(0);
 
-    fn resolve_project(files: &[(&str, &str)]) -> ResolvedProject {
+    fn try_resolve_project(files: &[(&str, &str)]) -> Result<ResolvedProject, String> {
         let id = PROJECT_ID.fetch_add(1, Ordering::Relaxed);
         let root = PathBuf::from("target")
             .join("resolver-tests")
@@ -1199,9 +1274,184 @@ mod tests {
             std::fs::write(path, source).unwrap();
         }
         let entry = root.join("src/app/main/Main.lynx");
-        let result = load_project(&entry).unwrap();
+        let result = load_project(&entry);
         std::fs::remove_dir_all(root).unwrap();
         result
+    }
+
+    fn resolve_project(files: &[(&str, &str)]) -> ResolvedProject {
+        try_resolve_project(files).unwrap()
+    }
+
+    #[test]
+    fn resolves_metadata_declarations_and_all_usages_across_modules() {
+        let project = resolve_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\n\
+                 import app.meta.{Route, Inject}\n\
+                 @Route(path = \"/type\") public type Config {\n\
+                     @Route(path = \"/field\") value: String\n\
+                 }\n\
+                 @Route(path = \"/contract\") contract Api {\n\
+                     @Route(path = \"/contract method\") fun current(): String\n\
+                 }\n\
+                 @Route(path = \"/extend\") extend type Config {\n\
+                     @Inject init(@Inject value: String, @Inject other: String) {\n\
+                         self.value = value\n\
+                     }\n\
+                     @Route(path = \"/method\") fun load(): String = self.value\n\
+                 }\n\
+                 @Route(path = \"/function\") fun run(@Inject value: String): String = value",
+            ),
+            (
+                "app/meta/Metadata.lynx",
+                "package app.meta\n\
+                 public metadata Route targets[Type, TypeField, Contract, ContractMethod, ExtendType, ExtendTypeMethod, Method] { path: String }\n\
+                 public metadata Inject targets[Initializer, Parameter] {}\n\
+                 private metadata Hidden targets[Type] {}",
+            ),
+        ]);
+
+        assert!(project.declarations.iter().any(|declaration| {
+            declaration.canonical == "app.meta.Route"
+                && declaration.kind == super::DeclarationKind::Metadata
+        }));
+        assert!(project.declarations.iter().any(|declaration| {
+            declaration.canonical == "app.meta.Inject"
+                && declaration.kind == super::DeclarationKind::Metadata
+        }));
+        assert!(project.statements.iter().any(|statement| matches!(
+            statement,
+            Statement::Metadata { name, .. } if name == "app.meta.Route"
+        )));
+
+        let Statement::Type {
+            metadata, fields, ..
+        } = project
+            .statements
+            .iter()
+            .find(|statement| matches!(statement, Statement::Type { .. }))
+            .unwrap()
+        else {
+            unreachable!();
+        };
+        assert_eq!(metadata[0].name, "app.meta.Route");
+        assert_eq!(fields[0].metadata[0].name, "app.meta.Route");
+
+        let Statement::Contract {
+            metadata, methods, ..
+        } = project
+            .statements
+            .iter()
+            .find(|statement| matches!(statement, Statement::Contract { .. }))
+            .unwrap()
+        else {
+            unreachable!();
+        };
+        assert_eq!(metadata[0].name, "app.meta.Route");
+        assert_eq!(methods[0].metadata[0].name, "app.meta.Route");
+
+        let Statement::ExtendType {
+            metadata,
+            initializer: Some(initializer),
+            methods,
+            ..
+        } = project
+            .statements
+            .iter()
+            .find(|statement| matches!(statement, Statement::ExtendType { .. }))
+            .unwrap()
+        else {
+            unreachable!();
+        };
+        assert_eq!(metadata[0].name, "app.meta.Route");
+        assert_eq!(initializer.metadata[0].name, "app.meta.Inject");
+        assert!(
+            initializer
+                .parameters
+                .iter()
+                .all(|parameter| parameter.metadata[0].name == "app.meta.Inject")
+        );
+        assert_eq!(methods[0].metadata[0].name, "app.meta.Route");
+
+        let Statement::Function {
+            metadata,
+            parameters,
+            ..
+        } = project
+            .statements
+            .iter()
+            .find(|statement| matches!(statement, Statement::Function { .. }))
+            .unwrap()
+        else {
+            unreachable!();
+        };
+        assert_eq!(metadata[0].name, "app.meta.Route");
+        assert_eq!(parameters[0].metadata[0].name, "app.meta.Inject");
+        assert!(
+            !project
+                .runtime_references
+                .iter()
+                .any(|(_, name)| name.starts_with("app.meta."))
+        );
+    }
+
+    #[test]
+    fn rejects_import_of_private_metadata() {
+        let error = match try_resolve_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\nimport app.meta.Secret\n@Secret type Main",
+            ),
+            (
+                "app/meta/Metadata.lynx",
+                "package app.meta\nprivate metadata Secret targets[Type] {}",
+            ),
+        ]) {
+            Ok(_) => panic!("private metadata import unexpectedly succeeded"),
+            Err(error) => error,
+        };
+        assert!(error.contains("no public declaration `Secret` in package `app.meta`"));
+    }
+
+    #[test]
+    fn allows_same_metadata_name_in_different_packages() {
+        let project = resolve_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\n\
+                 import app.first.Route\n\
+                 import app.second.Other\n\
+                 @Route type Main",
+            ),
+            (
+                "app/first/Metadata.lynx",
+                "package app.first\npublic metadata Route targets[Type] {}",
+            ),
+            (
+                "app/second/Metadata.lynx",
+                "package app.second\n\
+                 public metadata Route targets[Type] {}\n\
+                 public metadata Other targets[] {}",
+            ),
+        ]);
+
+        let Statement::Type { metadata, .. } = project
+            .statements
+            .iter()
+            .find(|statement| matches!(statement, Statement::Type { .. }))
+            .unwrap()
+        else {
+            unreachable!();
+        };
+        assert_eq!(metadata[0].name, "app.first.Route");
+        for name in ["app.first.Route", "app.second.Route"] {
+            assert!(project.statements.iter().any(|statement| matches!(
+                statement,
+                Statement::Metadata { name: declaration, .. } if declaration == name
+            )));
+        }
     }
 
     #[test]
