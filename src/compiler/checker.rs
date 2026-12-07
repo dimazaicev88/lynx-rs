@@ -6,6 +6,7 @@ use super::ast::{
     TypeMethod, TypeParameter, Visibility, extension_setter_symbol, extension_symbol,
 };
 use super::error::CompileError;
+use super::metadata::{CheckedMetadata, MetadataNodeId, MetadataTable, MetadataValue};
 
 #[derive(Clone)]
 struct CallableParameter {
@@ -123,6 +124,7 @@ pub(crate) struct Checker {
     pub(crate) extension_calls: HashMap<(usize, usize, usize), String>,
     pub(crate) extension_getters: HashMap<(usize, usize, usize), String>,
     pub(crate) extension_setters: HashMap<(usize, usize, usize), String>,
+    pub(crate) metadata_table: MetadataTable,
     visible_extensions: HashSet<(usize, usize, String)>,
     current_module: usize,
     loop_depth: usize,
@@ -148,6 +150,7 @@ impl Checker {
             extension_calls: HashMap::new(),
             extension_getters: HashMap::new(),
             extension_setters: HashMap::new(),
+            metadata_table: MetadataTable::default(),
             visible_extensions: HashSet::new(),
             current_module: 0,
             loop_depth: 0,
@@ -1047,23 +1050,43 @@ impl Checker {
         Ok(())
     }
 
-    fn check_metadata_statement(&self, statement: &Statement) -> Result<(), CompileError> {
+    fn check_metadata_statement(&mut self, statement: &Statement) -> Result<(), CompileError> {
         match statement {
             Statement::Type {
-                metadata, fields, ..
+                metadata,
+                fields,
+                module,
+                line,
+                column,
+                ..
             } => {
-                self.check_metadata_usages(metadata, MetadataTarget::Type)?;
+                self.check_metadata_usages(
+                    metadata,
+                    MetadataTarget::Type,
+                    (*module, *line, *column),
+                )?;
                 for field in fields {
-                    self.check_metadata_usages(&field.metadata, MetadataTarget::TypeField)?;
+                    self.check_metadata_usages(
+                        &field.metadata,
+                        MetadataTarget::TypeField,
+                        (*module, field.line, field.column),
+                    )?;
                 }
             }
             Statement::Contract {
                 metadata,
                 properties,
                 methods,
+                module,
+                line,
+                column,
                 ..
             } => {
-                self.check_metadata_usages(metadata, MetadataTarget::Contract)?;
+                self.check_metadata_usages(
+                    metadata,
+                    MetadataTarget::Contract,
+                    (*module, *line, *column),
+                )?;
                 for property in properties {
                     if let Some(usage) = property.metadata.first() {
                         return Err(CompileError::new(
@@ -1074,30 +1097,52 @@ impl Checker {
                     }
                 }
                 for method in methods {
-                    self.check_metadata_usages(&method.metadata, MetadataTarget::ContractMethod)?;
-                    self.check_metadata_parameters(&method.parameters)?;
+                    self.check_metadata_usages(
+                        &method.metadata,
+                        MetadataTarget::ContractMethod,
+                        (*module, method.line, method.column),
+                    )?;
+                    self.check_metadata_parameters(*module, &method.parameters)?;
                 }
             }
             Statement::ExtendType {
                 metadata,
                 initializer,
                 methods,
+                module,
+                line,
+                column,
                 ..
             } => {
-                self.check_metadata_usages(metadata, MetadataTarget::ExtendType)?;
+                self.check_metadata_usages(
+                    metadata,
+                    MetadataTarget::ExtendType,
+                    (*module, *line, *column),
+                )?;
                 if let Some(initializer) = initializer {
-                    self.check_metadata_usages(&initializer.metadata, MetadataTarget::Initializer)?;
-                    self.check_metadata_parameters(&initializer.parameters)?;
+                    self.check_metadata_usages(
+                        &initializer.metadata,
+                        MetadataTarget::Initializer,
+                        (*module, initializer.line, initializer.column),
+                    )?;
+                    self.check_metadata_parameters(*module, &initializer.parameters)?;
                 }
                 for method in methods {
-                    self.check_metadata_usages(&method.metadata, MetadataTarget::ExtendTypeMethod)?;
-                    self.check_metadata_parameters(&method.parameters)?;
+                    self.check_metadata_usages(
+                        &method.metadata,
+                        MetadataTarget::ExtendTypeMethod,
+                        (*module, method.line, method.column),
+                    )?;
+                    self.check_metadata_parameters(*module, &method.parameters)?;
                 }
             }
             Statement::Function {
                 metadata,
                 receiver,
                 parameters,
+                module,
+                line,
+                column,
                 ..
             } => {
                 if receiver.is_some() && !metadata.is_empty() {
@@ -1108,26 +1153,39 @@ impl Checker {
                     ));
                 }
                 if receiver.is_none() {
-                    self.check_metadata_usages(metadata, MetadataTarget::Method)?;
+                    self.check_metadata_usages(
+                        metadata,
+                        MetadataTarget::Method,
+                        (*module, *line, *column),
+                    )?;
                 }
-                self.check_metadata_parameters(parameters)?;
+                self.check_metadata_parameters(*module, parameters)?;
             }
             _ => {}
         }
         Ok(())
     }
 
-    fn check_metadata_parameters(&self, parameters: &[Parameter]) -> Result<(), CompileError> {
+    fn check_metadata_parameters(
+        &mut self,
+        module: usize,
+        parameters: &[Parameter],
+    ) -> Result<(), CompileError> {
         for parameter in parameters {
-            self.check_metadata_usages(&parameter.metadata, MetadataTarget::Parameter)?;
+            self.check_metadata_usages(
+                &parameter.metadata,
+                MetadataTarget::Parameter,
+                (module, parameter.line, parameter.column),
+            )?;
         }
         Ok(())
     }
 
     fn check_metadata_usages(
-        &self,
+        &mut self,
         usages: &[MetadataUsage],
         target: MetadataTarget,
+        node: MetadataNodeId,
     ) -> Result<(), CompileError> {
         let mut applied = HashSet::new();
         for usage in usages {
@@ -1155,17 +1213,18 @@ impl Checker {
                     usage.column,
                 ));
             }
-            self.check_metadata_arguments(usage, &schema)?;
+            let metadata = self.normalize_metadata_arguments(usage, &schema)?;
+            self.metadata_table.insert(node, metadata);
         }
         Ok(())
     }
 
-    fn check_metadata_arguments(
+    fn normalize_metadata_arguments(
         &self,
         usage: &MetadataUsage,
         schema: &MetadataInfo,
-    ) -> Result<(), CompileError> {
-        let mut assigned = vec![false; schema.parameters.len()];
+    ) -> Result<CheckedMetadata, CompileError> {
+        let mut values: Vec<Option<MetadataValue>> = vec![None; schema.parameters.len()];
         let mut positional_index = 0;
         let mut has_named = false;
         for argument in &usage.arguments {
@@ -1202,7 +1261,7 @@ impl Checker {
                 positional_index += 1;
                 index
             };
-            if assigned[index] {
+            if values[index].is_some() {
                 return Err(CompileError::new(
                     format!(
                         "parameter `{}` is passed more than once",
@@ -1213,10 +1272,13 @@ impl Checker {
                 ));
             }
             validate_metadata_constant(&argument.value, &schema.parameters[index].ty)?;
-            assigned[index] = true;
+            values[index] = Some(normalize_metadata_value(&argument.value));
         }
-        for (parameter, assigned) in schema.parameters.iter().zip(assigned) {
-            if !assigned && parameter.default.is_none() {
+        for (index, parameter) in schema.parameters.iter().enumerate() {
+            if values[index].is_some() {
+                continue;
+            }
+            let Some(default) = &parameter.default else {
                 return Err(CompileError::new(
                     format!(
                         "missing argument for parameter `{}` of metadata `{}`",
@@ -1225,9 +1287,21 @@ impl Checker {
                     usage.line,
                     usage.column,
                 ));
-            }
+            };
+            values[index] = Some(normalize_metadata_value(default));
         }
-        Ok(())
+        Ok(CheckedMetadata::new(
+            usage.name.clone(),
+            schema
+                .parameters
+                .iter()
+                .map(|parameter| parameter.name.clone())
+                .collect(),
+            values
+                .into_iter()
+                .map(|value| value.expect("all checked metadata arguments must have values"))
+                .collect(),
+        ))
     }
 
     fn check_contract(&mut self, statement: &Statement) -> Result<(), CompileError> {
@@ -5302,6 +5376,25 @@ fn validate_metadata_parameter_type(parameter: &Parameter) -> Result<(), Compile
             parameter.line,
             parameter.column,
         ))
+    }
+}
+
+fn normalize_metadata_value(expression: &Expr) -> MetadataValue {
+    match &expression.kind {
+        ExprKind::Number(value) => MetadataValue::Number(value.clone()),
+        ExprKind::String(value) => MetadataValue::String(value[1..value.len() - 1].to_string()),
+        ExprKind::Boolean(value) => MetadataValue::Boolean(*value),
+        ExprKind::Null => MetadataValue::Null,
+        ExprKind::Unary { operator, value } => {
+            let ExprKind::Number(number) = &value.kind else {
+                unreachable!();
+            };
+            MetadataValue::Number(format!("{operator}{number}"))
+        }
+        ExprKind::Array(elements) => {
+            MetadataValue::Array(elements.iter().map(normalize_metadata_value).collect())
+        }
+        _ => unreachable!(),
     }
 }
 

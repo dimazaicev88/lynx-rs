@@ -6,6 +6,7 @@ mod checker;
 mod error;
 mod generator;
 mod lexer;
+mod metadata;
 mod parser;
 mod project;
 
@@ -46,6 +47,7 @@ pub fn transpile(source: &str) -> Result<String, CompileError> {
         checker.extension_calls,
         checker.extension_getters,
         checker.extension_setters,
+        checker.metadata_table,
     )
     .generate(&program))
 }
@@ -117,6 +119,7 @@ pub fn transpile_project(entry: &Path) -> Result<ProjectOutput, String> {
             checker.extension_calls.clone(),
             checker.extension_getters.clone(),
             checker.extension_setters.clone(),
+            checker.metadata_table.clone(),
         )
         .generate_module(&project.statements, &module.statements);
         output.push(ProjectModuleOutput {
@@ -1884,24 +1887,90 @@ mod tests {
     }
 
     #[test]
-    fn supports_all_metadata_targets_and_erases_annotations() {
+    fn erases_all_compile_time_metadata_targets_without_changing_signatures() {
         let source = "metadata Marker targets[Type, TypeField, Contract, ContractMethod, ExtendType, ExtendTypeMethod, Initializer, Parameter, Method] { name: String = \"default\" }\n\
                       @Marker type User { @Marker value: String }\n\
                       @Marker contract Named { @Marker fun name(): String }\n\
                       @Marker extend type User {\n\
-                          @Marker init(@Marker value: String) { self.value = value }\n\
+                          @Marker init(@Marker value: String, @Marker other: String) { self.value = value }\n\
                           @Marker fun name(@Marker prefix: String): String = prefix + self.value\n\
                       }\n\
                       @Marker fun run(@Marker value: String): String = value\n\
-                      val user = User(\"Lynx\")\n\
+                      val user = User(\"Lynx\", \"unused\")\n\
                       println(user.name(\"user: \"))\n\
                       println(run(\"test\"))";
-        let javascript = transpile(source).unwrap();
-        assert!(javascript.contains("constructor(value)"));
-        assert!(javascript.contains("console.log(user.name(\"user: \"));"));
-        assert!(!javascript.contains("Marker"));
-        assert!(!javascript.contains("metadata"));
-        assert!(!javascript.contains('@'));
+        assert_transpiles(
+            source,
+            concat!(
+                "class User {\n",
+                "    constructor(value, other) {\n",
+                "        this.value = value;\n",
+                "    }\n",
+                "    name(prefix) {\n",
+                "        return prefix + this.value;\n",
+                "    }\n",
+                "}\n",
+                "function run(value) {\n",
+                "    return value;\n",
+                "}\n",
+                "const user = new User(\"Lynx\", \"unused\");\n",
+                "console.log(user.name(\"user: \"));\n",
+                "console.log(run(\"test\"));\n",
+            ),
+        );
+    }
+
+    #[test]
+    fn does_not_emit_imports_for_compile_time_metadata() {
+        let project = compile_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\n\
+                 import app.meta.Route\n\
+                 import app.user.User\n\
+                 @Route(path = \"/main\") type Main\n\
+                 val user = User { name: \"Lynx\" }\n\
+                 println(user.name)",
+            ),
+            (
+                "app/user/User.lynx",
+                "package app.user\n\
+                 import app.meta.Route\n\
+                 @Route(path = \"/type\") public type User {\n\
+                     @Route(path = \"/field\") name: String\n\
+                 }",
+            ),
+            (
+                "app/meta/Metadata.lynx",
+                "package app.meta\n\
+                 public metadata Route targets[Type, TypeField] { path: String }",
+            ),
+        ])
+        .unwrap();
+
+        assert_eq!(
+            project_module(&project, "app/main/Main.js"),
+            concat!(
+                "import { app$user$User } from \"../user/User.js\";\n",
+                "export class app$main$Main {\n",
+                "    constructor() {\n",
+                "    }\n",
+                "}\n",
+                "const user = new app$user$User(\"Lynx\");\n",
+                "console.log(user.name);\n",
+            )
+        );
+        assert_eq!(
+            project_module(&project, "app/user/User.js"),
+            concat!(
+                "export class app$user$User {\n",
+                "    constructor(name) {\n",
+                "        this.name = name;\n",
+                "    }\n",
+                "}\n",
+            )
+        );
+        assert_eq!(project_module(&project, "app/meta/Metadata.js"), "");
     }
 
     #[test]

@@ -6,6 +6,7 @@ use super::ast::{
     Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
     Visibility, extension_setter_symbol, extension_symbol,
 };
+use super::metadata::MetadataTable;
 use super::parser::binary_precedence;
 
 pub(crate) fn js_symbol(name: &str) -> String {
@@ -46,6 +47,8 @@ struct Context {
     extension_calls: HashMap<(usize, usize, usize), String>,
     extension_getters: HashMap<(usize, usize, usize), String>,
     extension_setters: HashMap<(usize, usize, usize), String>,
+    #[allow(dead_code)]
+    metadata_table: MetadataTable,
     extension_parameters: HashMap<String, Vec<Parameter>>,
     extension_self: Cell<bool>,
     export_public: bool,
@@ -63,6 +66,7 @@ impl Generator {
         extension_calls: HashMap<(usize, usize, usize), String>,
         extension_getters: HashMap<(usize, usize, usize), String>,
         extension_setters: HashMap<(usize, usize, usize), String>,
+        metadata_table: MetadataTable,
     ) -> Self {
         Self {
             output: String::new(),
@@ -71,6 +75,7 @@ impl Generator {
                 extension_calls,
                 extension_getters,
                 extension_setters,
+                metadata_table,
                 ..Context::default()
             },
         }
