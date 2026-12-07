@@ -707,7 +707,10 @@ impl Resolver {
                 if let Some(declaration) = self.declaration(module, name)
                     && matches!(
                         declaration.kind,
-                        DeclarationKind::Type | DeclarationKind::Contract | DeclarationKind::Enum
+                        DeclarationKind::Type
+                            | DeclarationKind::Contract
+                            | DeclarationKind::Enum
+                            | DeclarationKind::Metadata
                     )
                 {
                     *name = declaration.canonical;

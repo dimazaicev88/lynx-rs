@@ -103,7 +103,6 @@ struct EnumInfo {
 struct MetadataInfo {
     targets: Vec<MetadataTarget>,
     parameters: Vec<Parameter>,
-    #[allow(dead_code)]
     retained_at_runtime: bool,
 }
 

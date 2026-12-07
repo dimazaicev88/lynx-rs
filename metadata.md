@@ -1,9 +1,8 @@
 # Предложение по метаданным в Lynx
 
 > **Статус:** базовые объявления `metadata`, оператор `@`, нормализация,
-> `MetadataTable` и compile-time обработчик `@Env` реализованы. Сохранение
-> `runtime metadata`, `metadataOf` и описанные ниже reflection-типы пока не
-> реализованы в компиляторе.
+> `MetadataTable`, compile-time обработчик `@Env`, сохранение `runtime metadata`,
+> `metadataOf` и описанные ниже reflection-типы реализованы в компиляторе.
 
 ## Основной подход
 

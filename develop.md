@@ -58,6 +58,7 @@ cargo build --release
 | `src/compiler/checker.rs` | Имена, области видимости, типы, инициализация, ошибки `throws` |
 | `src/compiler/env.rs` | Встроенная схема `core.Env` и варианты `EnvError` |
 | `src/compiler/metadata.rs` | Нормализованные значения метаданных и `MetadataTable` |
+| `src/compiler/reflection.rs` | Имена встроенных типов reflection-дескрипторов |
 | `src/compiler/generator.rs` | Преобразование проверенного AST в JavaScript |
 | `src/compiler/error.rs` | Хранение и форматирование ошибки компиляции |
 | `test.lynx` | Большой ручной пример возможностей языка |
@@ -606,6 +607,20 @@ JavaScript-функции. `extension_symbol` и `extension_setter_symbol` до�
 `process.env`. Определения `EnvError` добавляются лишь в модули с Env-типами. Между
 модулями варианты распознаются по служебной метке `$envError`, поэтому отдельный
 runtime-импорт ошибок не требуется.
+
+Reflection использует отдельные узлы `ExprKind::MetadataOf` и `ExprKind::ReflectionQuery`,
+поэтому `metadataOf`, `get<M>`, `all<M>` и `has<M>` проверяются как compiler-intrinsic
+операции. `Checker` регистрирует статические `TypeInfo`, `ContractInfo`, `ExtensionInfo`,
+`FieldInfo` и `MethodInfo`, проверяет `retained_at_runtime` у схемы и возвращает `M?`,
+`Array<M>` или `Boolean`. Resolver канонизирует схемы как в аргументах intrinsic, так и в
+обычных аннотациях типов; само обращение `metadataOf(Type)` не создаёт runtime-ссылки на
+класс или схему.
+
+Генератор создаёт `$descriptor` непосредственно в месте `metadataOf` и включает только
+схемы, реально встреченные в reflection-запросах. Общего реестра проекта нет. Контракты и
+каждый блок `extend type` получают независимые дескрипторы без искусственных классов.
+Значения читаются только из `MetadataTable` конкретного узла, поэтому метаданные контрактов
+и базовых объявлений автоматически не наследуются.
 
 ## 9. Генератор JavaScript
 

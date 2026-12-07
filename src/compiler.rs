@@ -281,6 +281,14 @@ mod tests {
 
     fn assert_node_output(source: &str, variables: &[(&str, &str)], expected_stdout: &str) {
         let javascript = transpile(source).unwrap();
+        assert_javascript_node_output(&javascript, variables, expected_stdout);
+    }
+
+    fn assert_javascript_node_output(
+        javascript: &str,
+        variables: &[(&str, &str)],
+        expected_stdout: &str,
+    ) {
         let mut command = Command::new("node");
         command
             .stdin(Stdio::piped())
@@ -2034,6 +2042,172 @@ mod tests {
             source,
             "class User {\n    constructor() {\n    }\n}\nconst user = new User();\n",
         );
+    }
+
+    #[test]
+    fn runs_runtime_reflection_for_types_fields_and_extensions_in_node() {
+        let source = "runtime metadata Route targets[Type, TypeField, ExtendType, ExtendTypeMethod] { path: String }\n\
+                      runtime metadata Flag targets[Type, TypeField, ExtendType, ExtendTypeMethod] {}\n\
+                      @Route(\"/type\") type Config { @Route(\"/field\") host: String }\n\
+                      @Route(\"/extension\") extend type Config { @Route(\"/method\") fun load(): String = self.host }\n\
+                      val info: TypeInfo = metadataOf(Config)\n\
+                      val route: Route? = info.get<Route>()\n\
+                      if route != null { println(route.path) }\n\
+                      val routes: Array<Route> = info.all<Route>()\n\
+                      println(routes.length)\n\
+                      println(info.has<Route>())\n\
+                      println(info.get<Flag>() == null)\n\
+                      println(info.all<Flag>().length)\n\
+                      println(info.has<Flag>())\n\
+                      val field: FieldInfo? = info.field(\"host\")\n\
+                      if field != null {\n\
+                          println(field.name)\n\
+                          val fieldRoute = field.get<Route>()\n\
+                          if fieldRoute != null { println(fieldRoute.path) }\n\
+                      }\n\
+                      println(info.field(\"missing\") == null)\n\
+                      val extension: ExtensionInfo? = info.extensions[0]\n\
+                      if extension != null {\n\
+                          val extensionRoute = extension.get<Route>()\n\
+                          if extensionRoute != null { println(extensionRoute.path) }\n\
+                          val method: MethodInfo? = extension.method(\"load\")\n\
+                          if method != null {\n\
+                              println(method.name)\n\
+                              val methodRoute = method.get<Route>()\n\
+                              if methodRoute != null { println(methodRoute.path) }\n\
+                          }\n\
+                          println(extension.method(\"missing\") == null)\n\
+                      }";
+        assert_node_output(
+            source,
+            &[],
+            "/type\n1\ntrue\ntrue\n0\nfalse\nhost\n/field\ntrue\n/extension\nload\n/method\ntrue\n",
+        );
+    }
+
+    #[test]
+    fn keeps_contract_implementation_and_extension_metadata_independent() {
+        let source = "runtime metadata Route targets[Type, Contract, ContractMethod, ExtendType, ExtendTypeMethod] { path: String }\n\
+                      @Route(\"/contract\") contract Named { @Route(\"/contract-method\") fun name(): String }\n\
+                      type User { name: String }\n\
+                      extend type User : Named { @Route(\"/implementation\") fun name(): String = self.name }\n\
+                      @Route(\"/request\") extend type User { @Route(\"/load\") fun load(): String = self.name }\n\
+                      val typeInfo = metadataOf(User)\n\
+                      println(typeInfo.has<Route>())\n\
+                      val implementation = typeInfo.extensions[0]\n\
+                      if implementation != null {\n\
+                          println(implementation.has<Route>())\n\
+                          val method = implementation.method(\"name\")\n\
+                          if method != null {\n\
+                              val route = method.get<Route>()\n\
+                              if route != null { println(route.path) }\n\
+                          }\n\
+                      }\n\
+                      val request = typeInfo.extensions[1]\n\
+                      if request != null {\n\
+                          val route = request.get<Route>()\n\
+                          if route != null { println(route.path) }\n\
+                      }\n\
+                      val contractInfo: ContractInfo = metadataOf(Named)\n\
+                      val contractRoute = contractInfo.get<Route>()\n\
+                      if contractRoute != null { println(contractRoute.path) }\n\
+                      val contractMethod = contractInfo.method(\"name\")\n\
+                      if contractMethod != null {\n\
+                          val route = contractMethod.get<Route>()\n\
+                          if route != null { println(route.path) }\n\
+                      }";
+        let javascript = transpile(source).unwrap();
+        assert!(!javascript.contains("class Named"));
+        assert_javascript_node_output(
+            &javascript,
+            &[],
+            "false\nfalse\n/implementation\n/request\n/contract\n/contract-method\n",
+        );
+    }
+
+    #[test]
+    fn emits_only_runtime_metadata_used_by_reflection_queries() {
+        let source = "runtime metadata Route targets[Type] { path: String }\n\
+                      runtime metadata Scope targets[Type] { value: String }\n\
+                      runtime metadata Unused targets[Type] { value: String }\n\
+                      @Route(\"/public\") @Scope(\"request\") type Config\n\
+                      println(metadataOf(Config).has<Route>())";
+        let javascript = transpile(source).unwrap();
+        assert!(javascript.contains("\"Route\""));
+        assert!(javascript.contains("/public"));
+        assert!(!javascript.contains("Scope"));
+        assert!(!javascript.contains("request"));
+        assert!(!javascript.contains("Unused"));
+    }
+
+    #[test]
+    fn validates_runtime_reflection_intrinsics() {
+        for (source, message) in [
+            (
+                "metadata Route targets[Type] {}\n@Route type Config\nval route = metadataOf(Config).get<Route>()",
+                "metadata `Route` is not retained at runtime; declare it as `runtime metadata Route`",
+            ),
+            (
+                "type Config\nval route = metadataOf(Config).get<Missing>()",
+                "unknown metadata `Missing`",
+            ),
+            (
+                "runtime metadata Route targets[Type] {}\nval route = 1.get<Route>()",
+                "type `Number` does not support metadata reflection",
+            ),
+            (
+                "type Config\nval info = metadataOf()",
+                "metadataOf expects one positional type or contract argument",
+            ),
+            (
+                "type Config\nval info = metadataOf(Config {})",
+                "metadataOf expects a type or contract name",
+            ),
+            (
+                "val info = metadataOf(Missing)",
+                "metadataOf target `Missing` is not a type or contract",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn supports_typed_runtime_reflection_across_modules_without_metadata_imports() {
+        let project = compile_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\n\
+                 import app.user.User\n\
+                 import app.meta.Route\n\
+                 fun path(route: Route): String = route.path\n\
+                 val info: TypeInfo = metadataOf(User)\n\
+                 val route: Route? = info.get<Route>()\n\
+                 if route != null { println(path(route)) }\n\
+                 val field = info.field(\"name\")\n\
+                 if field != null {\n\
+                     val fieldRoute = field.get<Route>()\n\
+                     if fieldRoute != null { println(path(fieldRoute)) }\n\
+                 }",
+            ),
+            (
+                "app/user/User.lynx",
+                "package app.user\n\
+                 import app.meta.Route\n\
+                 @Route(\"/users\") public type User { @Route(\"/name\") name: String }",
+            ),
+            (
+                "app/meta/Metadata.lynx",
+                "package app.meta\n\
+                 public runtime metadata Route targets[Type, TypeField] { path: String }",
+            ),
+        ])
+        .unwrap();
+        let main = project_module(&project, "app/main/Main.js");
+        assert!(!main.contains("import {"));
+        assert!(main.contains("\"app.meta.Route\""));
+        assert_eq!(project_module(&project, "app/meta/Metadata.js"), "");
+        assert_javascript_node_output(main, &[], "/users\n/name\n");
     }
 
     const ENV_CONFIG_SOURCE: &str = "type Config {\n\

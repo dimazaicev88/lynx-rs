@@ -1421,6 +1421,45 @@ fun loadConfig(): String {
 полностью стираются: runtime-таблицы metadata и reflection в JavaScript не
 добавляются.
 
+### Runtime metadata и reflection
+
+Схема, значения которой нужны программе во время выполнения, объявляется с модификатором
+`runtime`:
+
+```lynx
+runtime metadata Route targets[Type, TypeField] {
+    path: String
+}
+
+@Route("/config")
+type Config {
+    @Route("/host")
+    host: String
+}
+
+val info: TypeInfo = metadataOf(Config)
+val route: Route? = info.get<Route>()
+if route != null {
+    println(route.path)
+}
+
+val field = info.field("host")
+if field != null {
+    println(field.has<Route>())
+}
+```
+
+`metadataOf` принимает имя типа или контракта. Дескрипторы поддерживают типизированные
+intrinsic-операции `get<M>(): M?`, `all<M>(): Array<M>` и `has<M>(): Boolean`. `TypeInfo`
+предоставляет `fields`, `extensions` и `field(name)`; `ContractInfo` и `ExtensionInfo` —
+`methods` и `method(name)`. `FieldInfo` и `MethodInfo` содержат `name`. Поиск члена с
+неизвестным именем возвращает `null`.
+
+Обращение к обычной compile-time схеме через reflection является ошибкой компиляции.
+В JavaScript попадают только значения схем, фактически запрошенных через `get`, `all` или
+`has`; единого реестра проекта и runtime-классов для контрактов не создаётся. Метаданные
+контракта, реализации и разных блоков `extend type` не наследуются и не объединяются.
+
 ## Стандартная библиотека
 
 Минимальная стандартная библиотека доступна без импорта:
