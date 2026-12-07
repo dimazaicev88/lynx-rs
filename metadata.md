@@ -1,8 +1,9 @@
 # Предложение по метаданным в Lynx
 
-> **Статус:** планируемый функционал. Объявления `metadata`, `runtime metadata`,
-> оператор `@`, `metadataOf` и описанные ниже reflection-типы пока не реализованы
-> в компиляторе.
+> **Статус:** базовые объявления `metadata`, оператор `@`, нормализация,
+> `MetadataTable` и compile-time обработчик `@Env` реализованы. Сохранение
+> `runtime metadata`, `metadataOf` и описанные ниже reflection-типы пока не
+> реализованы в компиляторе.
 
 ## Основной подход
 
@@ -381,6 +382,16 @@ static fromEnv() {
     return new Config(dbHost, dbPassword);
 }
 ```
+
+Метод имеет результат `Config` и декларирует `throws { EnvError }`. Поддерживаются
+поля `String`, `Number`, `Boolean` и их nullable-варианты. Nullable-поле по умолчанию
+optional и получает `null` при отсутствии переменной. Default поля используется вместо
+ошибки отсутствия. Для non-nullable поля `required = false` допускается только при
+наличии default; отсутствие обязательного значения приводит к `EnvError.Missing`.
+
+Значения `Number` преобразуются через JavaScript `Number` и должны быть непустыми и
+конечными, иначе возникает `EnvError.InvalidNumber`. Boolean принимает только строки
+`"true"` и `"false"`, иначе возникает `EnvError.InvalidBoolean`.
 
 Runtime-таблица метаданных для этого не нужна. Обращения к `process.env`
 генерируются напрямую, каждая переменная читается один раз, reflection в итоговом

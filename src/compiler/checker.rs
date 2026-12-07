@@ -2,11 +2,14 @@ use std::collections::{HashMap, HashSet};
 
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
-    MetadataTarget, MetadataUsage, Parameter, Pattern, Statement, Type, TypeField, TypeInitializer,
-    TypeMethod, TypeParameter, Visibility, extension_setter_symbol, extension_symbol,
+    MetadataTarget, MetadataUsage, Parameter, Pattern, ReflectionOperation, Statement, Type,
+    TypeField, TypeInitializer, TypeMethod, TypeParameter, Visibility, extension_setter_symbol,
+    extension_symbol,
 };
+use super::env;
 use super::error::CompileError;
 use super::metadata::{CheckedMetadata, MetadataNodeId, MetadataTable, MetadataValue};
+use super::reflection;
 
 #[derive(Clone)]
 struct CallableParameter {
@@ -125,6 +128,7 @@ pub(crate) struct Checker {
     pub(crate) extension_getters: HashMap<(usize, usize, usize), String>,
     pub(crate) extension_setters: HashMap<(usize, usize, usize), String>,
     pub(crate) metadata_table: MetadataTable,
+    pub(crate) runtime_metadata_queries: HashSet<String>,
     visible_extensions: HashSet<(usize, usize, String)>,
     current_module: usize,
     loop_depth: usize,
@@ -151,6 +155,7 @@ impl Checker {
             extension_getters: HashMap::new(),
             extension_setters: HashMap::new(),
             metadata_table: MetadataTable::default(),
+            runtime_metadata_queries: HashSet::new(),
             visible_extensions: HashSet::new(),
             current_module: 0,
             loop_depth: 0,
@@ -162,6 +167,32 @@ impl Checker {
             in_initializer: false,
             type_parameters: HashMap::new(),
         };
+        checker.metadata_schemas.insert(
+            env::ENV_SCHEMA.to_string(),
+            MetadataInfo {
+                targets: vec![MetadataTarget::TypeField],
+                parameters: env::parameters(),
+                retained_at_runtime: false,
+            },
+        );
+        checker.enums.insert(
+            env::ENV_ERROR.to_string(),
+            EnumInfo {
+                type_parameters: Vec::new(),
+                variants: env::error_variants(),
+            },
+        );
+        for name in [
+            reflection::TYPE_INFO,
+            reflection::CONTRACT_INFO,
+            reflection::EXTENSION_INFO,
+            reflection::FIELD_INFO,
+            reflection::METHOD_INFO,
+        ] {
+            checker
+                .types
+                .insert(name.to_string(), reflection_descriptor(name));
+        }
         for (name, result) in [("println", Type::Void), ("toString", Type::String)] {
             let callable = Callable {
                 parameters: vec![CallableParameter {
@@ -667,6 +698,8 @@ impl Checker {
             self.current_module = statement_module(statement);
             self.check_metadata_statement(statement)?;
         }
+
+        self.register_env_methods(statements)?;
 
         for statement in statements {
             self.current_module = statement_module(statement);
@@ -1196,7 +1229,13 @@ impl Checker {
                     usage.column,
                 ));
             }
-            let Some(schema) = self.metadata_schemas.get(&usage.name).cloned() else {
+            let schema_name =
+                if usage.name == "Env" && !self.metadata_schemas.contains_key(&usage.name) {
+                    env::ENV_SCHEMA
+                } else {
+                    usage.name.as_str()
+                };
+            let Some(schema) = self.metadata_schemas.get(schema_name).cloned() else {
                 return Err(CompileError::new(
                     format!("unknown metadata `{}`", usage.name),
                     usage.line,
@@ -1213,7 +1252,7 @@ impl Checker {
                     usage.column,
                 ));
             }
-            let metadata = self.normalize_metadata_arguments(usage, &schema)?;
+            let metadata = self.normalize_metadata_arguments(usage, schema_name, &schema)?;
             self.metadata_table.insert(node, metadata);
         }
         Ok(())
@@ -1222,6 +1261,7 @@ impl Checker {
     fn normalize_metadata_arguments(
         &self,
         usage: &MetadataUsage,
+        canonical_name: &str,
         schema: &MetadataInfo,
     ) -> Result<CheckedMetadata, CompileError> {
         let mut values: Vec<Option<MetadataValue>> = vec![None; schema.parameters.len()];
@@ -1291,7 +1331,7 @@ impl Checker {
             values[index] = Some(normalize_metadata_value(default));
         }
         Ok(CheckedMetadata::new(
-            usage.name.clone(),
+            canonical_name.to_string(),
             schema
                 .parameters
                 .iter()
@@ -1302,6 +1342,144 @@ impl Checker {
                 .map(|value| value.expect("all checked metadata arguments must have values"))
                 .collect(),
         ))
+    }
+
+    fn register_env_methods(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
+        for statement in statements {
+            self.current_module = statement_module(statement);
+            let Statement::Type {
+                name,
+                type_parameters,
+                fields,
+                module,
+                line,
+                column,
+                ..
+            } = statement
+            else {
+                continue;
+            };
+            let has_env = fields.iter().any(|field| {
+                self.metadata_table
+                    .get((*module, field.line, field.column), env::ENV_SCHEMA)
+                    .is_some()
+            });
+            if !has_env {
+                continue;
+            }
+            let info = self.types.get(name).unwrap().clone();
+            if info.methods.contains_key(env::FROM_ENV) {
+                return Err(CompileError::new(
+                    format!(
+                        "method `{}` is already declared for type `{name}`",
+                        env::FROM_ENV
+                    ),
+                    *line,
+                    *column,
+                ));
+            }
+            for field in fields {
+                let Some(metadata) = self
+                    .metadata_table
+                    .get((*module, field.line, field.column), env::ENV_SCHEMA)
+                else {
+                    continue;
+                };
+                let value_type = match &field.ty {
+                    Type::Nullable(inner) => inner.as_ref(),
+                    other => other,
+                };
+                if !matches!(value_type, Type::String | Type::Number | Type::Boolean) {
+                    return Err(CompileError::new(
+                        format!(
+                            "field `{}.{}` has unsupported @Env type `{}`; expected String, Number, Boolean, or a nullable variant",
+                            name, field.name, field.ty
+                        ),
+                        field.line,
+                        field.column,
+                    ));
+                }
+                if !metadata.boolean("required")
+                    && field.default.is_none()
+                    && !matches!(field.ty, Type::Nullable(_))
+                {
+                    return Err(CompileError::new(
+                        format!(
+                            "optional @Env field `{}.{}` must be nullable or have a default value",
+                            name, field.name
+                        ),
+                        field.line,
+                        field.column,
+                    ));
+                }
+            }
+            if let Some(initializer) = &info.initializer {
+                for parameter in &initializer.parameters {
+                    let field = fields.iter().find(|field| field.name == parameter.name);
+                    let has_env_value = field.is_some_and(|field| {
+                        self.metadata_table
+                            .get((*module, field.line, field.column), env::ENV_SCHEMA)
+                            .is_some()
+                    });
+                    let has_field_default = field.is_some_and(|field| field.default.is_some());
+                    if !has_env_value && !has_field_default && parameter.default.is_none() {
+                        return Err(CompileError::new(
+                            format!(
+                                "initializer parameter `{}` of `{name}` must have @Env or a default value to generate `{}`",
+                                parameter.name,
+                                env::FROM_ENV
+                            ),
+                            parameter.line,
+                            parameter.column,
+                        ));
+                    }
+                }
+            } else if let Some(field) = fields.iter().find(|field| {
+                field.default.is_none()
+                    && self
+                        .metadata_table
+                        .get((*module, field.line, field.column), env::ENV_SCHEMA)
+                        .is_none()
+            }) {
+                return Err(CompileError::new(
+                    format!(
+                        "field `{}.{}` must have @Env or a default value to generate `{}`",
+                        name,
+                        field.name,
+                        env::FROM_ENV
+                    ),
+                    field.line,
+                    field.column,
+                ));
+            }
+            let method = TypeMethod {
+                name: env::FROM_ENV.to_string(),
+                type_parameters: Vec::new(),
+                parameters: Vec::new(),
+                return_type: Type::Named {
+                    name: name.clone(),
+                    arguments: type_parameters
+                        .iter()
+                        .map(|parameter| Type::Named {
+                            name: parameter.name.clone(),
+                            arguments: Vec::new(),
+                        })
+                        .collect(),
+                },
+                throws: vec![env::error_type()],
+                body: FunctionBody::Abstract,
+                is_static: true,
+                metadata: Vec::new(),
+                line: *line,
+                column: *column,
+            };
+            self.types
+                .get_mut(name)
+                .unwrap()
+                .methods
+                .insert(env::FROM_ENV.to_string(), method);
+        }
+        Ok(())
     }
 
     fn check_contract(&mut self, statement: &Statement) -> Result<(), CompileError> {
@@ -3133,6 +3311,7 @@ impl Checker {
             Type::Array(element) => **element == Type::Unknown,
             Type::Named { name, arguments } => {
                 arguments.is_empty()
+                    && !reflection::is_descriptor(name)
                     && self
                         .types
                         .get(name)
@@ -3276,6 +3455,13 @@ impl Checker {
         expression: &Expr,
         expected: Option<&Type>,
     ) -> Result<Type, CompileError> {
+        if reflection::is_descriptor(type_name) {
+            return Err(CompileError::new(
+                format!("reflection descriptor `{type_name}` cannot be constructed"),
+                expression.line,
+                expression.column,
+            ));
+        }
         let Some(info) = self.types.get(type_name).cloned() else {
             return Err(CompileError::new(
                 format!("unknown type `{type_name}`"),
@@ -3900,6 +4086,122 @@ impl Checker {
             },
         );
         Ok(())
+    }
+
+    fn check_metadata_of(
+        &mut self,
+        arguments: &[Argument],
+        expression: &Expr,
+    ) -> Result<Type, CompileError> {
+        if arguments.len() != 1 || arguments[0].name.is_some() {
+            return Err(CompileError::new(
+                "metadataOf expects one positional type or contract argument",
+                expression.line,
+                expression.column,
+            ));
+        }
+        let ExprKind::Variable(name) = &arguments[0].value.kind else {
+            return Err(CompileError::new(
+                "metadataOf expects a type or contract name",
+                arguments[0].value.line,
+                arguments[0].value.column,
+            ));
+        };
+        if self.types.contains_key(name) && !reflection::is_descriptor(name) {
+            Ok(Type::Named {
+                name: reflection::TYPE_INFO.to_string(),
+                arguments: Vec::new(),
+            })
+        } else if self.contracts.contains_key(name) {
+            Ok(Type::Named {
+                name: reflection::CONTRACT_INFO.to_string(),
+                arguments: Vec::new(),
+            })
+        } else {
+            Err(CompileError::new(
+                format!("metadataOf target `{name}` is not a type or contract"),
+                arguments[0].value.line,
+                arguments[0].value.column,
+            ))
+        }
+    }
+
+    fn check_reflection_query(
+        &mut self,
+        target: &Expr,
+        schema: &Type,
+        operation: ReflectionOperation,
+        expression: &Expr,
+    ) -> Result<Type, CompileError> {
+        let target_type = self.check_expression(target, None)?;
+        let Type::Named {
+            name: descriptor, ..
+        } = &target_type
+        else {
+            return Err(CompileError::new(
+                format!("type `{target_type}` does not support metadata reflection"),
+                target.line,
+                target.column,
+            ));
+        };
+        if !reflection::is_descriptor(descriptor) {
+            return Err(CompileError::new(
+                format!("type `{target_type}` does not support metadata reflection"),
+                target.line,
+                target.column,
+            ));
+        }
+        let Type::Named {
+            name: schema_name,
+            arguments,
+        } = schema
+        else {
+            return Err(CompileError::new(
+                "reflection expects a metadata schema type",
+                expression.line,
+                expression.column,
+            ));
+        };
+        if !arguments.is_empty() {
+            return Err(CompileError::new(
+                "generic metadata schemas are not supported",
+                expression.line,
+                expression.column,
+            ));
+        }
+        let schema_name =
+            if schema_name == "Env" && !self.metadata_schemas.contains_key(schema_name) {
+                env::ENV_SCHEMA
+            } else {
+                schema_name.as_str()
+            };
+        let Some(schema) = self.metadata_schemas.get(schema_name) else {
+            return Err(CompileError::new(
+                format!("unknown metadata `{schema_name}`"),
+                expression.line,
+                expression.column,
+            ));
+        };
+        if !schema.retained_at_runtime {
+            return Err(CompileError::new(
+                format!(
+                    "metadata `{schema_name}` is not retained at runtime; declare it as `runtime metadata {schema_name}`"
+                ),
+                expression.line,
+                expression.column,
+            ));
+        }
+        self.runtime_metadata_queries
+            .insert(schema_name.to_string());
+        let schema_type = Type::Named {
+            name: schema_name.to_string(),
+            arguments: Vec::new(),
+        };
+        Ok(match operation {
+            ReflectionOperation::Get => Type::Nullable(Box::new(schema_type)),
+            ReflectionOperation::All => Type::Array(Box::new(schema_type)),
+            ReflectionOperation::Has => Type::Boolean,
+        })
     }
 
     fn check_call(
@@ -4656,6 +4958,12 @@ impl Checker {
             ExprKind::Call { callee, arguments } => {
                 self.check_call(callee, arguments, expression, expected)
             }
+            ExprKind::MetadataOf { arguments } => self.check_metadata_of(arguments, expression),
+            ExprKind::ReflectionQuery {
+                target,
+                schema,
+                operation,
+            } => self.check_reflection_query(target, schema, *operation, expression),
             ExprKind::Lambda {
                 type_parameters,
                 parameters,
@@ -4772,6 +5080,15 @@ impl Checker {
                         .zip(arguments.iter().cloned())
                         .collect();
                     return Ok(resolve_generics(&field.ty, &generic_arguments));
+                }
+                if let Type::Named { name: schema, .. } = &target_type
+                    && let Some(info) = self.metadata_schemas.get(schema)
+                    && let Some(parameter) = info
+                        .parameters
+                        .iter()
+                        .find(|parameter| parameter.name == *name)
+                {
+                    return Ok(parameter.ty.clone());
                 }
                 if matches!(&target_type, Type::Named { name, .. } if self.contracts.contains_key(name))
                 {
@@ -5349,6 +5666,88 @@ fn loop_contains_break(statements: &[Statement]) -> bool {
         Statement::For { .. } | Statement::Function { .. } => false,
         _ => false,
     })
+}
+
+fn reflection_descriptor(name: &str) -> TypeInfo {
+    fn named(name: &str) -> Type {
+        Type::Named {
+            name: name.to_string(),
+            arguments: Vec::new(),
+        }
+    }
+
+    fn field(name: &str, ty: Type) -> TypeField {
+        TypeField {
+            name: name.to_string(),
+            ty,
+            mutable: false,
+            default: None,
+            metadata: Vec::new(),
+            line: 0,
+            column: 0,
+        }
+    }
+
+    fn member_method(name: &str, result: Type) -> TypeMethod {
+        TypeMethod {
+            name: name.to_string(),
+            type_parameters: Vec::new(),
+            parameters: vec![Parameter {
+                name: "name".to_string(),
+                ty: Type::String,
+                default: None,
+                variadic: false,
+                metadata: Vec::new(),
+                line: 0,
+                column: 0,
+            }],
+            return_type: result,
+            throws: Vec::new(),
+            body: FunctionBody::Abstract,
+            is_static: false,
+            metadata: Vec::new(),
+            line: 0,
+            column: 0,
+        }
+    }
+
+    let array = |element| Type::Array(Box::new(element));
+    let nullable = |inner| Type::Nullable(Box::new(inner));
+    let (fields, methods) = match name {
+        reflection::TYPE_INFO => (
+            vec![
+                field("fields", array(named(reflection::FIELD_INFO))),
+                field("extensions", array(named(reflection::EXTENSION_INFO))),
+            ],
+            vec![member_method(
+                "field",
+                nullable(named(reflection::FIELD_INFO)),
+            )],
+        ),
+        reflection::CONTRACT_INFO | reflection::EXTENSION_INFO => (
+            vec![field("methods", array(named(reflection::METHOD_INFO)))],
+            vec![member_method(
+                "method",
+                nullable(named(reflection::METHOD_INFO)),
+            )],
+        ),
+        reflection::FIELD_INFO | reflection::METHOD_INFO => {
+            (vec![field("name", Type::String)], Vec::new())
+        }
+        _ => unreachable!(),
+    };
+    TypeInfo {
+        type_parameters: Vec::new(),
+        fields,
+        initializer: None,
+        has_extension: false,
+        methods: methods
+            .into_iter()
+            .map(|method| (method.name.clone(), method))
+            .collect(),
+        default_methods: HashMap::new(),
+        implemented_contracts: Vec::new(),
+    }
 }
 
 fn validate_metadata_parameter_type(parameter: &Parameter) -> Result<(), CompileError> {

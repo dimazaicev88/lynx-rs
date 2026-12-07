@@ -3,12 +3,14 @@ use std::path::{Path, PathBuf};
 
 mod ast;
 mod checker;
+mod env;
 mod error;
 mod generator;
 mod lexer;
 mod metadata;
 mod parser;
 mod project;
+mod reflection;
 
 pub use error::CompileError;
 
@@ -48,6 +50,7 @@ pub fn transpile(source: &str) -> Result<String, CompileError> {
         checker.extension_getters,
         checker.extension_setters,
         checker.metadata_table,
+        checker.runtime_metadata_queries,
     )
     .generate(&program))
 }
@@ -120,6 +123,7 @@ pub fn transpile_project(entry: &Path) -> Result<ProjectOutput, String> {
             checker.extension_getters.clone(),
             checker.extension_setters.clone(),
             checker.metadata_table.clone(),
+            checker.runtime_metadata_queries.clone(),
         )
         .generate_module(&project.statements, &module.statements);
         output.push(ProjectModuleOutput {
@@ -220,7 +224,9 @@ fn relative_module_path(from: &Path, to: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::{ProjectOutput, transpile, transpile_project};
@@ -271,6 +277,37 @@ mod tests {
             rendered.contains(expected_message),
             "expected error containing `{expected_message}`, got:\n{rendered}"
         );
+    }
+
+    fn assert_node_output(source: &str, variables: &[(&str, &str)], expected_stdout: &str) {
+        let javascript = transpile(source).unwrap();
+        let mut command = Command::new("node");
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for name in ["DB_HOST", "DB_PORT", "DB_PROXY", "DB_DEBUG"] {
+            command.env_remove(name);
+        }
+        for (name, value) in variables {
+            command.env(name, value);
+        }
+        let mut child = command
+            .spawn()
+            .expect("Node.js is required for runtime tests");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(javascript.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "Node.js failed:\n{}\nGenerated JavaScript:\n{javascript}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected_stdout);
     }
 
     #[test]
@@ -1921,6 +1958,17 @@ mod tests {
     }
 
     #[test]
+    fn supports_multiple_metadata_schemas_on_one_declaration() {
+        assert_transpiles(
+            "metadata Route targets[Type] { path: String }\n\
+             metadata Scope targets[Type] { value: String = \"singleton\" }\n\
+             @Route(path = \"/users\") @Scope type User\n\
+             val user = User {}",
+            "class User {\n    constructor() {\n    }\n}\nconst user = new User();\n",
+        );
+    }
+
+    #[test]
     fn does_not_emit_imports_for_compile_time_metadata() {
         let project = compile_project(&[
             (
@@ -1986,6 +2034,135 @@ mod tests {
             source,
             "class User {\n    constructor() {\n    }\n}\nconst user = new User();\n",
         );
+    }
+
+    const ENV_CONFIG_SOURCE: &str = "type Config {\n\
+         @Env(name = \"DB_HOST\") dbHost: String\n\
+         @Env(name = \"DB_PORT\") dbPort: Number = 5432\n\
+         @Env(name = \"DB_PROXY\") proxy: String?\n\
+         @Env(name = \"DB_DEBUG\") debug: Boolean = false\n\
+     }\n\
+     fun describe(): String {\n\
+         try {\n\
+             val config = Config.fromEnv()\n\
+             return config.dbHost + \"|\" + toString(config.dbPort) + \"|\" + toString(config.proxy) + \"|\" + toString(config.debug)\n\
+         } catch (error: EnvError.Missing(variable, field)) {\n\
+             return \"missing:\" + variable + \":\" + field\n\
+         } catch (error: EnvError.InvalidNumber(variable, field, value)) {\n\
+             return \"number:\" + variable + \":\" + field + \":\" + value\n\
+         } catch (error: EnvError.InvalidBoolean(variable, field, value)) {\n\
+             return \"boolean:\" + variable + \":\" + field + \":\" + value\n\
+         }\n\
+     }\n\
+     println(describe())";
+
+    #[test]
+    fn generates_from_env_without_runtime_metadata() {
+        let javascript = transpile(ENV_CONFIG_SOURCE).unwrap();
+        assert!(javascript.contains("static fromEnv()"));
+        assert!(javascript.contains("class EnvError$Missing"));
+        assert!(javascript.contains("class EnvError$InvalidNumber"));
+        assert!(javascript.contains("class EnvError$InvalidBoolean"));
+        for name in ["DB_HOST", "DB_PORT", "DB_PROXY", "DB_DEBUG"] {
+            assert_eq!(
+                javascript
+                    .matches(&format!("process.env[\"{name}\"]"))
+                    .count(),
+                1
+            );
+        }
+        assert!(javascript.contains("proxy = null"));
+        assert!(!javascript.contains("@Env"));
+        assert!(!javascript.contains("core.Env"));
+        assert!(!javascript.contains("metadataOf"));
+    }
+
+    #[test]
+    fn runs_env_success_defaults_and_conversion_errors_in_node() {
+        assert_node_output(
+            ENV_CONFIG_SOURCE,
+            &[
+                ("DB_HOST", "localhost"),
+                ("DB_PORT", "4000"),
+                ("DB_PROXY", "proxy.local"),
+                ("DB_DEBUG", "true"),
+            ],
+            "localhost|4000|proxy.local|true\n",
+        );
+        assert_node_output(
+            ENV_CONFIG_SOURCE,
+            &[("DB_HOST", "localhost")],
+            "localhost|5432|null|false\n",
+        );
+        assert_node_output(ENV_CONFIG_SOURCE, &[], "missing:DB_HOST:Config.dbHost\n");
+        assert_node_output(
+            ENV_CONFIG_SOURCE,
+            &[("DB_HOST", "localhost"), ("DB_PORT", "wrong")],
+            "number:DB_PORT:Config.dbPort:wrong\n",
+        );
+        assert_node_output(
+            ENV_CONFIG_SOURCE,
+            &[("DB_HOST", "localhost"), ("DB_DEBUG", "yes")],
+            "boolean:DB_DEBUG:Config.debug:yes\n",
+        );
+    }
+
+    #[test]
+    fn validates_env_fields_and_generated_method_conflicts() {
+        for (source, message) in [
+            (
+                "type Config { @Env(name = \"VALUES\") values: [String] }",
+                "has unsupported @Env type",
+            ),
+            (
+                "type Config { @Env(name = \"HOST\", required = false) host: String }",
+                "optional @Env field `Config.host` must be nullable or have a default value",
+            ),
+            (
+                "type Config { @Env(name = \"HOST\") host: String, required: String }",
+                "field `Config.required` must have @Env or a default value",
+            ),
+            (
+                "type Config { @Env(name = \"HOST\") host: String }\nextend type Config { static fun fromEnv(): Config = Config { host: \"\" } }",
+                "method `fromEnv` is already declared for type `Config`",
+            ),
+            (
+                "@Env(name = \"HOST\") type Config",
+                "metadata `Env` cannot be applied to target `Type`",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
+    }
+
+    #[test]
+    fn handles_env_errors_across_modules_without_error_imports() {
+        let project = compile_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\n\
+                 import app.config.Config\n\
+                 fun load(): String {\n\
+                     try { return Config.fromEnv().host }\n\
+                     catch (error: EnvError) { return \"error\" }\n\
+                 }\n\
+                 println(load())",
+            ),
+            (
+                "app/config/Config.lynx",
+                "package app.config\n\
+                 public type Config { @Env(name = \"DB_HOST\") host: String }",
+            ),
+        ])
+        .unwrap();
+        let main = project_module(&project, "app/main/Main.js");
+        let config = project_module(&project, "app/config/Config.js");
+        assert!(main.contains("$error?.$envError !== undefined"));
+        assert!(main.contains("app$config$Config.fromEnv()"));
+        assert!(!main.contains("EnvError$"));
+        assert!(!main.contains("EnvError.js"));
+        assert!(config.contains("static fromEnv()"));
+        assert!(config.contains("class EnvError$Missing"));
     }
 
     #[test]

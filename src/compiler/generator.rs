@@ -1,12 +1,13 @@
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::ast::{
     Argument, CatchClause, EnumVariant, EnumVariantFields, Expr, ExprKind, FunctionBody, MatchArm,
-    Parameter, Pattern, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
-    Visibility, extension_setter_symbol, extension_symbol,
+    Parameter, Pattern, ReflectionOperation, Statement, Type, TypeField, TypeInitializer,
+    TypeMethod, TypeParameter, Visibility, extension_setter_symbol, extension_symbol,
 };
-use super::metadata::MetadataTable;
+use super::env;
+use super::metadata::{MetadataNodeId, MetadataTable, MetadataValue};
 use super::parser::binary_precedence;
 
 pub(crate) fn js_symbol(name: &str) -> String {
@@ -23,6 +24,10 @@ pub(crate) fn js_symbol(name: &str) -> String {
 
 const ERROR_HELPER: &str = "function $withError(action, message) {\n    try {\n        return action();\n    } catch (error) {\n        const wrapped = Object.assign(Object.create(Object.getPrototypeOf(error)), error);\n        wrapped.rootCause = error.rootCause ?? error;\n        wrapped.context = error.context === undefined ? [message] : [...error.context, message];\n        throw wrapped;\n    }\n}\n";
 
+const ENV_ERROR_HELPER: &str = "class EnvError$Missing {\n    constructor(variable, field) {\n        this.$tag = 0;\n        this.$envError = 0;\n        this._0 = variable;\n        this._1 = field;\n    }\n}\nclass EnvError$InvalidNumber {\n    constructor(variable, field, value) {\n        this.$tag = 1;\n        this.$envError = 1;\n        this._0 = variable;\n        this._1 = field;\n        this._2 = value;\n    }\n}\nclass EnvError$InvalidBoolean {\n    constructor(variable, field, value) {\n        this.$tag = 2;\n        this.$envError = 2;\n        this._0 = variable;\n        this._1 = field;\n        this._2 = value;\n    }\n}\n";
+
+const REFLECTION_HELPER: &str = "function $descriptor(name, fields, extensions, methods, metadata) {\n    return {\n        name,\n        fields,\n        extensions,\n        methods,\n        metadata,\n        field(name) {\n            return this.fields.find((field) => field.name === name) ?? null;\n        },\n        method(name) {\n            return this.methods.find((method) => method.name === name) ?? null;\n        },\n        get(schema) {\n            const entry = this.metadata.find((entry) => entry[0] === schema);\n            return entry === undefined ? null : entry[1];\n        },\n        all(schema) {\n            return this.metadata.filter((entry) => entry[0] === schema).map((entry) => entry[1]);\n        },\n        has(schema) {\n            return this.metadata.some((entry) => entry[0] === schema);\n        },\n    };\n}\n";
+
 #[derive(Clone)]
 struct ContractDefinition {
     type_parameters: Vec<TypeParameter>,
@@ -33,6 +38,30 @@ struct ContractDefinition {
 #[derive(Clone, Default)]
 struct TypeExtension {
     initializer: Option<TypeInitializer>,
+    methods: Vec<TypeMethod>,
+}
+
+#[derive(Clone)]
+struct ReflectionType {
+    module: usize,
+    line: usize,
+    column: usize,
+    fields: Vec<TypeField>,
+}
+
+#[derive(Clone)]
+struct ReflectionContract {
+    module: usize,
+    line: usize,
+    column: usize,
+    methods: Vec<TypeMethod>,
+}
+
+#[derive(Clone)]
+struct ReflectionExtension {
+    module: usize,
+    line: usize,
+    column: usize,
     methods: Vec<TypeMethod>,
 }
 
@@ -47,12 +76,17 @@ struct Context {
     extension_calls: HashMap<(usize, usize, usize), String>,
     extension_getters: HashMap<(usize, usize, usize), String>,
     extension_setters: HashMap<(usize, usize, usize), String>,
-    #[allow(dead_code)]
     metadata_table: MetadataTable,
+    runtime_metadata_queries: HashSet<String>,
+    reflection_types: HashMap<String, ReflectionType>,
+    reflection_contracts: HashMap<String, ReflectionContract>,
+    reflection_extensions: HashMap<String, Vec<ReflectionExtension>>,
+    reflection_used: Cell<bool>,
     extension_parameters: HashMap<String, Vec<Parameter>>,
     extension_self: Cell<bool>,
     export_public: bool,
     error_helper_used: Cell<bool>,
+    env_error_used: Cell<bool>,
 }
 
 pub(crate) struct Generator {
@@ -67,6 +101,7 @@ impl Generator {
         extension_getters: HashMap<(usize, usize, usize), String>,
         extension_setters: HashMap<(usize, usize, usize), String>,
         metadata_table: MetadataTable,
+        runtime_metadata_queries: HashSet<String>,
     ) -> Self {
         Self {
             output: String::new(),
@@ -76,6 +111,7 @@ impl Generator {
                 extension_getters,
                 extension_setters,
                 metadata_table,
+                runtime_metadata_queries,
                 ..Context::default()
             },
         }
@@ -191,6 +227,66 @@ impl Generator {
                     .insert(format!("{name}.{}", method.name), method.parameters.clone());
             }
         }
+        for statement in statements {
+            match statement {
+                Statement::Type {
+                    name,
+                    fields,
+                    module,
+                    line,
+                    column,
+                    ..
+                } => {
+                    self.context.reflection_types.insert(
+                        name.clone(),
+                        ReflectionType {
+                            module: *module,
+                            line: *line,
+                            column: *column,
+                            fields: fields.clone(),
+                        },
+                    );
+                }
+                Statement::Contract {
+                    name,
+                    methods,
+                    module,
+                    line,
+                    column,
+                    ..
+                } => {
+                    self.context.reflection_contracts.insert(
+                        name.clone(),
+                        ReflectionContract {
+                            module: *module,
+                            line: *line,
+                            column: *column,
+                            methods: methods.clone(),
+                        },
+                    );
+                }
+                Statement::ExtendType {
+                    name,
+                    methods,
+                    module,
+                    line,
+                    column,
+                    ..
+                } => {
+                    self.context
+                        .reflection_extensions
+                        .entry(name.clone())
+                        .or_default()
+                        .push(ReflectionExtension {
+                            module: *module,
+                            line: *line,
+                            column: *column,
+                            methods: methods.clone(),
+                        });
+                }
+                _ => {}
+            }
+        }
         self.context.enums = statements
             .iter()
             .filter_map(|statement| match statement {
@@ -198,11 +294,25 @@ impl Generator {
                 _ => None,
             })
             .collect();
+        self.context
+            .enums
+            .entry(env::ENV_ERROR.to_string())
+            .or_insert_with(env::error_variants);
         self.statements(selected);
-        if self.context.error_helper_used.get() {
-            format!("{ERROR_HELPER}\n{}", self.output)
+        let output = if self.context.reflection_used.get() {
+            format!("{REFLECTION_HELPER}{}", self.output)
         } else {
             self.output
+        };
+        let output = if self.context.env_error_used.get() {
+            format!("{ENV_ERROR_HELPER}{output}")
+        } else {
+            output
+        };
+        if self.context.error_helper_used.get() {
+            format!("{ERROR_HELPER}\n{output}")
+        } else {
+            output
         }
     }
 
@@ -224,8 +334,9 @@ impl Generator {
                 name,
                 fields,
                 visibility,
+                module,
                 ..
-            } => self.type_declaration(name, fields, *visibility),
+            } => self.type_declaration(name, fields, *visibility, *module),
             Statement::Enum {
                 name,
                 variants,
@@ -391,7 +502,13 @@ impl Generator {
         }
     }
 
-    fn type_declaration(&mut self, name: &str, fields: &[TypeField], visibility: Visibility) {
+    fn type_declaration(
+        &mut self,
+        name: &str,
+        fields: &[TypeField],
+        visibility: Visibility,
+        module: usize,
+    ) {
         let padding = "    ".repeat(self.indent);
         let extension = self
             .context
@@ -399,15 +516,24 @@ impl Generator {
             .get(name)
             .cloned()
             .unwrap_or_default();
-        let name = js_symbol(name);
+        let has_env = fields.iter().any(|field| {
+            self.context
+                .metadata_table
+                .get((module, field.line, field.column), env::ENV_SCHEMA)
+                .is_some()
+        });
+        if has_env {
+            self.context.env_error_used.set(true);
+        }
+        let js_name = js_symbol(name);
         let export = if self.context.export_public && visibility == Visibility::Public {
             "export "
         } else {
             ""
         };
         self.output
-            .push_str(&format!("{padding}{export}class {name} {{\n"));
-        if let Some(initializer) = extension.initializer {
+            .push_str(&format!("{padding}{export}class {js_name} {{\n"));
+        if let Some(initializer) = &extension.initializer {
             let parameters = js_parameters(&initializer.parameters, &self.context);
             self.output
                 .push_str(&format!("{padding}    constructor({parameters}) {{\n"));
@@ -447,9 +573,158 @@ impl Generator {
             self.output.push_str(&format!("{padding}    }}\n"));
         }
         self.indent += 1;
+        if has_env {
+            self.generate_from_env_method(
+                name,
+                &js_name,
+                fields,
+                module,
+                extension.initializer.as_ref(),
+            );
+        }
         for method in extension.methods {
             self.type_method(&method);
         }
+        self.indent -= 1;
+        self.output.push_str(&format!("{padding}}}\n"));
+    }
+
+    fn generate_from_env_method(
+        &mut self,
+        name: &str,
+        js_name: &str,
+        fields: &[TypeField],
+        module: usize,
+        initializer: Option<&TypeInitializer>,
+    ) {
+        let padding = "    ".repeat(self.indent);
+        self.output
+            .push_str(&format!("{padding}static {}() {{\n", env::FROM_ENV));
+        self.indent += 1;
+        let display_name = name.rsplit('.').next().unwrap_or(name);
+        for field in fields {
+            let Some(metadata) = self
+                .context
+                .metadata_table
+                .get((module, field.line, field.column), env::ENV_SCHEMA)
+            else {
+                continue;
+            };
+            let padding = "    ".repeat(self.indent);
+            let variable = js_string_literal(metadata.string("name"));
+            let field_path = js_string_literal(&format!("{display_name}.{}", field.name));
+            self.output.push_str(&format!(
+                "{padding}let {} = process.env[{variable}];\n",
+                field.name
+            ));
+            self.output
+                .push_str(&format!("{padding}if ({} === undefined) {{\n", field.name));
+            self.indent += 1;
+            let padding = "    ".repeat(self.indent);
+            if let Some(default) = &field.default {
+                self.output.push_str(&format!(
+                    "{padding}{} = {};\n",
+                    field.name,
+                    expression(default, 0, &self.context)
+                ));
+            } else if metadata.boolean("required") && !matches!(field.ty, Type::Nullable(_)) {
+                self.output.push_str(&format!(
+                    "{padding}throw new EnvError$Missing({variable}, {field_path});\n"
+                ));
+            } else {
+                self.output
+                    .push_str(&format!("{padding}{} = null;\n", field.name));
+            }
+            self.indent -= 1;
+            let value_type = match &field.ty {
+                Type::Nullable(inner) => inner.as_ref(),
+                other => other,
+            };
+            if matches!(value_type, Type::Number | Type::Boolean) {
+                let padding = "    ".repeat(self.indent);
+                self.output.push_str(&format!("{padding}}} else {{\n"));
+                self.indent += 1;
+                let padding = "    ".repeat(self.indent);
+                if matches!(value_type, Type::Number) {
+                    self.output.push_str(&format!(
+                        "{padding}const $number_{0} = Number({0});\n",
+                        field.name
+                    ));
+                    self.output.push_str(&format!(
+                        "{padding}if ({0}.trim() === \"\" || !Number.isFinite($number_{0})) {{\n",
+                        field.name
+                    ));
+                    self.output.push_str(&format!(
+                        "{padding}    throw new EnvError$InvalidNumber({variable}, {field_path}, {});\n",
+                        field.name
+                    ));
+                    self.output.push_str(&format!("{padding}}}\n"));
+                    self.output
+                        .push_str(&format!("{padding}{0} = $number_{0};\n", field.name));
+                } else {
+                    self.output.push_str(&format!(
+                        "{padding}if ({0} !== \"true\" && {0} !== \"false\") {{\n",
+                        field.name
+                    ));
+                    self.output.push_str(&format!(
+                        "{padding}    throw new EnvError$InvalidBoolean({variable}, {field_path}, {});\n",
+                        field.name
+                    ));
+                    self.output.push_str(&format!("{padding}}}\n"));
+                    self.output
+                        .push_str(&format!("{padding}{0} = {0} === \"true\";\n", field.name));
+                }
+                self.indent -= 1;
+            }
+            let padding = "    ".repeat(self.indent);
+            self.output.push_str(&format!("{padding}}}\n"));
+        }
+        let arguments = if let Some(initializer) = initializer {
+            initializer
+                .parameters
+                .iter()
+                .map(|parameter| {
+                    let field = fields.iter().find(|field| field.name == parameter.name);
+                    if let Some(field) = field {
+                        if self
+                            .context
+                            .metadata_table
+                            .get((module, field.line, field.column), env::ENV_SCHEMA)
+                            .is_some()
+                        {
+                            field.name.clone()
+                        } else if let Some(default) = &field.default {
+                            expression(default, 0, &self.context)
+                        } else {
+                            "undefined".to_string()
+                        }
+                    } else {
+                        "undefined".to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+        } else {
+            fields
+                .iter()
+                .map(|field| {
+                    if self
+                        .context
+                        .metadata_table
+                        .get((module, field.line, field.column), env::ENV_SCHEMA)
+                        .is_some()
+                    {
+                        field.name.clone()
+                    } else {
+                        expression(field.default.as_ref().unwrap(), 0, &self.context)
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let padding = "    ".repeat(self.indent);
+        self.output.push_str(&format!(
+            "{padding}return new {js_name}({});\n",
+            arguments.join(", ")
+        ));
         self.indent -= 1;
         self.output.push_str(&format!("{padding}}}\n"));
     }
@@ -824,6 +1099,15 @@ fn resolve_type(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
 }
 
 fn catch_condition(catch: &CatchClause, context: &Context) -> String {
+    if catch.error_type == env::ENV_ERROR {
+        return match &catch.variant {
+            Some(variant) => format!(
+                "$error?.$envError === {}",
+                env::error_variant_tag(variant).unwrap()
+            ),
+            None => "$error?.$envError !== undefined".to_string(),
+        };
+    }
     let variants = context.enums.get(&catch.error_type).unwrap();
     if let Some(variant_name) = &catch.variant {
         let variant = variants
@@ -849,6 +1133,10 @@ fn variant_catch_condition(enum_name: &str, variant: &EnumVariant) -> String {
     } else {
         format!("$error instanceof {name}")
     }
+}
+
+fn js_string_literal(value: &str) -> String {
+    format!("{value:?}")
 }
 
 fn js_parameters(parameters: &[Parameter], context: &Context) -> String {
@@ -1084,6 +1372,27 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
                 call_arguments(arguments, parameters, context)
             )
         }
+        ExprKind::MetadataOf { arguments } => reflection_metadata_of(arguments, context),
+        ExprKind::ReflectionQuery {
+            target,
+            schema,
+            operation,
+        } => {
+            let Type::Named { name: schema, .. } = schema else {
+                unreachable!();
+            };
+            let operation = match operation {
+                ReflectionOperation::Get => "get",
+                ReflectionOperation::All => "all",
+                ReflectionOperation::Has => "has",
+            };
+            format!(
+                "{}.{}({})",
+                expression(target, 8, context),
+                operation,
+                js_string_literal(schema)
+            )
+        }
         ExprKind::Lambda {
             type_parameters: _,
             parameters,
@@ -1133,6 +1442,124 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
             }
             format!("{}.{}", expression(target, 8, context), name)
         }
+    }
+}
+
+fn reflection_metadata_of(arguments: &[Argument], context: &Context) -> String {
+    context.reflection_used.set(true);
+    let ExprKind::Variable(name) = &arguments[0].value.kind else {
+        unreachable!();
+    };
+    if let Some(ty) = context.reflection_types.get(name) {
+        let fields = ty
+            .fields
+            .iter()
+            .map(|field| reflection_member(field, ty.module, context))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let extensions = context
+            .reflection_extensions
+            .get(name)
+            .map(|extensions| {
+                extensions
+                    .iter()
+                    .map(|extension| {
+                        let methods = extension
+                            .methods
+                            .iter()
+                            .map(|method| reflection_method(method, extension.module, context))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        format!(
+                            "$descriptor(null, [], [], [{methods}], {})",
+                            reflection_metadata(
+                                (extension.module, extension.line, extension.column),
+                                context
+                            )
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        format!(
+            "$descriptor(null, [{fields}], [{extensions}], [], {})",
+            reflection_metadata((ty.module, ty.line, ty.column), context)
+        )
+    } else if let Some(contract) = context.reflection_contracts.get(name) {
+        let methods = contract
+            .methods
+            .iter()
+            .map(|method| reflection_method(method, contract.module, context))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "$descriptor(null, [], [], [{methods}], {})",
+            reflection_metadata((contract.module, contract.line, contract.column), context)
+        )
+    } else {
+        unreachable!();
+    }
+}
+
+fn reflection_member(field: &TypeField, module: usize, context: &Context) -> String {
+    format!(
+        "$descriptor({}, [], [], [], {})",
+        js_string_literal(&field.name),
+        reflection_metadata((module, field.line, field.column), context)
+    )
+}
+
+fn reflection_method(method: &TypeMethod, module: usize, context: &Context) -> String {
+    format!(
+        "$descriptor({}, [], [], [], {})",
+        js_string_literal(&method.name),
+        reflection_metadata((module, method.line, method.column), context)
+    )
+}
+
+fn reflection_metadata(node: MetadataNodeId, context: &Context) -> String {
+    let values = context
+        .metadata_table
+        .all(node)
+        .iter()
+        .filter(|metadata| {
+            context
+                .runtime_metadata_queries
+                .contains(metadata.canonical_name())
+        })
+        .map(|metadata| {
+            let values = metadata
+                .entries()
+                .map(|(name, value)| {
+                    format!("{}: {}", js_string_literal(name), reflection_value(value))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "[{}, {{{values}}}]",
+                js_string_literal(metadata.canonical_name())
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("[{values}]")
+}
+
+fn reflection_value(value: &MetadataValue) -> String {
+    match value {
+        MetadataValue::String(value) => js_string_literal(value),
+        MetadataValue::Number(value) => value.clone(),
+        MetadataValue::Boolean(value) => value.to_string(),
+        MetadataValue::Null => "null".to_string(),
+        MetadataValue::Array(values) => format!(
+            "[{}]",
+            values
+                .iter()
+                .map(reflection_value)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 

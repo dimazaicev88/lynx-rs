@@ -41,6 +41,13 @@ impl CheckedMetadata {
         &self.values
     }
 
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (&str, &MetadataValue)> {
+        self.parameter_names
+            .iter()
+            .map(String::as_str)
+            .zip(self.values.iter())
+    }
+
     pub(crate) fn value(&self, name: &str) -> Option<&MetadataValue> {
         self.parameter_names
             .iter()

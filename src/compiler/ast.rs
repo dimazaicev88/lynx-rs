@@ -288,6 +288,13 @@ pub(crate) struct CatchClause {
     pub(crate) column: usize,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReflectionOperation {
+    Get,
+    All,
+    Has,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Expr {
     pub(crate) kind: ExprKind,
@@ -321,6 +328,14 @@ pub(crate) enum ExprKind {
     Call {
         callee: Box<Expr>,
         arguments: Vec<Argument>,
+    },
+    MetadataOf {
+        arguments: Vec<Argument>,
+    },
+    ReflectionQuery {
+        target: Box<Expr>,
+        schema: Type,
+        operation: ReflectionOperation,
     },
     Lambda {
         type_parameters: Vec<TypeParameter>,

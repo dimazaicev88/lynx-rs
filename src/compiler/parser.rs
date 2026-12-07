@@ -1,8 +1,8 @@
 use super::ast::{
     Argument, CatchClause, EnumField, EnumVariant, EnumVariantFields, Expr, ExprKind,
     ExtensionSetter, FunctionBody, MatchArm, MetadataTarget, MetadataUsage, Parameter, Pattern,
-    PatternBinding, Statement, Type, TypeField, TypeInitializer, TypeMethod, TypeParameter,
-    Visibility,
+    PatternBinding, ReflectionOperation, Statement, Type, TypeField, TypeInitializer, TypeMethod,
+    TypeParameter, Visibility,
 };
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
@@ -1535,13 +1535,21 @@ impl Parser {
             } else if self.at("(") {
                 let line = self.current().line;
                 let column = self.current().column;
+                let is_metadata_of = matches!(
+                    &expression.kind,
+                    ExprKind::Variable(name) if name == "metadataOf"
+                );
                 self.advance();
                 let arguments = self.parse_arguments()?;
                 expression = Expr {
                     module: 0,
-                    kind: ExprKind::Call {
-                        callee: Box::new(expression),
-                        arguments,
+                    kind: if is_metadata_of {
+                        ExprKind::MetadataOf { arguments }
+                    } else {
+                        ExprKind::Call {
+                            callee: Box::new(expression),
+                            arguments,
+                        }
                     },
                     line,
                     column,
@@ -1562,17 +1570,47 @@ impl Parser {
                 };
             } else if self.consume(".") {
                 let name = self.expect_identifier()?;
-                let line = expression.line;
-                let column = expression.column;
-                expression = Expr {
-                    module: 0,
-                    kind: ExprKind::Property {
-                        target: Box::new(expression),
-                        name: name.text,
-                    },
-                    line,
-                    column,
+                let operation = if self.at("<") {
+                    match name.text.as_str() {
+                        "get" => Some(ReflectionOperation::Get),
+                        "all" => Some(ReflectionOperation::All),
+                        "has" => Some(ReflectionOperation::Has),
+                        _ => None,
+                    }
+                } else {
+                    None
                 };
+                if let Some(operation) = operation {
+                    self.expect("<")?;
+                    let schema = self.parse_type()?;
+                    self.expect(">")?;
+                    let line = self.current().line;
+                    let column = self.current().column;
+                    self.expect("(")?;
+                    self.expect(")")?;
+                    expression = Expr {
+                        module: 0,
+                        kind: ExprKind::ReflectionQuery {
+                            target: Box::new(expression),
+                            schema,
+                            operation,
+                        },
+                        line,
+                        column,
+                    };
+                } else {
+                    let line = expression.line;
+                    let column = expression.column;
+                    expression = Expr {
+                        module: 0,
+                        kind: ExprKind::Property {
+                            target: Box::new(expression),
+                            name: name.text,
+                        },
+                        line,
+                        column,
+                    };
+                }
             } else if self.consume("?") {
                 let line = expression.line;
                 let column = expression.column;

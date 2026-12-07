@@ -27,6 +27,7 @@ JavaScript. Компилятор `lynxc` написан на Rust: он разб
 - [Контракты](#контракты)
 - [Enum и сопоставление с образцом](#enum-и-сопоставление-с-образцом)
 - [Проверяемые ошибки](#проверяемые-ошибки)
+- [Метаданные и Env](#метаданные-и-env)
 - [Стандартная библиотека](#стандартная-библиотека)
 - [Компиляция в JavaScript](#компиляция-в-javascript)
 - [Пакеты и модули](#пакеты-и-модули)
@@ -1367,6 +1368,59 @@ val parser: (String) -> Number throws { ParseError } = {
 }
 ```
 
+## Метаданные и Env
+
+Встроенная compile-time схема `core.Env` доступна через `@Env` без импорта. Она
+помечает поля типа, для которых компилятор генерирует статический метод `fromEnv()`:
+
+```lynx
+type Config {
+    @Env(name = "DB_HOST")
+    dbHost: String
+
+    @Env(name = "DB_PORT")
+    dbPort: Number = 5432
+
+    @Env(name = "DB_PROXY")
+    proxy: String?
+
+    @Env(name = "DB_DEBUG")
+    debug: Boolean = false
+}
+```
+
+Метод возвращает `Config` и имеет проверяемую ошибку `EnvError`:
+
+```lynx
+fun loadConfig(): String {
+    try {
+        val config = Config.fromEnv()
+        return config.dbHost + ":" + toString(config.dbPort)
+    } catch (error: EnvError.Missing(variable, field)) {
+        return "Missing " + variable + " for " + field
+    } catch (error: EnvError) {
+        return "Invalid environment value"
+    }
+}
+```
+
+Правила чтения:
+
+- `name` задаёт имя переменной `process.env`; каждая переменная читается один раз;
+- non-nullable поле обязательно по умолчанию, `required = false` разрешено только при
+  наличии default;
+- nullable-поле optional и получает `null`, если переменная отсутствует;
+- default поля используется, если переменная отсутствует;
+- `Number` должен быть непустым конечным числом, иначе возникает
+  `EnvError.InvalidNumber`;
+- `Boolean` принимает только строки `"true"` и `"false"`, иначе возникает
+  `EnvError.InvalidBoolean`.
+
+Варианты `Missing`, `InvalidNumber` и `InvalidBoolean` содержат имя переменной и поля;
+ошибки преобразования дополнительно содержат исходное значение. Аннотации и схема
+полностью стираются: runtime-таблицы metadata и reflection в JavaScript не
+добавляются.
+
 ## Стандартная библиотека
 
 Минимальная стандартная библиотека доступна без импорта:
@@ -1604,6 +1658,8 @@ cargo clippy
 | `src/compiler/parser.rs` | Разбор синтаксиса |
 | `src/compiler/ast.rs` | Представление программы и типов |
 | `src/compiler/checker.rs` | Проверка типов и семантики |
+| `src/compiler/metadata.rs` | Нормализованные значения и таблица метаданных |
+| `src/compiler/env.rs` | Встроенные определения Env и `EnvError` |
 | `src/compiler/generator.rs` | Генерация JavaScript |
 | `src/compiler/error.rs` | Диагностика ошибок |
 | `test.lynx` | Расширенный пример возможностей языка |

@@ -56,6 +56,7 @@ cargo build --release
 | `src/compiler/parser.rs` | Построение AST из токенов |
 | `src/compiler/project.rs` | Загрузка файлов, граф пакетов, видимость и разрешение имён |
 | `src/compiler/checker.rs` | Имена, области видимости, типы, инициализация, ошибки `throws` |
+| `src/compiler/env.rs` | Встроенная схема `core.Env` и варианты `EnvError` |
 | `src/compiler/metadata.rs` | Нормализованные значения метаданных и `MetadataTable` |
 | `src/compiler/generator.rs` | Преобразование проверенного AST в JavaScript |
 | `src/compiler/error.rs` | Хранение и форматирование ошибки компиляции |
@@ -597,6 +598,14 @@ JavaScript-функции. `extension_symbol` и `extension_setter_symbol` до�
 Отдельные ключи используются для объявлений, полей, методов, `init` и каждого параметра.
 Сырые `MetadataUsage` остаются в AST для диагностики. Таблица передаётся генератору;
 обычные метаданные не создают runtime-ссылок или JavaScript-кода.
+
+`core.Env` регистрируется как встроенная схема в `Checker`. После нормализации
+`register_env_methods` добавляет типам с `@Env` статическую сигнатуру `fromEnv()` с
+`throws { EnvError }`, поэтому вызовы и `try/catch` проходят обычную проверку типов.
+Генератор читает аргументы только из `MetadataTable` и выводит прямые обращения к
+`process.env`. Определения `EnvError` добавляются лишь в модули с Env-типами. Между
+модулями варианты распознаются по служебной метке `$envError`, поэтому отдельный
+runtime-импорт ошибок не требуется.
 
 ## 9. Генератор JavaScript
 

@@ -772,6 +772,8 @@ impl Resolver {
         for usage in metadata {
             if let Some(declaration) = self.metadata_declaration(module, &usage.name) {
                 usage.name = declaration.canonical;
+            } else if usage.name == "Env" {
+                usage.name = super::env::ENV_SCHEMA.to_string();
             }
             Self::resolve_arguments(self, module, generics, &mut usage.arguments);
         }
@@ -1166,6 +1168,31 @@ impl Resolver {
             ExprKind::Call { callee, arguments } => {
                 self.resolve_expression(module, generics, callee);
                 Self::resolve_arguments(self, module, generics, arguments);
+            }
+            ExprKind::MetadataOf { arguments } => {
+                for argument in arguments {
+                    if let ExprKind::Variable(name) = &mut argument.value.kind
+                        && let Some(declaration) = self.declaration(module, name)
+                        && matches!(
+                            declaration.kind,
+                            DeclarationKind::Type | DeclarationKind::Contract
+                        )
+                    {
+                        *name = declaration.canonical;
+                    } else {
+                        self.resolve_expression(module, generics, &mut argument.value);
+                    }
+                }
+            }
+            ExprKind::ReflectionQuery { target, schema, .. } => {
+                self.resolve_expression(module, generics, target);
+                if let Type::Named { name, .. } = schema {
+                    if let Some(declaration) = self.metadata_declaration(module, name) {
+                        *name = declaration.canonical;
+                    } else if name == "Env" {
+                        *name = super::env::ENV_SCHEMA.to_string();
+                    }
+                }
             }
             ExprKind::Lambda {
                 type_parameters,
