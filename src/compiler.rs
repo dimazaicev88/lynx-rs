@@ -300,9 +300,14 @@ mod tests {
         for (name, value) in variables {
             command.env(name, value);
         }
-        let mut child = command
-            .spawn()
-            .expect("Node.js is required for runtime tests");
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("Node.js not found; skipping runtime test");
+                return;
+            }
+            Err(error) => panic!("failed to start Node.js: {error}"),
+        };
         child
             .stdin
             .take()
@@ -2337,6 +2342,198 @@ mod tests {
         assert!(!main.contains("EnvError.js"));
         assert!(config.contains("static fromEnv()"));
         assert!(config.contains("class EnvError$Missing"));
+    }
+
+    const REFLECTION_SOURCE: &str = "runtime metadata Route targets[Type, TypeField, Contract, ContractMethod, ExtendType, ExtendTypeMethod] {\n\
+         path: String\n\
+         flags: [Boolean] = [true, false]\n\
+     }\n\
+     runtime metadata Missing targets[Type] {}\n\
+     @Route(path = \"/type\") type Config {\n\
+         @Route(path = \"/field\") host: String\n\
+     }\n\
+     @Route(path = \"/extension\") extend type Config {\n\
+         @Route(path = \"/method\") fun load(): String = self.host\n\
+     }\n\
+     @Route(path = \"/contract\") contract Api {\n\
+         @Route(path = \"/contract-method\") fun current(): String\n\
+     }\n\
+     val typeInfo = metadataOf(Config)\n\
+     val typeRoute = typeInfo.get<Route>()\n\
+     if typeRoute != null {\n\
+         println(typeRoute.path)\n\
+         println(toString(typeRoute.flags))\n\
+     }\n\
+     val field = typeInfo.field(\"host\")\n\
+     if field != null {\n\
+         println(toString(field.has<Route>()))\n\
+         val route = field.get<Route>()\n\
+         if route != null { println(route.path) }\n\
+     }\n\
+     val extension = typeInfo.extensions[0]\n\
+     if extension != null {\n\
+         val route = extension.get<Route>()\n\
+         if route != null { println(route.path) }\n\
+         val method = extension.method(\"load\")\n\
+         if method != null {\n\
+             println(toString(method.all<Route>().length))\n\
+             val route = method.get<Route>()\n\
+             if route != null { println(route.path) }\n\
+         }\n\
+     }\n\
+     val contractInfo = metadataOf(Api)\n\
+     val contractRoute = contractInfo.get<Route>()\n\
+     if contractRoute != null { println(contractRoute.path) }\n\
+     val method = contractInfo.method(\"current\")\n\
+     if method != null {\n\
+         val route = method.get<Route>()\n\
+         if route != null { println(route.path) }\n\
+     }\n\
+     println(toString(typeInfo.field(\"missing\")))\n\
+     println(toString(contractInfo.method(\"missing\")))\n\
+     println(toString(typeInfo.get<Missing>()))\n\
+     println(toString(typeInfo.all<Missing>().length))\n\
+     println(toString(typeInfo.has<Missing>()))";
+
+    #[test]
+    fn runs_runtime_metadata_reflection_in_node() {
+        assert_node_output(
+            REFLECTION_SOURCE,
+            &[],
+            concat!(
+                "/type\n",
+                "true,false\n",
+                "true\n",
+                "/field\n",
+                "/extension\n",
+                "1\n",
+                "/method\n",
+                "/contract\n",
+                "/contract-method\n",
+                "null\n",
+                "null\n",
+                "null\n",
+                "0\n",
+                "false\n",
+            ),
+        );
+    }
+
+    #[test]
+    fn keeps_extensions_independent_and_does_not_inherit_contract_metadata() {
+        let source = "runtime metadata Route targets[Type, Contract, ContractMethod, ExtendType, ExtendTypeMethod] { path: String }\n\
+                      @Route(path = \"/contract\") contract Api {\n\
+                          @Route(path = \"/contract-method\") fun current(): String\n\
+                      }\n\
+                      type Impl\n\
+                      @Route(path = \"/first\") extend type Impl { fun first(): Number = 1 }\n\
+                      @Route(path = \"/second\") extend type Impl { fun second(): Number = 2 }\n\
+                      extend type Impl : Api { fun current(): String = \"ok\" }\n\
+                      val info = metadataOf(Impl)\n\
+                      println(toString(info.get<Route>()))\n\
+                      val first = info.extensions[0]\n\
+                      if first != null {\n\
+                          val route = first.get<Route>()\n\
+                          if route != null { println(route.path) }\n\
+                      }\n\
+                      val second = info.extensions[1]\n\
+                      if second != null {\n\
+                          val route = second.get<Route>()\n\
+                          if route != null { println(route.path) }\n\
+                      }\n\
+                      val implementation = info.extensions[2]\n\
+                      if implementation != null {\n\
+                          println(toString(implementation.get<Route>()))\n\
+                          val method = implementation.method(\"current\")\n\
+                          if method != null { println(toString(method.get<Route>())) }\n\
+                      }";
+        assert_node_output(source, &[], "null\n/first\n/second\nnull\nnull\n");
+    }
+
+    #[test]
+    fn emits_only_queried_runtime_metadata_schemas() {
+        let javascript = transpile(
+            "runtime metadata Used targets[Type] { value: String }\n\
+             runtime metadata Unused targets[Type] { value: String }\n\
+             @Used(value = \"yes\") @Unused(value = \"no\") type Config\n\
+             val value = metadataOf(Config).get<Used>()",
+        )
+        .unwrap();
+        assert!(javascript.contains("Used"));
+        assert!(javascript.contains("yes"));
+        assert!(!javascript.contains("Unused"));
+        assert!(!javascript.contains("\"no\""));
+    }
+
+    #[test]
+    fn reflection_does_not_add_runtime_imports() {
+        let project = compile_project(&[
+            (
+                "app/main/Main.lynx",
+                "package app.main\n\
+                 import app.config.Config\n\
+                 import app.meta.Route\n\
+                 val route = metadataOf(Config).get<Route>()\n\
+                 if route != null { println(route.path) }",
+            ),
+            (
+                "app/config/Config.lynx",
+                "package app.config\n\
+                 import app.meta.Route\n\
+                 @Route(path = \"/config\") public type Config",
+            ),
+            (
+                "app/meta/Metadata.lynx",
+                "package app.meta\n\
+                 public runtime metadata Route targets[Type] { path: String }",
+            ),
+        ])
+        .unwrap();
+        let main = project_module(&project, "app/main/Main.js");
+        assert!(!main.contains("import "));
+        assert!(main.contains("app.meta.Route"));
+        assert!(main.contains("/config"));
+        assert_eq!(project_module(&project, "app/meta/Metadata.js"), "");
+    }
+
+    #[test]
+    fn validates_runtime_reflection_queries() {
+        for (source, message) in [
+            (
+                "metadata Route targets[Type] {}\n@Route type Config\nval route = metadataOf(Config).get<Route>()",
+                "metadata `Route` is not retained at runtime; declare it as `runtime metadata Route`",
+            ),
+            (
+                "type Config\nval route = metadataOf(Config).get<Missing>()",
+                "unknown metadata `Missing`",
+            ),
+            (
+                "val info = metadataOf(42)",
+                "metadataOf expects a type or contract name",
+            ),
+            (
+                "val info = metadataOf()",
+                "metadataOf expects one positional type or contract argument",
+            ),
+            (
+                "val info = metadataOf(TypeInfo)",
+                "metadataOf target `TypeInfo` is not a type or contract",
+            ),
+            (
+                "runtime metadata Route targets[] {}\nval value = 42\nval route = value.get<Route>()",
+                "type `Number` does not support metadata reflection",
+            ),
+            (
+                "runtime metadata Route targets[Type] {}\ntype Config\nval route = metadataOf(Config).get<Route>(1)",
+                "expected `)`",
+            ),
+            (
+                "val info = TypeInfo { fields: [], extensions: [] }",
+                "reflection descriptor `TypeInfo` cannot be constructed",
+            ),
+        ] {
+            assert_compile_error(source, message);
+        }
     }
 
     #[test]

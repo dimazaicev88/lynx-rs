@@ -1848,7 +1848,9 @@ pub(crate) fn binary_precedence(operator: &str) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ast::{ExprKind, MetadataTarget, Statement, Type, Visibility};
+    use super::super::ast::{
+        ExprKind, MetadataTarget, ReflectionOperation, Statement, Type, Visibility,
+    };
     use super::super::error::CompileError;
     use super::super::lexer::Lexer;
     use super::Parser;
@@ -2027,6 +2029,49 @@ mod tests {
         };
         assert_eq!(elements.len(), 2);
         assert!(metadata[1].arguments.is_empty());
+    }
+
+    #[test]
+    fn parses_metadata_of_and_typed_reflection_queries() {
+        let statements = parse(
+            "val info = metadataOf(Config)\n\
+             val one = info.get<Route>()\n\
+             val many = info.all<Route>()\n\
+             val present = info.has<Route>()",
+        )
+        .unwrap();
+        let Statement::Declaration {
+            initializer: Some(initializer),
+            ..
+        } = &statements[0]
+        else {
+            panic!("expected metadataOf declaration");
+        };
+        assert!(matches!(
+            &initializer.kind,
+            ExprKind::MetadataOf { arguments } if arguments.len() == 1
+        ));
+        for (index, operation) in [
+            ReflectionOperation::Get,
+            ReflectionOperation::All,
+            ReflectionOperation::Has,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let Statement::Declaration {
+                initializer: Some(initializer),
+                ..
+            } = &statements[index + 1]
+            else {
+                panic!("expected reflection declaration");
+            };
+            assert!(matches!(
+                &initializer.kind,
+                ExprKind::ReflectionQuery { schema: Type::Named { name, arguments, .. }, operation: actual, .. }
+                    if name == "Route" && arguments.is_empty() && *actual == operation
+            ));
+        }
     }
 
     #[test]
