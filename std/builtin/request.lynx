@@ -1,0 +1,32 @@
+package std.builtin
+
+interface Request : Body {
+
+    val cache: RequestCache;
+
+    val credentials: RequestCredentials;
+
+    val destination: RequestDestination;
+
+    val headers: Headers;
+
+    val integrity: string;
+
+    val keepalive: boolean;
+
+    val method: string;
+
+    val mode: RequestMode;
+
+    val redirect: RequestRedirect;
+
+    val referrer: string;
+
+    val referrerPolicy: ReferrerPolicy;
+
+    val signal: AbortSignal;
+
+    val url: string;
+
+    fun  clone(): Request;
+}

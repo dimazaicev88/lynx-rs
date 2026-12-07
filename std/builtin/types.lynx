@@ -1,0 +1,21 @@
+@JsBuiltin("undefined")
+type Undefined;
+
+@JsBuiltin("String")
+type String
+
+@JsBuiltin("Boolean")
+type Boolean
+
+@JsBuiltin("null")
+type Null
+
+@JsBuiltin("undefined")
+type Void
+
+
+
+@JsBuiltin("Array")
+contract Array {
+
+}
