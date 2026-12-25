@@ -56,6 +56,15 @@ if inferredNumber < 0 {
     println("Positive")
 }
 
+
+// Авто выведение типа результата
+val i= if 10 > 1 {
+	return 20;
+} else {
+	return 30;
+}
+
+
 // Арифметика, приоритеты, унарные операторы и строковая конкатенация.
 val arithmetic = -(1 + 2) * 3 + 10 / 2 % 2
 val unaryPlus = +inferredNumber
