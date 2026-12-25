@@ -20,7 +20,7 @@ JavaScript. Компилятор `lynxc` написан на Rust: он разб
     - [Базовые типы](#базовые-типы)
     - [Отсутствующие значения: `Presence<T>`](#отсутствующие-значения-presencet)
     - [`Any` и `Unknown`](#any-и-unknown)
-    - [Nullable-типы](#nullable-типы)
+    - [`Option<T>`](#optiont)
     - [Массивы и строки](#массивы-и-строки)
 - [Операторы и выражения](#операторы-и-выражения)
 - [Условия и циклы](#условия-и-циклы)
@@ -47,16 +47,15 @@ Lynx сочетает объявления переменных и функци�
 Основные возможности текущей версии:
 
 - `val` и `var`, вывод типов и проверка инициализации;
-- `Number`, `String`, `Boolean`, `Any`, `Unknown`, `Null`, `Void`, `Array<T>`,
-  nullable-типы `T?` и анонимные union-типы `T1 | T2`;
-- сужение `val` и параметров по проверкам `null`, `is` и `!is`;
+- `Number`, `String`, `Boolean`, `Any`, `Unknown`, `Void`, `Array<T>` и `Option<T>`;
+- сужение `val` и параметров по проверкам `is` и `!is`;
 - выражения, условия `if` и несколько форм цикла `for`;
 - именованные функции, тело-выражение, аргументы по умолчанию, именованные и
   вариадические параметры;
 - функции и свойства расширения с синтаксисом `fun Type.name()` и
   `val Type.property: Type get() = ...`;
 - лямбды, функциональные типы и замыкания;
-- составные типы `struct`, литералы значений, методы и блоки `impl`;
+- составные типы `struct`, литералы значений, инициализаторы `init`, методы и блоки `impl`;
 - контракты `contract` с наследованием и реализациями по умолчанию;
 - generic-параметры у типов, контрактов, перечислений, методов, функций расширения
   и лямбд, включая ограничения контрактами и вывод аргументов типа;
@@ -238,15 +237,16 @@ println(toString(result))
 | `Number`        | Число                                                          |
 | `String`        | Строка                                                         |
 | `Boolean`       | `true` или `false`                                             |
-| `Null`          | Тип литерала `null`                                            |
+| `Any`           | Динамический тип с операциями JavaScript                       |
+| `Unknown`       | Безопасный тип для данных неизвестного типа                    |
 | `Array<T>`      | Массив с элементами типа `T`                                   |
 | `[T]`           | Сокращённая запись `Array<T>`                                  |
 | `Array`         | Эквивалент `Array<Unknown>`                                    |
-| `T?`            | Сокращение `T \| Null`                                         |
-| `T1 \| T2`      | Анонимный union: значение одного из перечисленных типов        |
+| `Option<T>`     | `Some(T)` или отсутствие значения `None`                       |
 | `Void`          | Отсутствие возвращаемого значения у функции                    |
 | `(T1, T2) -> R` | Функция с параметрами `T1`, `T2` и результатом `R`             |
-| `Struct<T>`     | Пользовательский `struct`, контракт или generic enum           |
+| `Name`          | Именованный `struct`, контракт или `enum`                      |
+| `Name<T>`       | Параметризованный `struct`, контракт или `enum`                |
 
 Примеры аннотаций:
 
@@ -256,8 +256,8 @@ val name: String = "Lynx"
 val ready: Boolean = true
 val numbers: Array<Number> = [1, 2, 3]
 val words: [String] = ["one", "two"]
-var nickname: String? = null
-var nickname2: String | Null = null
+var nickname: Option<String> = Option.None
+var nickname2: Option<String> = Option.Some("Lynx")
 ```
 
 `Void` используется как тип результата функции. Если аннотация результата не
@@ -275,26 +275,36 @@ fun logNumber(value: Number): Void {
 ```
 
 Значения типа `Void` не существует: его нельзя использовать как тип переменной,
-параметра или элемента массива. В функциональных типах `Void` допустим как тип
-результата. `Void` нельзя включать в union.
+параметра, элемента массива или generic-аргумента. `Void` допустим только как тип
+результата функции или функционального типа. Поэтому `Result<Void, E>` и
+`Option<Void>` недопустимы.
 
 ### Отсутствующие значения: `Presence<T>`
 
-Для значения, которое может отсутствовать, используется generic enum `Presence<T>`:
+Для external-значений, у которых нужно различать пропущенное значение и JavaScript
+`null`, используется generic enum `Presence<T>`:
 
 ```lynx
 public enum Presence<T> {
   Absent,
+  None,
   Some(T),
 }
 ```
 
-Разобрать такое значение можно исчерпывающим `match`:
+- `Presence.Absent` — внешнее значение равно JavaScript `undefined`, включая
+  отсутствующий аргумент JavaScript-функции;
+- `Presence.None` — внешнее значение равно JavaScript `null`;
+- `Presence.Some(value)` — значение присутствует.
+
+Для обычных значений, которые могут отсутствовать, используется `Option<T>`.
+`Presence<T>` разбирается исчерпывающим `match`:
 
 ```lynx
 fun externalText(value: Presence<String>): String {
   return match value {
     Presence.Absent -> "absent",
+    Presence.None -> "none",
     Presence.Some(text) -> text,
   }
 }
@@ -320,7 +330,7 @@ printExternal("text")
 
 `Any` явно выбирает динамическое поведение JavaScript. Арифметические операции
 и динамические вызовы с `Any` обычно возвращают `Any`, индексация возвращает
-`Any?`, а сравнения — `Boolean`:
+`Option<Any>`, а сравнения — `Boolean`:
 
 ```lynx
 val dynamic: Any = 40
@@ -349,65 +359,92 @@ fun describe(value: Unknown): String {
 }
 ```
 
-На истинной ветви `is` значение получает проверяемый тип. Оператор `!is` даёт
-аналогичное сужение на ложной ветви, а для union также удаляет проверяемый член.
-Поддерживаются проверки `Number`, `String`, `Boolean`, `Null`, `Array`
-и не-generic классовых составных типов. Проверка `is Array` сужает значение до
-`Array<Unknown>`, если исходный тип не содержит более точную информацию об элементах.
-Generic-типы, контракты и `enum` в `is` не поддерживаются.
+Операторы сужают значение только на пути, где соответствующая проверка подтверждает
+тип:
 
-### Nullable-типы
+- `value is T`: на истинной ветви значение получает тип `T`, на ложной сохраняет
+  исходный тип;
+- `value !is T`: на истинной ветви сохраняется исходный тип, на ложной значение
+  получает тип `T`.
 
-Обычный тип `T` не допускает `null`. Тип `T?` обозначает `T | Null`, то есть значение
-типа `T` или `null`:
+Исключения типа из множества возможных значений не происходит. Например, на ветви
+`value !is String` тип `Unknown` остаётся `Unknown`. Сужение после раннего `return`
+использует тип оставшегося пути:
+
+```lynx
+fun stringLength(value: Unknown): Number {
+  if value !is String {
+    return 0 // Здесь value остаётся Unknown.
+  }
+  return value.length // Здесь value имеет тип String.
+}
+```
+
+Поддерживаются проверки `Number`, `String`, `Boolean`, `Array` и не-generic `struct`
+с блоком `impl`. Такой `struct` имеет представление `class` и номинальную runtime-метку.
+Проверки `struct` без `impl` не поддерживаются: plain object не содержит информации,
+которая позволяла бы надёжно отличить его от другого составного типа. Структурное
+сравнение набора полей для `is` не используется.
+
+Проверка `is Array` сужает значение до `Array<Unknown>`, если исходный тип не содержит
+более точную информацию об элементах. Generic-типы, контракты и `enum` в `is` и `!is`
+не поддерживаются. Для изменяемых `var`, полей и элементов массивов сужение не
+выполняется.
+
+### `Option<T>`
+
+Обычный тип `T` не включает отсутствие значения. Для значения, которое может
+отсутствовать, используется generic enum `Option<T>`:
+
+```lynx
+public enum Option<T> {
+  None,
+  Some(T),
+}
+```
+
+`Option.None` обозначает отсутствие значения, а `Option.Some(value)` содержит
+значение:
 
 ```lynx
 val requiredName: String = "Lynx"
-val optionalName: String? = null
-val anotherName: String? = "world"
+val optionalName: Option<String> = Option.None
+val anotherName: Option<String> = Option.Some("world")
 ```
 
-Nullable-тип не делает параметр необязательным. В следующем примере аргумент
-обязателен, хотя может быть равен `null`:
+`Option<T>` не делает параметр необязательным. В следующем примере аргумент
+обязателен, даже если он равен `Option.None`:
 
 ```lynx
-fun printName(name: String?) {
+fun printName(name: Option<String>) {
   println(toString(name))
 }
 
-printName(null)
-printName("Lynx")
+printName(Option.None)
+printName(Option.Some("Lynx"))
 ```
 
-Значение `T?` нельзя напрямую использовать там, где требуется `T`. В частности,
-к нему нельзя применять арифметические операторы, индексацию или `.length` без
-сужения типа.
-
-Для `val` и параметров проверки `value != null` и `value == null` сужают тип на
-соответствующих путях выполнения, в том числе после раннего `return`:
+Значение `Option<T>` нельзя напрямую использовать там, где требуется `T`. Для
+безопасного доступа к содержимому используется исчерпывающий `match`:
 
 ```lynx
-fun length(value: String?): Number {
-  if value == null {
-    return 0
+fun length(value: Option<String>): Number {
+  return match value {
+    Option.None -> 0,
+    Option.Some(text) -> text.length,
   }
-  return value.length
+}
+
+fun notEmpty(value: Option<String>): Boolean {
+  return match value {
+    Option.None -> false,
+    Option.Some(text) -> text.length > 0,
+  }
 }
 ```
 
-Сужение учитывается в ветвях `if`, телах циклов и правой части `&&` или `||`:
-
-```lynx
-fun notEmpty(value: String?): Boolean {
-  return value != null && value.length > 0
-}
-```
-
-После `if` без `else` исходный тип сохраняется, если выполнение может продолжиться
-по обеим ветвям. Для изменяемых `var`, полей и элементов массивов сужение пока не
-выполняется. Операторы `?.`, `??` и `!!` также отсутствуют.
-
-`null` можно присвоить в `Null`, nullable-тип, `Any` или `Unknown`.
+Сужение типов для изменяемых `var`, полей и элементов массивов не выполняется.
+Операторы `?.`, `??` и `!!` отсутствуют; `Option<T>` разбирается через `match`.
 
 ### Массивы и строки
 
@@ -417,20 +454,25 @@ fun notEmpty(value: String?): Boolean {
 val numbers: Array<Number> = [1, 2, 3]
 val empty: Array<Number> = []
 val size: Number = numbers.length
-val first: Number? = numbers[0]
+val first: Option<Number> = numbers[0]
 ```
 
 Тип литерала выводится по элементам:
 
 ```lynx
 val numbers = [1, 2, 3]        // Array<Number>
-val mixed = [1, "two"]        // Array<Number | String>
-val nullable = [1, null]      // Array<Number?>
+val mixed = [1, "two"]        // Array<Unknown>
+val optional: Array<Option<Number>> = [Option.Some(1), Option.None]
 val empty = []                 // Array<Unknown>
 ```
 
+Без ожидаемого типа литерал с элементами разных типов получает `Array<Unknown>`.
 Если хотя бы один элемент имеет тип `Any`, литерал получает тип `Array<Any>`.
-Если ожидаемый тип указан явно, пустой литерал использует его:
+
+Если задан ожидаемый тип `Array<T>`, каждый элемент проверяется на совместимость с
+`T`, а вложенные литералы получают `T` как ожидаемый тип. Поэтому в примере
+`optional` вариант `Option.None` получает аргумент `Number` из `Option<Number>`.
+Это правило действует для пустых и непустых массивов:
 
 ```lynx
 val dynamic: Any = 1
@@ -438,28 +480,29 @@ val values = [dynamic, "text"] // Array<Any>
 val empty: Array<String> = []  // Array<String>
 ```
 
-Индекс должен иметь тип `Number` или `Any`. Индексация всегда возвращает
-nullable-значение: при выходе за границы результатом является `null`:
+Индекс должен иметь тип `Number` или `Any`. Индексация `Array<T>` возвращает
+`Option<T>`: `Option.Some(value)` при наличии элемента и `Option.None` при выходе
+за границы:
 
 ```lynx
 val numbers = [10, 20]
-val first: Number? = numbers[0]
-val missing: Number? = numbers[100]
-
-if first != null {
-  println(toString(first))
+val first: Option<Number> = numbers[0]
+val missing: Option<Number> = numbers[100]
+val firstOrZero = match first {
+  Option.Some(value) -> value,
+  Option.None -> 0,
 }
+
+println(toString(firstOrZero))
 ```
 
-Если элемент массива сам имеет union, `Null` добавляется к нему как отдельный член.
-Например, индексация `Array<Number | String>` возвращает `Number | String | Null`.
-Безопасная индексация преобразует возвращённый JavaScript `undefined` в `null`.
+Безопасная индексация преобразует возвращённый JavaScript `undefined` в `Option.None`.
 
 Тот же принцип действует для строк:
 
 ```lynx
 val word = "Lynx"
-val firstCharacter: String? = word[0]
+val firstCharacter: Option<String> = word[0]
 val length: Number = word.length
 ```
 
@@ -505,8 +548,7 @@ val message = "Result: " + 42
 как и `!=` с `!==`:
 
 - числа, строки и булевы значения сравниваются по значению;
-- `null` равен только `null`;
-- массивы, функции и объекты `struct` сравниваются по ссылке;
+- массивы, функции, объекты `struct` и значения `enum` сравниваются по ссылке;
 - сравнение несовместимых статических типов вызывает ошибку компиляции;
 - для `Any` и `Unknown` результат определяется во время выполнения.
 
@@ -555,6 +597,32 @@ return if value > 0 {
   "zero"
 }
 ```
+
+#### Типизация `if`-выражений
+
+`if` может быть инструкцией или выражением. В инструкции `else` необязательна,
+поскольку результат не требуется. В выражении `else` обязательна, а каждая ветвь
+должна производить значение. Использовать `if` без `else` в позиции значения нельзя.
+
+Если задан ожидаемый тип, каждая ветвь проверяется на совместимость с ним, а
+вложенные литералы получают его как ожидаемый тип. Без ожидаемого типа действуют
+правила, аналогичные `match`:
+
+- если все ветви имеют одинаковый тип, он становится результатом;
+- при разных типах ветвей результатом является `Unknown`;
+- если хотя бы одна ветвь имеет тип `Any`, результатом является `Any`.
+
+```lynx
+val number = if condition { 1 } else { 2 }       // Number
+val mixed = if condition { 1 } else { "two" }   // Unknown
+val expected: Number = if condition { 1 } else { 2 }
+
+val dynamic: Any = 1
+val dynamicResult = if condition { dynamic } else { "two" } // Any
+```
+
+Тип `Void` не может быть результатом `if`-выражения, поскольку значения `Void` не
+существует.
 
 ### Цикл с условием
 
@@ -646,7 +714,8 @@ println(toString(isPositive(1)))
 Последнее выражение обычного блока не возвращается неявно. Функция с результатом
 `Void` должна иметь блочное тело: форма `= выражение` для неё запрещена.
 В функции с результатом, отличном от `Void`, каждый достижимый путь должен
-вернуть значение либо завершиться через распространение ошибки оператором `?`.
+вернуть значение. Оператор `?` может досрочно завершить путь только в функции,
+возвращающей `Result<R, E>` с подходящим типом ошибки.
 
 Пустой `return` допустим только в функции с результатом `Void`. В функции с
 результатом `Void` инструкция `return выражение` запрещена.
@@ -704,7 +773,7 @@ val result = second(b = 5)
 Вариадический параметр записывается через `...` после типа:
 
 ```lynx
-fun first(numbers: Number...): Number? = numbers[0]
+fun first(numbers: Number...): Option<Number> = numbers[0]
 
 val value = first(1, 2, 3)
 val missing = first()
@@ -714,17 +783,62 @@ val missing = first()
 значения по умолчанию и не может быть передан по имени. Внутри функции `numbers`
 имеет тип `Array<Number>`; в JavaScript используется rest-параметр `...numbers`.
 
-### Пропускаемые external-параметры
+### External-параметры и `Presence<T>`
 
-В сигнатуре `external fun` параметр `param?: T` имеет тип `Presence<T>` и может быть
-пропущен при вызове. Переданное значение доступно внутри функции как
-`Presence.Some(value)`, а отсутствующее — как `Presence.Absent`. Такой параметр
-отличается от `param: T?`, который принимает `null`, и от обязательного
-`param: Presence<T>`.
+Все параметры external-функций обязательны. Если внешняя JavaScript-функция допускает
+отсутствие значения, на стороне Lynx используется обязательный параметр
+`Presence<T>`: отсутствие аргумента выражается явно через `Presence.Absent`.
 
-Optional-параметры external-функций следуют после обязательных, предшествуют variadic-
-параметру и не имеют собственного default-выражения. Синтаксис `param?: T` не применяется
-к обычным функциям Lynx.
+`Presence<T>` существует только на стороне Lynx и в проверке типов обёртки. Внешняя
+JavaScript-функция не получает объект `Presence`: компилятор преобразует аргумент
+следующим образом:
+
+| Аргумент Lynx          | Значение для JavaScript |
+|------------------------|-------------------------|
+| `Presence.Some(value)` | `value`                 |
+| `Presence.None`        | `null`                  |
+| `Presence.Absent`      | `undefined`             |
+
+```lynx
+external fun send(value: Presence<String>): Void
+
+send(Presence.Some("hello"))
+send(Presence.None)
+send(Presence.Absent)
+```
+
+```js
+send("hello");
+send(null);
+send(undefined);
+```
+
+При прямом вызове компилятор сразу генерирует JavaScript-значение и не создаёт объект
+`Presence`. External-функция как значение имеет тот же обязательный параметр:
+
+```lynx
+val sendValue: (Presence<String>) -> Void = send
+sendValue(Presence.Some("hello"))
+sendValue(Presence.None)
+sendValue(Presence.Absent)
+```
+
+Сгенерированная обёртка выполняет то же преобразование, что и прямой вызов.
+
+Если external-объявление возвращает `Presence<T>`, обёртка выполняет обратное
+преобразование JavaScript-значения:
+
+| Результат JavaScript | Значение Lynx          |
+|----------------------|------------------------|
+| `undefined`          | `Presence.Absent`      |
+| `null`               | `Presence.None`        |
+| другое `value`       | `Presence.Some(value)` |
+
+```lynx
+external fun readValue(): Presence<String>
+
+val value: Presence<String> = readValue()
+```
 
 ### Функции расширения
 
@@ -773,8 +887,8 @@ println(toString(result))
 - если однозначно выбрать расширение нельзя, компилятор сообщает о неоднозначности;
 - вызвать расширение как обычную функцию без получателя нельзя.
 
-Получателем может быть встроенный, составной, контрактный, `enum`, generic- или
-nullable-тип.
+Получателем может быть встроенный, составной, контрактный, `enum`, generic-тип или
+`Option<T>`.
 
 ### Generic-функции расширения
 
@@ -796,7 +910,7 @@ val strings: Box<String> = Box { value: 42 }.map(
 
 Аргументы типа выводятся из получателя, аргументов вызова и ожидаемого результата.
 Повторные вхождения одного параметра в получателе должны быть согласованы: расширение
-`Pair<T, T>` нельзя вызвать для `Pair<Number, String>`. Nullable-получатели и
+`Pair<T, T>` нельзя вызвать для `Pair<Number, String>`. Получатели `Option<T>` и
 ограничения контрактами поддерживаются. Выведенные аргументы проверяются на
 соответствие ограничениям.
 
@@ -920,6 +1034,80 @@ val result = applyNumber(identity, 41)
 тип, если сигнатуры совместимы и выполнены ограничения. Обратное присваивание
 мономорфной функции к generic-типу не разрешается.
 
+### Вариантность функциональных типов
+
+Параметры функциональных типов контравариантны, а результаты ковариантны. Если
+значение типа `A` можно использовать как тип `B`, действуют правила:
+
+- `() -> A` можно присвоить `() -> B`: результат становится более широким;
+- `(B) -> R` можно присвоить `(A) -> R`: функция принимает все значения `B`, включая `A`;
+- `(A) -> R` нельзя присвоить `(B) -> R`: функция может не поддерживать другие значения `B`.
+
+```lynx
+contract Animal {}
+
+struct Cat
+impl Cat : Animal {}
+
+fun createCat(): Cat = Cat {}
+val createAnimal: () -> Animal = createCat
+
+fun printAnimal(value: Animal) {
+  println(toString(value))
+}
+val printCatValue: (Cat) -> Void = printAnimal
+
+fun printCat(value: Cat) {
+  println(toString(value))
+}
+val printAnimalValue: (Animal) -> Void = printCat // Ошибка: параметр слишком узкий.
+```
+
+В первом присваивании вызывающая сторона получает `Cat` там, где допустим `Animal`.
+Во втором через `printCatValue` можно передать только `Cat`, который поддерживает
+`printAnimal`. Последнее присваивание запрещено, поскольку через него можно было бы
+передать другой вид `Animal` в функцию, ожидающую `Cat`.
+
+Эти правила применяются и к `Any`/`Unknown` с учётом их обычной совместимости.
+Динамическое поведение `Any` не делает безопасным присваивание функции с более узким
+параметром в функциональный тип с более широким параметром.
+
+### Default и variadic-параметры в функциональных типах
+
+Если у функции обязательные параметры образуют префикс, а за ними следуют параметры
+со значениями по умолчанию, она может быть присвоена функциональному типу с любым
+количеством параметров от числа обязательных до общего числа параметров. Типы
+соответствующих параметров проверяются контравариантно, результат — ковариантно:
+
+```lynx
+fun add(a: Number, b: Number = 1): Number = a + b
+
+val unary: (Number) -> Number = add
+val binary: (Number, Number) -> Number = add
+
+val first = unary(2)  // 3
+val second = binary(2, 5) // 7
+```
+
+При вызове функционального значения можно опускать только хвостовые позиционные
+аргументы, которые имеют значения по умолчанию. Именованные аргументы через
+функциональное значение по-прежнему не поддерживаются.
+
+Variadic-параметр в функциональном типе записывается как `T...` и должен быть
+последним. Через функциональное значение можно передать ноль или более позиционных
+аргументов соответствующего типа:
+
+```lynx
+fun count(values: Number...): Number = values.length
+
+val countValue: (Number...) -> Number = count
+val total: Number = countValue(1, 2, 3) // 3
+val empty: Number = countValue()        // 0
+```
+
+Тип элемента variadic-параметра проверяется контравариантно. Автоматического
+преобразования variadic-функции в тип `(Array<T>) -> R` нет.
+
 Текущие ограничения лямбд:
 
 - тело состоит из одного выражения; блок и `return` недоступны;
@@ -959,8 +1147,8 @@ val file = File {}
 
 ### Методы
 
-Блок `impl` добавляет методы экземпляра и static-методы. Внутри метода текущий
-экземпляр доступен как `self`:
+Блок `impl` добавляет инициализатор `init`, методы экземпляра и static-методы.
+Внутри инициализатора и методов текущий экземпляр доступен как `self`:
 
 ```lynx
 struct User {
@@ -1000,15 +1188,68 @@ val value: Number = box.get()
 println(toString(value))
 ```
 
+#### Вывод аргументов типа у литералов
+
+Аргументы типа литерала `struct` выводятся из значений полей и ожидаемого типа
+выражения. Ожидаемый тип может задаваться аннотацией переменной, результатом
+функции или параметром вызываемой функции:
+
+```lynx
+val numberBox = Box { value: 42 } // Box<Number>: T из значения поля.
+val noneBox: Box<Option<Number>> = Box { value: Option.None } // T из ожидаемого типа.
+```
+
+Если один параметр встречается в нескольких полях, выведенные для него типы должны
+совпадать. Компилятор не выбирает произвольный тип и не подставляет `Unknown` для
+разрешения конфликта:
+
+```lynx
+struct Pair<T> {
+  first: T
+  second: T
+}
+
+// val invalid = Pair { first: 1, second: "two" }
+// Ошибка: T не может одновременно быть Number и String.
+```
+
+Если параметр не встречается в полях или не имеет значения для вывода, его должен
+предоставить ожидаемый тип. Без достаточной информации компилятор выдаёт ошибку
+вывода типа:
+
+```lynx
+struct Empty<T>
+
+val known: Empty<Number> = Empty {}
+// val unknown = Empty {} // Ошибка: невозможно вывести T.
+```
+
 Аргументы generic-типа проверяются во время компиляции и не попадают в
 JavaScript. Named generic-типы (`struct`, контракты и `enum`) по умолчанию
-инвариантны: например, `Box<Number>` нельзя присвоить в `Box<Number | String>`.
+инвариантны: например, `Box<Number>` нельзя присвоить в `Box<Unknown>`.
 Это предотвращает небезопасную запись через более широкий тип. Реализация контракта
 конкретным значением по-прежнему учитывается отдельно.
 
-Union в generic-выводе рассматривается как единый тип, а не как повод произвольно
-выбрать один член. Union удовлетворяет ограничению контрактом только если каждый
-его член реализует этот контракт.
+`Array<T>` также инвариантен. Даже если значение `Cat` можно использовать как
+`Animal`, массив `Array<Cat>` нельзя присвоить в `Array<Animal>`:
+
+```lynx
+contract Animal {}
+
+struct Cat
+impl Cat : Animal {}
+
+struct Dog
+impl Dog : Animal {}
+
+val cats: Array<Cat> = [Cat {}]
+val animals: Array<Animal> = cats // Ошибка: Array<Cat> и Array<Animal> несовместимы.
+```
+
+Иначе через `animals` можно было бы записать `Dog`, после чего исходный `cats`
+содержал бы значение, не соответствующее `Cat`. Инвариантность запрещает такую
+запись через более широкий тип. Тип возвращаемого при индексации `Option<T>` на
+совместимость самих массивов не влияет.
 
 ### Ограничения generic-параметров
 
@@ -1020,7 +1261,7 @@ contract Contract1 {}
 contract Contract2 {}
 
 struct SomeType<T: Contract1 + Contract2> {
-  buffer: Any = null
+  buffer: Option<Any> = Option.None
   length: Number = 0
   someValue: T
 }
@@ -1209,10 +1450,11 @@ println(render(Message.Write("Hello")))
 
 Правила:
 
-- результат `match` получает нормализованный union результатов ветвей; одинаковые типы
-  сохраняются без union, а, например, `Number`, `String` и `Null` дают
-  `Number | String | Null`; наличие `Any` сохраняет динамический `Any`, а наличие
-  `Unknown` — `Unknown`;
+- если задан ожидаемый тип, каждая ветвь проверяется на совместимость с ним, а
+  вложенные литералы получают его как ожидаемый тип;
+- без ожидаемого типа одинаковые типы всех ветвей сохраняются; при разных типах
+  результатом является `Unknown`; наличие `Any` среди результатов ветвей даёт
+  динамический `Any`;
 - сопоставление `enum` должно быть исчерпывающим;
 - `_` обозначает универсальный образец или игнорируемое поле;
 - поля структурного варианта можно записывать сокращённо: `{ x, y }` вместо
@@ -1222,6 +1464,15 @@ println(render(Message.Write("Hello")))
 - полю можно дать другое локальное имя: `{ x = horizontal }`;
 - переменные образца доступны только внутри соответствующей ветви;
 - ветви не проваливаются друг в друга и не требуют `break`.
+
+Например, ожидаемый `Option<Number>` позволяет вывести аргумент `None`:
+
+```lynx
+val result: Option<Number> = match condition {
+  true -> Option.None,
+  _ -> Option.Some(1),
+}
+```
 
 Универсальный образец обрабатывает все оставшиеся варианты:
 
@@ -1261,9 +1512,35 @@ println(describe(left))
 println(describe(right))
 ```
 
+### Вывод аргументов типа у вариантов
+
+Как и в Rust, аргументы типа варианта выводятся из значений его полей и из ожидаемого
+типа выражения. Ожидаемый тип может задаваться аннотацией переменной, результатом
+функции или параметром вызываемой функции:
+
+```lynx
+val some = Presence.Some("Lynx")              // Presence<String>: T из значения поля
+val absent: Presence<String> = Presence.Absent // T из аннотации переменной
+val none: Option<String> = Option.None         // T из аннотации переменной
+```
+
+Если вариант не содержит значения для вывода аргумента, его должен предоставить
+ожидаемый тип. Например, в `OK(42)` тип `T` выводится как `Number`, а `E`
+берётся из ожидаемого `Result<Number, ParseError>`. В `Error(error)` ожидаемый
+тип аналогично задаёт `T`.
+
+Аргументы, которые нельзя вывести полностью, не заменяются на `Unknown`: компилятор
+выдаёт ошибку вывода типа:
+
+```lynx
+// val absent = Presence.Absent // Ошибка: невозможно вывести T.
+// val none = Option.None       // Ошибка: невозможно вывести T.
+// val ok = OK(42)              // Ошибка: невозможно вывести E.
+```
+
 ### Сопоставление произвольных значений
 
-`match` также принимает числа, строки, `Boolean`, `null` и другие значения.
+`match` также принимает числа, строки, `Boolean` и другие значения.
 Образцом может быть литерал, переменная или выражение:
 
 ```lynx
@@ -1292,13 +1569,22 @@ generic enum:
 
 ```lynx
 public enum Result<T, E> {
-  Ok(T),
-  Err(E),
+  OK(T),
+  Error(E),
 }
 ```
 
-Успешный результат создаётся через `Result.Ok(value)`, а ошибка возвращается через
-`Result.Err(error)`:
+Успешный результат создаётся через `OK(value)`, а ошибка возвращается через
+`Error(error)`. Конструкторы `OK` и `Error` используются без префикса `Result`.
+
+`OK` и `Error` — глобальные intrinsic-имена, автоматически доступные вместе с
+`Result` без импорта. В выражении они создают соответствующий вариант, а в образце
+`match` выбирают его. Эти имена не создают отдельных типов: и `OK(value)`, и
+`Error(error)` имеют тип `Result<T, E>`.
+
+Имена `OK` и `Error` зарезервированы для конструкторов `Result`: их нельзя
+переобъявлять или затенять пользовательскими переменными, функциями, типами и
+параметрами. Это сохраняет однозначное разрешение имён в выражениях и образцах:
 
 ```lynx
 enum ParseError {
@@ -1307,39 +1593,41 @@ enum ParseError {
 
 fun parseNumber(text: String): Result<Number, ParseError> {
   if text == "42" {
-    return Result.Ok(42)
+    return OK(42)
   }
-  return Result.Err(ParseError.InvalidNumber(text))
+  return Error(ParseError.InvalidNumber(text))
 }
 ```
 
 ### Распространение ошибки: `?`
 
-Постфиксный `?` извлекает значение из `Result.Ok`. Если результатом является
-`Result.Err`, оператор досрочно возвращает ту же ошибку из текущей функции:
+Постфиксный `?` применяется к выражению `Result<T, E>`. Для `OK(value)` он
+возвращает `value` типа `T`. Для `Error(error)` оператор досрочно возвращает
+`Error(error)` из текущей функции:
 
 ```lynx
 fun loadNumber(text: String): Result<Number, ParseError> {
   val number = parseNumber(text)?
-  return Result.Ok(number)
+  return OK(number)
 }
 ```
 
-Тип ошибки в возвращаемом `Result.Err` должен совпадать с типом ошибки текущей
-функции. Неявных преобразований между типами ошибок нет. Оператор `?` относится к
-`Result` и не заменяет проверки nullable-типов.
+Для выражения `Result<T, E>` текущая функция должна возвращать `Result<R, E>`.
+Типы успешных результатов `T` и `R` могут различаться, но тип ошибки `E` должен
+совпадать точно: неявных преобразований между типами ошибок нет. Оператор `?` не
+применяется к `Option<T>` или `Presence<T>`.
 
 ### Обработка через `match`
 
-`Result` разбирается как обычный `enum`. Ветви `Result.Ok` и `Result.Err` должны
+`Result` разбирается как обычный `enum`. Ветви `OK` и `Error` должны
 быть покрыты исчерпывающим `match`:
 
 ```lynx
 fun describeNumber(text: String): String {
   val result = parseNumber(text)
   return match result {
-    Result.Ok(number) -> "Parsed number: " + toString(number),
-    Result.Err(error) -> match error {
+    OK(number) -> "Parsed number: " + toString(number),
+    Error(error) -> match error {
       ParseError.InvalidNumber(value) -> "Invalid number: " + value,
     },
   }
@@ -1360,9 +1648,12 @@ val parser: (String) -> Result<Number, ParseError> = {
 ## Метаданные и Env
 
 Встроенная compile-time схема `core.Env` доступна через `@Env` без импорта. Она
-помечает поля типа, для которых компилятор генерирует статический метод `fromEnv()`:
+помечает поля типа. Метод `fromEnv()` объявляется в `impl`, а его реализация
+генерируется компилятором на основе этих полей:
 
 ```lynx
+import core.EnvError
+
 struct Config {
     @Env(name = "DB_HOST")
     dbHost: String
@@ -1371,21 +1662,33 @@ struct Config {
     dbPort: Number = 5432
 
     @Env(name = "DB_PROXY")
-    proxy: String?
+    proxy: Option<String>
 
     @Env(name = "DB_DEBUG")
     debug: Boolean = false
 }
+
+impl Config {
+    static fun fromEnv(): Result<Config, EnvError> {
+        // Реализация генерируется компилятором.
+    }
+}
 ```
 
-Метод возвращает `Result<Config, EnvError>`:
+Компилятор заменяет это тело сгенерированной реализацией до семантического анализа,
+включая проверку путей возврата. Пустой блок обозначает место генерации, а не
+окончательную реализацию функции.
+
+Наличие `impl Config` задаёт представление `Config` как `class`, поэтому вызов
+статического метода соответствует правилам генерации `struct`. Метод возвращает
+`Result<Config, EnvError>`. Тип `EnvError` необходимо явно импортировать из `core`:
 
 ```lynx
 fun loadConfig(): String {
     val result = Config.fromEnv()
     return match result {
-        Result.Ok(config) -> config.dbHost + ":" + toString(config.dbPort),
-        Result.Err(error) -> match error {
+        OK(config) -> config.dbHost + ":" + toString(config.dbPort),
+        Error(error) -> match error {
             EnvError.Missing(variable, field) -> "Missing " + variable + " for " + field,
             EnvError.InvalidNumber(_, _, _) -> "Invalid environment value",
             EnvError.InvalidBoolean(_, _, _) -> "Invalid environment value",
@@ -1397,9 +1700,9 @@ fun loadConfig(): String {
 Правила чтения:
 
 - `name` задаёт имя переменной `process.env`; каждая переменная читается один раз;
-- non-nullable поле обязательно по умолчанию, `required = false` разрешено только при
-  наличии default;
-- nullable-поле optional и получает `null`, если переменная отсутствует;
+- поле типа, отличного от `Option<T>`, обязательно по умолчанию; `required = false`
+  разрешено только при наличии default;
+- поле `Option<T>` необязательно и получает `Option.None`, если переменная отсутствует;
 - default поля используется, если переменная отсутствует;
 - `Number` должен быть непустым конечным числом, иначе возникает
   `EnvError.InvalidNumber`;
@@ -1428,22 +1731,29 @@ struct Config {
 }
 
 val info: TypeInfo = metadataOf(Config)
-val route: Route? = info.get<Route>()
-if route != null {
-    println(route.path)
+val route = info.get<Route>()
+val path = match route {
+    Option.Some(route) -> route.path,
+    Option.None -> "no route",
 }
+println(path)
 
 val field = info.field("host")
-if field != null {
-    println(field.has<Route>())
+val hasRoute = match field {
+    Option.Some(field) -> field.has<Route>(),
+    Option.None -> false,
 }
+println(toString(hasRoute))
 ```
 
-`metadataOf` принимает имя типа или контракта. Дескрипторы поддерживают типизированные
-intrinsic-операции `get<M>(): M?`, `all<M>(): Array<M>` и `has<M>(): Boolean`. `TypeInfo`
-предоставляет `fields`, `extensions` и `field(name)`; `ContractInfo` и `ExtensionInfo` —
-`methods` и `method(name)`. `FieldInfo` и `MethodInfo` содержат `name`. Поиск члена с
-неизвестным именем возвращает `null`.
+`metadataOf` — глобально доступная intrinsic-операция. Типы `TypeInfo`,
+`ContractInfo`, `ExtensionInfo`, `FieldInfo` и `MethodInfo` входят в `core` и не
+требуют импорта. `metadataOf` принимает имя типа или контракта. Дескрипторы
+поддерживают типизированные intrinsic-операции `get<M>(): Option<M>`,
+`all<M>(): Array<M>` и
+`has<M>(): Boolean`. `TypeInfo` предоставляет `fields`, `extensions` и `field(name)`;
+`ContractInfo` и `ExtensionInfo` — `methods` и `method(name)`. `FieldInfo` и `MethodInfo`
+содержат `name`. Поиск члена с неизвестным именем возвращает `Option.None`.
 
 Обращение к обычной compile-time схеме через reflection является ошибкой компиляции.
 В JavaScript попадают только значения схем, фактически запрошенных через `get`, `all` или
@@ -1452,7 +1762,9 @@ intrinsic-операции `get<M>(): M?`, `all<M>(): Array<M>` и `has<M>(): Bo
 
 ## Стандартная библиотека
 
-Минимальная стандартная библиотека доступна без импорта:
+Минимальная стандартная библиотека доступна без импорта. Типы `Result<T, E>`,
+`Option<T>`, `Presence<T>` и конструкторы `OK`/`Error` также доступны глобально
+без импорта:
 
 | Функция                | Результат | Назначение                                   |
 |------------------------|-----------|----------------------------------------------|
@@ -1465,7 +1777,7 @@ println("Answer: " + toString(answer))
 ```
 
 В JavaScript `println` преобразуется в `console.log`, а `toString` — в `String`.
-Встроенные функции нельзя переобъявить.
+Встроенные функции и конструкторы `OK`/`Error` нельзя переобъявить.
 
 ## Компиляция в JavaScript
 
@@ -1478,7 +1790,8 @@ println("Answer: " + toString(answer))
 | `fun`                           | `function`                               |
 | функция или свойство расширения | функция с получателем в первом аргументе |
 | лямбда                          | стрелочная функция                       |
-| `struct`, `impl`                | `class` и методы                         |
+| `struct` без `impl`             | объявление стирается, литерал — object   |
+| `struct` с `impl`               | `class`, создание — `new`                |
 | `self`                          | `this`                                   |
 | `enum` с данными                | отдельные классы вариантов               |
 | единичный вариант `enum`        | общий неизменяемый объект                |
@@ -1501,12 +1814,141 @@ const answer = 42;
 console.log("Answer: " + String(answer));
 ```
 
+### Представление `struct`
+
+Наличие блока `impl` определяет представление `struct` в JavaScript. Если блоков
+`impl` нет, объявление стирается: оно нужно только для проверки типов. JavaScript
+создаётся для литералов значений, а не для самого объявления:
+
+```lynx
+struct A {
+  name: String
+  count: Number = 0
+}
+
+val first = A { name: "first" }
+val second = A { name: "second", count: 2 }
+```
+
+```js
+const first = {
+  name: "first",
+  count: 0,
+};
+
+const second = {
+  name: "second",
+  count: 2,
+};
+```
+
+Компилятор проверяет присутствие обязательных полей, отсутствие неизвестных и
+повторных полей и типы значений. Каждый литерал создаёт независимый объект.
+Значения по умолчанию вычисляются заново при создании каждого литерала, поэтому
+изменяемые значения по умолчанию не разделяются между объектами.
+
+Если у `struct` есть хотя бы один блок `impl`, генерируется `class`. Если в нём нет
+`init`, конструктор создаётся автоматически и получает объект с полями литерала:
+
+```lynx
+struct B {
+  name: String
+  count: Number = 0
+}
+
+impl B {
+  fun describe(): String = self.name
+}
+
+val value = B { name: "Lynx" }
+```
+
+```js
+class B {
+  constructor(fields) {
+    this.name = fields.name;
+    this.count = fields.count === undefined ? 0 : fields.count;
+  }
+
+  describe() {
+    return this.name;
+  }
+}
+
+const value = new B({name: "Lynx"});
+```
+
+Методы из блоков `impl` добавляются в тело класса. Для классового `struct` без полей
+конструктор можно не генерировать, а литерал преобразуется в `new Type()`.
+
+#### Ключевое слово `init`
+
+`init` объявляет инициализатор и заменяет автоматически созданный конструктор по
+полям. При наличии `init` значение создаётся вызовом `A(...)`, а не литералом
+`A { ... }`. Вызов преобразуется в `new A(...)`:
+
+```lynx
+struct A {
+  name: String = "unknown"
+  a: String
+  b: String
+}
+
+impl A {
+  init(a: String, b: String) {
+    self.a = a
+    self.b = b
+  }
+
+  fun print() {
+    println(self.name)
+  }
+}
+
+val value = A(a = "a", b = "b")
+value.print()
+```
+
+```js
+class A {
+  constructor(a, b) {
+    this.name = "unknown";
+    this.a = a;
+    this.b = b;
+  }
+
+  print() {
+    console.log(this.name);
+  }
+}
+
+const value = new A("a", "b");
+value.print();
+```
+
+Результат вызова `A(...)` имеет тип `A`. Позиционные, именованные и default-аргументы
+работают по тем же правилам, что и у обычных функций. Для generic `struct` аргументы
+типа выводятся из параметров `init` и ожидаемого типа результата.
+
+Правила инициализатора:
+
+- у `struct` может быть не более одного `init`, объявленного только внутри `impl`;
+- `init` не является обычным методом: его нельзя вызвать через значение или передать
+  как функциональное значение;
+- тело `init` имеет результат `Void`, а весь вызов `A(...)` возвращает созданное значение;
+- при наличии `init` литерал `A { ... }` запрещён, без `init` вызов `A(...)` запрещён;
+- значения полей по умолчанию вычисляются перед телом инициализатора;
+- каждое поле без значения по умолчанию должно быть инициализировано на каждом пути
+  выполнения инициализатора;
+- неизменяемое поле можно присвоить в инициализаторе один раз; после завершения
+  инициализации его переприсваивание запрещено.
+
 Для каждого варианта `enum` с данными создаётся класс, хранящий только поля этого
 варианта и служебное числовое поле `$tag`. Кортежные поля получают имена `_0`,
 `_1` и так далее; структурные поля сохраняют исходные имена. Единичный вариант
 представлен одним общим объектом и не требует повторных выделений памяти.
 
-Безопасная индексация массива или строки компилируется с подстановкой `null`,
+Безопасная индексация массива или строки компилируется с подстановкой `Option.None`,
 если обращение вернуло JavaScript `undefined`.
 
 ## Пакеты и модули
@@ -1558,8 +2000,10 @@ private fun validate() { ... }
 версии модульной системы `private` не применяется к `impl`; его методы следуют
 видимости основного типа.
 
-Автоматически доступны только объявления из core: сейчас это `println` и
-`toString`. Другие пакеты не добавляют имена в глобальную область.
+Автоматически доступны только объявления из core и языковые intrinsics: `println`,
+`toString`, `Result`, `OK`, `Error`, `Option`, `Presence`, `metadataOf`, `TypeInfo`,
+`ContractInfo`, `ExtensionInfo`, `FieldInfo` и `MethodInfo`. Другие пакеты не
+добавляют имена в глобальную область.
 
 Циклы импортов запрещены. Каждый загруженный JavaScript-модуль выполняется
 средой ES modules не более одного раза, зависимости загружаются перед модулем,
@@ -1646,8 +2090,7 @@ JavaScript не генерируется, если программа содер
 - внешние зависимости через манифест, wildcard-импорты и видимость `internal`;
 - оператор `switch` и `fallthrough`;
 - сужение изменяемых `var`, полей и элементов массивов;
-- отрицательное сужение произвольных не-union типов после `is` и `!is`;
-- проверки `is` для generic-типов, контрактов и `enum`;
+- проверки `is` и `!is` для generic-типов, контрактов, `enum` и `struct` без `impl`;
 - безопасное обращение `?.`, операторы `??` и `!!`;
 - типы `Unit` и `Nothing`, литерал `undefined` в исходном коде Lynx;
 - специальная поддержка JSON;
