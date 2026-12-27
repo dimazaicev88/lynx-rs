@@ -18,9 +18,9 @@ JavaScript. Компилятор `lynxc` написан на Rust: он разб
 - [Переменные и области видимости](#переменные-и-области-видимости)
 - [Типы](#типы)
     - [Базовые типы](#базовые-типы)
-    - [Отсутствующие значения: `Presence<T>`](#отсутствующие-значения-presencet)
+    - [Отсутствующие значения: `NullOr<T>`, `UndefOr<T>`, `Nullish<T>`](#отсутствующие-значения-nullort-undeort-nullisht)
     - [`Any` и `Unknown`](#any-и-unknown)
-    - [`Option<T>`](#optiont)
+    - [Nullable-значения и `NullOr<T>`](#nullable-значения-и-nullort)
     - [Массивы и строки](#массивы-и-строки)
 - [Операторы и выражения](#операторы-и-выражения)
 - [Условия и циклы](#условия-и-циклы)
@@ -47,7 +47,7 @@ Lynx сочетает объявления переменных и функци�
 Основные возможности текущей версии:
 
 - `val` и `var`, вывод типов и проверка инициализации;
-- `Number`, `String`, `Boolean`, `Any`, `Unknown`, `Void`, `Array<T>` и `Option<T>`;
+- `Number`, `String`, `Boolean`, `Any`, `Unknown`, `Void`, `Array<T>` и `NullOr<T>`;
 - сужение `val` и параметров по проверкам `is` и `!is`;
 - выражения, условия `if` и несколько форм цикла `for`;
 - именованные функции, тело-выражение, аргументы по умолчанию, именованные и
@@ -232,21 +232,24 @@ println(toString(result))
 
 ### Базовые типы
 
-| Тип             | Описание                                                 |
-|-----------------|----------------------------------------------------------|
-| `Number`        | Число                                                    |
-| `String`        | Строка                                                   |
-| `Boolean`       | `true` или `false`                                       |
-| `Any`           | Динамический тип с операциями JavaScript                 |
-| `Unknown`       | Безопасный тип для данных неизвестного типа              |
-| `Array<T>`      | Массив с элементами типа `T`                             |
-| `[T]`           | Сокращённая запись `Array<T>`                            |
-| `Array`         | Эквивалент `Array<Unknown>`                              |
-| `Option<T>`     | `Some(T)` или отсутствие значения `None`                 |
-| `Void`          | Отсутствие возвращаемого значения у функции              |
-| `(T1, T2) -> R` | Функция с параметрами `T1`, `T2` и результатом `R`       |
-| `Name`          | Именованный `class`,`record`, контракт или `enum`        |
-| `Name<T>`       | Параметризованный `class`, `record`, контракт или `enum` |
+| Тип                   | Описание                                                 |
+|-----------------------|----------------------------------------------------------|
+| `Number`              | Число                                                    |
+| `String`              | Строка                                                   |
+| `Boolean`             | `true` или `false`                                       |
+| `Any`                 | Динамический тип с операциями JavaScript                 |
+| `Unknown`             | Безопасный тип для данных неизвестного типа              |
+| `Array<T>`            | Массив с элементами типа `T`                             |
+| `[T]`                 | Сокращённая запись `Array<T>`                            |
+| `Array`               | Эквивалент `Array<Unknown>`                              |
+| `T?`                  | Сокращённая запись `NullOr<T>`                           |
+| `NullOr<T>`           | Значение `T` или `null`                                  |
+| `UndefOr<T>`          | Значение `T` или JavaScript `undefined`                  |
+| `Nullish<T>`          | Значение `T`, JavaScript `null` или `undefined`          |
+| `Void`                | Отсутствие возвращаемого значения у функции              |
+| `(T1, T2) -> R`       | Функция с параметрами `T1`, `T2` и результатом `R`       |
+| `Name`                | Именованный `class`,`record`, контракт или `enum`        |
+| `Name<T>`             | Параметризованный `class`, `record`, контракт или `enum` |
 
 Примеры аннотаций:
 
@@ -256,8 +259,11 @@ val name: String = "Lynx"
 val ready: Boolean = true
 val numbers: Array<Number> = [1, 2, 3]
 val words: [String] = ["one", "two"]
-var nickname: Option<String> = Option.None
-var nickname2: Option<String> = Option.Some("Lynx")
+var nickname: NullOr<String> = Null
+var nickname2: NullOr<String> = Value("Lynx")
+var nickname3: String? = Null
+var nickname4: String? = Value("Lynx")
+var nickname5: String? = "Lynx" // компилятор сам выполнит преобразование
 ```
 
 `Void` используется как тип результата функции. Если аннотация результата не
@@ -277,35 +283,65 @@ fun logNumber(value: Number): Void {
 Значения типа `Void` не существует: его нельзя использовать как тип переменной,
 параметра, элемента массива или generic-аргумента. `Void` допустим только как тип
 результата функции или функционального типа. Поэтому `Result<Void, E>` и
-`Option<Void>` недопустимы.
+`NullOr<Void>` недопустимы.
 
-### Отсутствующие значения: `Presence<T>`
+### Отсутствующие значения: `NullOr<T>`, `UndefOr<T>`, `Nullish<T>`
 
-Для external-значений, у которых нужно различать пропущенное значение и JavaScript
-`null`, используется generic enum `Presence<T>`:
+Для external-значений, которые могут быть JavaScript `null`, используется generic enum
+`NullOr<T>`:
 
 ```lynx
-public enum Presence<T> {
-  Absent,
-  None,
-  Some(T),
+public enum NullOr<T> {
+  Null,
+  Value(T),
 }
 ```
 
-- `Presence.Absent` — внешнее значение равно JavaScript `undefined`, включая
-  отсутствующий аргумент JavaScript-функции;
-- `Presence.None` — внешнее значение равно JavaScript `null`;
-- `Presence.Some(value)` — значение присутствует.
+```lynx
+fun externalText(value: NullOr<String>): String {
+  return match value {
+    .Null -> "null",
+    .Value(text) -> text,
+  }
+}
+```
 
-Для обычных значений, которые могут отсутствовать, используется `Option<T>`.
-`Presence<T>` разбирается исчерпывающим `match`:
+Если external-значение может быть JavaScript `undefined`, включая отсутствующий аргумент
+JavaScript-функции, используется `UndefOr<T>`:
 
 ```lynx
-fun externalText(value: Presence<String>): String {
+public enum UndefOr<T> {
+  Undef,
+  Value(T),
+}
+```
+
+```lynx
+fun externalText(value: UndefOr<String>): String {
   return match value {
-    Presence.Absent -> "absent",
-    Presence.None -> "none",
-    Presence.Some(text) -> text,
+    .Undef -> "undefined",
+    .Value(text) -> text,
+  }
+}
+```
+
+Когда нужно различать `undefined`, `null` и присутствующее значение, используется
+`Nullish<T>`:
+
+```lynx
+public enum Nullish<T> {
+  Undef,
+  Null,
+  Value(T),
+}
+```
+
+```lynx
+fun externalText(value: Nullish<String>): String {
+  return match value {
+    .Undef -> "undefined",
+    .Null -> "null",
+    .Value(text) -> text,
   }
 }
 ```
@@ -330,7 +366,7 @@ printExternal("text")
 
 `Any` явно выбирает динамическое поведение JavaScript. Арифметические операции
 и динамические вызовы с `Any` обычно возвращают `Any`, индексация возвращает
-`Option<Any>`, а сравнения — `Boolean`:
+`UndefOr<Any>`, а сравнения — `Boolean`:
 
 ```lynx
 val dynamic: Any = 40
@@ -393,74 +429,71 @@ fun stringLength(value: Unknown): Number {
 не поддерживаются. Для изменяемых `var`, полей и элементов массивов сужение не
 выполняется.
 
-### `Option<T>`
+### Nullable-значения и `NullOr<T>`
 
-Обычный тип `T` не включает отсутствие значения. Для значения, которое может
-отсутствовать, используется generic enum `Option<T>`:
+Обычный тип `T` не включает `null`. Для nullable-значения используется `NullOr<T>`:
 
 ```lynx
-public enum Option<T> {
-  None,
-  Some(T),
+public enum NullOr<T> {
+  Null,
+  Value(T),
 }
 ```
 
-`Option.None` обозначает отсутствие значения, а `Option.Some(value)` содержит
+`NullOr.Null` обозначает отсутствие значения, а `NullOr.Value(value)` содержит
 значение:
 
 ```lynx
 val requiredName: String = "Lynx"
-val optionalName: Option<String> = Option.None
-val anotherName: Option<String> = Option.Some("world")
+val optionalName: NullOr<String> = Null
+val anotherName: NullOr<String> = Value("world")
 ```
 
-`Option<T>` не делает параметр необязательным. В следующем примере аргумент
-обязателен, даже если он равен `Option.None`:
+`NullOr<T>` не делает параметр необязательным. В следующем примере аргумент
+обязателен, даже если он равен `NullOr.Null`:
 
 ```lynx
-fun printName(name: Option<String>) {
+fun printName(name: NullOr<String>) {
   println(toString(name))
 }
 
-printName(Option.None)
-printName(Option.Some("Lynx"))
+printName(Null)
+printName(Value("Lynx"))
 ```
 
-Значение `Option<T>` нельзя напрямую использовать там, где требуется `T`. Для
+Значение `NullOr<T>` нельзя напрямую использовать там, где требуется `T`. Для
 безопасного доступа к содержимому используется исчерпывающий `match`:
 
 ```lynx
-fun length(value: Option<String>): Number {
+fun length(value: NullOr<String>): Number {
   return match value {
-    Option.None -> 0,
-    Option.Some(text) -> text.length,
+    .Null -> 0,
+    .Value(text) -> text.length,
   }
 }
 
-fun notEmpty(value: Option<String>): Boolean {
+fun notEmpty(value: NullOr<String>): Boolean {
   return match value {
-    Option.None -> false,
-    Option.Some(text) -> text.length > 0,
+    .Null -> false,
+    .Value(text) -> text.length > 0,
   }
 }
 ```
 
 Сужение типов для изменяемых `var`, полей и элементов массивов не выполняется.
-Операторы `?.`, `??` и `!!` отсутствуют; `Option<T>` разбирается через `match`.
+Операторы `?.`, `??` и `!!` отсутствуют; `NullOr<T>` разбирается через `match`.
 
 ### Массивы и строки
 
-Массивы создаются литералами. Их элементы доступны только для чтения: присваивание
-по индексу запрещено. Изменяемая переменная `var` может получить другой массив
-целиком, но не делает элементы существующего массива изменяемыми:
+Массивы создаются литералами.:
 
 ```lynx
 val numbers: Array<Number> = [1, 2, 3]
 val empty: Array<Number> = []
+al empty: [Number] = []
 val size: Number = numbers.length
-val first: Option<Number> = numbers[0]
-
-// numbers[0] = 10 // Ошибка: элементы массива неизменяемы.
+val first: UndefOr<Number> = numbers[0]
+numbers[0] = 10
 ```
 
 Тип литерала выводится по элементам:
@@ -468,7 +501,7 @@ val first: Option<Number> = numbers[0]
 ```lynx
 val numbers = [1, 2, 3]        // Array<Number>
 val mixed = [1, "two"]        // Array<Unknown>
-val optional: Array<Option<Number>> = [Option.Some(1), Option.None]
+val optional: Array<NullOr<Number>> = [Value(1), Null]
 val empty = []                 // Array<Unknown>
 ```
 
@@ -477,7 +510,7 @@ val empty = []                 // Array<Unknown>
 
 Если задан ожидаемый тип `Array<T>`, каждый элемент проверяется на совместимость с
 `T`, а вложенные литералы получают `T` как ожидаемый тип. Поэтому в примере
-`optional` вариант `Option.None` получает аргумент `Number` из `Option<Number>`.
+`optional` вариант `Null` получает аргумент `Number` из ожидаемого `NullOr<Number>`.
 Это правило действует для пустых и непустых массивов:
 
 ```lynx
@@ -487,28 +520,28 @@ val empty: Array<String> = []  // Array<String>
 ```
 
 Индекс должен иметь тип `Number` или `Any`. Индексация `Array<T>` возвращает
-`Option<T>`: `Option.Some(value)` при наличии элемента и `Option.None` при выходе
+`UndefOr<T>`: `UndefOr.Value(value)` при наличии элемента и `UndefOr.Undef` при выходе
 за границы:
 
 ```lynx
 val numbers = [10, 20]
-val first: Option<Number> = numbers[0]
-val missing: Option<Number> = numbers[100]
+val first: UndefOr<Number> = numbers[0]
+val missing: UndefOr<Number> = numbers[100]
 val firstOrZero = match first {
-  Option.Some(value) -> value,
-  Option.None -> 0,
+  .Value(value) -> value,
+  .Undef -> 0,
 }
 
 println(toString(firstOrZero))
 ```
 
-Безопасная индексация преобразует возвращённый JavaScript `undefined` в `Option.None`.
+Безопасная индексация преобразует возвращённый JavaScript `undefined` в `UndefOr.Undef`.
 
 Тот же принцип действует для строк:
 
 ```lynx
 val word = "Lynx"
-val firstCharacter: Option<String> = word[0]
+val firstCharacter: UndefOr<String> = word[0]
 val length: Number = word.length
 ```
 
@@ -779,7 +812,7 @@ val result = second(b = 5)
 Вариадический параметр записывается через `...` после типа:
 
 ```lynx
-fun first(numbers: Number...): Option<Number> = numbers[0]
+fun first(numbers: Number...): UndefOr<Number> = numbers[0]
 
 val value = first(1, 2, 3)
 val missing = first()
@@ -789,29 +822,29 @@ val missing = first()
 значения по умолчанию и не может быть передан по имени. Внутри функции `numbers`
 имеет тип `Array<Number>`; в JavaScript используется rest-параметр `...numbers`.
 
-### External-параметры и `Presence<T>`
+### External-параметры и `Nullish<T>`
 
 Все параметры external-функций обязательны, а default-параметры не поддерживаются:
-каждый аргумент задаётся явно. Если внешняя JavaScript-функция допускает отсутствие
-значения, на стороне Lynx используется параметр `Presence<T>`: отсутствие аргумента
-выражается через `Presence.Absent`.
+каждый аргумент задаётся явно. Если внешняя JavaScript-функция допускает `undefined` и
+`null`, на стороне Lynx используется параметр `Nullish<T>`. Когда допустимо только
+одно из этих значений, используются `UndefOr<T>` или `NullOr<T>`.
 
-`Presence<T>` существует только на стороне Lynx и в проверке типов обёртки. Внешняя
-JavaScript-функция не получает объект `Presence`: компилятор преобразует аргумент
+Эти типы существуют только на стороне Lynx и в проверке типов обёртки. Внешняя
+JavaScript-функция не получает объект-обёртку: компилятор преобразует `Nullish<T>`
 следующим образом:
 
-| Аргумент Lynx          | Значение для JavaScript |
-|------------------------|-------------------------|
-| `Presence.Some(value)` | `value`                 |
-| `Presence.None`        | `null`                  |
-| `Presence.Absent`      | `undefined`             |
+| Аргумент Lynx            | Значение для JavaScript |
+|--------------------------|-------------------------|
+| `Nullish.Value(value)` | `value`                 |
+| `Nullish.Null`        | `null`                  |
+| `Nullish.Undef`   | `undefined`             |
 
 ```lynx
-external fun send(value: Presence<String>): Void
+external fun send(value: Nullish<String>): Void
 
-send(Presence.Some("hello"))
-send(Presence.None)
-send(Presence.Absent)
+send(Value("hello"))
+send(Null)
+send(Undef)
 ```
 
 ```js
@@ -821,30 +854,30 @@ send(undefined);
 ```
 
 При прямом вызове компилятор сразу генерирует JavaScript-значение и не создаёт объект
-`Presence`. External-функция как значение имеет тот же обязательный параметр:
+`Nullish`. External-функция как значение имеет тот же обязательный параметр:
 
 ```lynx
-val sendValue: (Presence<String>) -> Void = send
-sendValue(Presence.Some("hello"))
-sendValue(Presence.None)
-sendValue(Presence.Absent)
+val sendValue: (Nullish<String>) -> Void = send
+sendValue(Value("hello"))
+sendValue(Null)
+sendValue(Undef)
 ```
 
 Сгенерированная обёртка выполняет то же преобразование, что и прямой вызов.
 
-Если external-объявление возвращает `Presence<T>`, обёртка выполняет обратное
+Если external-объявление возвращает `Nullish<T>`, обёртка выполняет обратное
 преобразование JavaScript-значения:
 
-| Результат JavaScript | Значение Lynx          |
-|----------------------|------------------------|
-| `undefined`          | `Presence.Absent`      |
-| `null`               | `Presence.None`        |
-| другое `value`       | `Presence.Some(value)` |
+| Результат JavaScript | Значение Lynx            |
+|----------------------|--------------------------|
+| `undefined`          | `Nullish.Undef`   |
+| `null`               | `Nullish.Null`        |
+| другое `value`       | `Nullish.Value(value)` |
 
 ```lynx
-external fun readValue(): Presence<String>
+external fun readValue(): Nullish<String>
 
-val value: Presence<String> = readValue()
+val value: Nullish<String> = readValue()
 ```
 
 ### Функции расширения
@@ -895,7 +928,7 @@ println(toString(result))
 - вызвать расширение как обычную функцию без получателя нельзя.
 
 Получателем может быть встроенный, составной, контрактный, `enum`, generic-тип или
-`Option<T>`.
+`NullOr<T>`.
 
 ### Generic-функции расширения
 
@@ -917,7 +950,7 @@ val strings: Box<String> = Box { value: 42 }.map(
 
 Аргументы типа выводятся из получателя, аргументов вызова и ожидаемого результата.
 Повторные вхождения одного параметра в получателе должны быть согласованы: расширение
-`Pair<T, T>` нельзя вызвать для `Pair<Number, String>`. Получатели `Option<T>` и
+`Pair<T, T>` нельзя вызвать для `Pair<Number, String>`. Получатели `NullOr<T>` и
 ограничения контрактами поддерживаются. Выведенные аргументы проверяются на
 соответствие ограничениям.
 
@@ -1134,7 +1167,7 @@ variadic-функции функциональному типу с фиксир�
 
 ## Классы
 
-`class` определяет составной тип с полями. Поле обязаны иметь модификаторы, val задаёт  неизменяемо,
+`class` определяет составной тип с полями. Поле обязаны иметь модификаторы, val задаёт неизменяемо,
 а `var`  изменяемое поле, val поле должно быть инициализировано сразу, либо в блоке init:
 
 ```lynx
@@ -1223,7 +1256,7 @@ const config = {login: "admin", password: ""};
 ### Optional-поля record
 
 Запись `field?: T` означает, что поле можно не указывать в литерале. При чтении такое
-поле имеет тип `T | Undefined`. Если поле пропущено, его ключ не добавляется в объект:
+поле имеет тип `UndefOr<T>`. Если поле пропущено, его ключ не добавляется в объект:
 
 ```lynx
 record RequestInit {
@@ -1243,12 +1276,12 @@ const request = {method: "GET", body: "data"};
 Поэтому для `empty` чтение `body` возвращает `undefined`, но само свойство отсутствует:
 это различимо через JavaScript `in`, `Object.keys` и `JSON.stringify`.
 
-Optional-поле не эквивалентно обязательному полю с union:
+Optional-поле не эквивалентно обязательному полю типа `UndefOr<T>`:
 
 ```lynx
 record ExternalData {
-    optional?: String              // можно пропустить
-    required: String | Undefined  // необходимо указать явно
+    optional?: String           // можно пропустить
+    required: UndefOr<String>  // необходимо указать явно
 }
 ```
 
@@ -1289,7 +1322,7 @@ println(toString(value))
 
 ```lynx
 val numberBox = Box { value: 42 } // Box<Number>: T из значения поля.
-val noneBox: Box<Option<Number>> = Box { value: Option.None } // T из ожидаемого типа.
+val nullBox: Box<NullOr<Number>> = Box { value: Null } // T из ожидаемого типа.
 ```
 
 Если один параметр встречается в нескольких полях, выведенные для него типы должны
@@ -1351,7 +1384,7 @@ contract Contract1 {}
 contract Contract2 {}
 
 struct SomeType<T: Contract1 + Contract2> {
-  buffer: Option<Any> = Option.None
+  buffer: NullOr<Any> = Null
   length: Number = 0
   someValue: T
 }
@@ -1530,14 +1563,14 @@ enum Message {
 
 fun render(message: Message): String {
   return match message {
-    Message.Quit -> "quit",
-    Message.Move { x, y } -> "move to " + toString(x) + ", " + toString(y),
-    Message.Write(text) -> text,
-    Message.ChangeColor(_, _, blue) -> "blue: " + toString(blue),
+    .Quit -> "quit",
+    .Move { x, y } -> "move to " + toString(x) + ", " + toString(y),
+    .Write(text) -> text,
+    .ChangeColor(_, _, blue) -> "blue: " + toString(blue),
   }
 }
 
-println(render(Message.Write("Hello")))
+println(render(Write("Hello")))
 ```
 
 Правила:
@@ -1557,12 +1590,12 @@ println(render(Message.Write("Hello")))
 - переменные образца доступны только внутри соответствующей ветви;
 - ветви не проваливаются друг в друга и не требуют `break`.
 
-Например, ожидаемый `Option<Number>` позволяет вывести аргумент `None`:
+Например, ожидаемый `NullOr<Number>` позволяет вывести аргумент `Null`:
 
 ```lynx
-val result: Option<Number> = match condition {
-  true -> Option.None,
-  _ -> Option.Some(1),
+val result: NullOr<Number> = match condition {
+  true -> Null,
+  _ -> Value(1),
 }
 ```
 
@@ -1590,7 +1623,7 @@ enum Message {
 
 val message = Message.Quit
 val description = match message {
-  Message.Write(text) -> text,
+  .Write(text) -> text,
   _ -> "other message",
 }
 ```
@@ -1607,13 +1640,13 @@ enum Either<L, R> {
 
 fun describe(value: Either<Number, String>): String {
   return match value {
-    Either.Left(number) -> "number: " + toString(number),
-    Either.Right(text) -> "string: " + text,
+    .Left(number) -> "number: " + toString(number),
+    .Right(text) -> "string: " + text,
   }
 }
 
-val left: Either<Number, String> = Either.Left(42)
-val right: Either<Number, String> = Either.Right("ok")
+val left: Either<Number, String> = Left(42)
+val right: Either<Number, String> = Right("ok")
 println(describe(left))
 println(describe(right))
 ```
@@ -1625,9 +1658,9 @@ println(describe(right))
 функции или параметром вызываемой функции:
 
 ```lynx
-val some = Presence.Some("Lynx")              // Presence<String>: T из значения поля
-val absent: Presence<String> = Presence.Absent // T из аннотации переменной
-val none: Option<String> = Option.None         // T из аннотации переменной
+val value = Nullish.Value("Lynx")      // Nullish<String>: T из значения поля
+val undefined: Nullish<String> = Undef // T из аннотации переменной
+val nullValue: NullOr<String> = Null   // T из аннотации переменной
 ```
 
 Если вариант не содержит значения для вывода аргумента, его должен предоставить
@@ -1639,10 +1672,25 @@ val none: Option<String> = Option.None         // T из аннотации пе
 выдаёт ошибку вывода типа:
 
 ```lynx
-// val absent = Presence.Absent // Ошибка: невозможно вывести T.
-// val none = Option.None       // Ошибка: невозможно вывести T.
-// val ok = OK(42)              // Ошибка: невозможно вывести E.
+// val undefined = Nullish.Undef // Ошибка: невозможно вывести T.
+// val none = NullOr.Null               // Ошибка: невозможно вывести T.
+// val ok = OK(42)                      // Ошибка: невозможно вывести E.
 ```
+
+### Сокращённая запись вариантов
+
+Если ожидаемый тип enum известен, имя enum перед вариантом можно опустить. Обе записи
+эквивалентны:
+
+```lynx
+val optional: Array<NullOr<Number>> = [NullOr.Value(1), NullOr.Null]
+val shorter: Array<NullOr<Number>> = [Value(1), Null]
+```
+
+Во втором примере компилятор получает `NullOr<Number>` из ожидаемого типа элемента
+массива и разрешает `Value` и `Null` как варианты `NullOr`. В образцах `match`
+используется форма с точкой: `.Value(value)`, `.Null`. Если ожидаемого типа нет,
+используется полная запись с именем enum.
 
 ### Сопоставление произвольных значений
 
@@ -1701,7 +1749,7 @@ fun parseNumber(text: String): Result<Number, ParseError> {
   if text == "42" {
     return OK(42)
   }
-  return Error(ParseError.InvalidNumber(text))
+  return Error(InvalidNumber(text))
 }
 ```
 
@@ -1721,7 +1769,7 @@ fun loadNumber(text: String): Result<Number, ParseError> {
 Для выражения `Result<T, E>` текущая функция должна возвращать `Result<R, E>`.
 Типы успешных результатов `T` и `R` могут различаться, но тип ошибки `E` должен
 совпадать точно: неявных преобразований между типами ошибок нет. Оператор `?` не
-применяется к `Option<T>` или `Presence<T>`.
+применяется к `NullOr<T>`, `NullOr<T>`, `UndefOr<T>` или `Nullish<T>`.
 
 ### Обработка через `match`
 
@@ -1734,7 +1782,7 @@ fun describeNumber(text: String): String {
   return match result {
     OK(number) -> "Parsed number: " + toString(number),
     Error(error) -> match error {
-      ParseError.InvalidNumber(value) -> "Invalid number: " + value,
+      .InvalidNumber(value) -> "Invalid number: " + value,
     },
   }
 }
@@ -1768,7 +1816,7 @@ struct Config {
     dbPort: Number = 5432
 
     @Env(name = "DB_PROXY")
-    proxy: Option<String>
+    proxy: NullOr<String>
 
     @Env(name = "DB_DEBUG")
     debug: Boolean = false
@@ -1795,9 +1843,9 @@ fun loadConfig(): String {
     return match result {
         OK(config) -> config.dbHost + ":" + toString(config.dbPort),
         Error(error) -> match error {
-            EnvError.Missing(variable, field) -> "Missing " + variable + " for " + field,
-            EnvError.InvalidNumber(_, _, _) -> "Invalid environment value",
-            EnvError.InvalidBoolean(_, _, _) -> "Invalid environment value",
+            .Missing(variable, field) -> "Missing " + variable + " for " + field,
+            .InvalidNumber(_, _, _) -> "Invalid environment value",
+            .InvalidBoolean(_, _, _) -> "Invalid environment value",
         },
     }
 }
@@ -1806,11 +1854,11 @@ fun loadConfig(): String {
 Правила чтения:
 
 - `name` задаёт имя переменной `process.env`; каждая переменная читается один раз;
-- поле типа, отличного от `Option<T>`, обязательно по умолчанию; `required = false`
+- поле типа, отличного от `NullOr<T>`, обязательно по умолчанию; `required = false`
   разрешено только при наличии default;
-- поле `Option<T>` необязательно и получает `Option.None`, если переменная отсутствует;
+- поле `NullOr<T>` необязательно и получает `NullOr.Null`, если переменная отсутствует;
   после успешного преобразования присутствующего значения поле получает
-  `Option.Some(value)`, а ошибка преобразования возвращается как `EnvError`;
+  `NullOr.Value(value)`, а ошибка преобразования возвращается как `EnvError`;
 - default поля используется, если переменная отсутствует;
 - `Number` должен быть непустым конечным числом, иначе возникает
   `EnvError.InvalidNumber`;
@@ -1841,15 +1889,15 @@ struct Config {
 val info: TypeInfo = metadataOf(Config)
 val route = info.get<Route>()
 val path = match route {
-    Option.Some(route) -> route.path,
-    Option.None -> "no route",
+    .Value(route) -> route.path,
+    .Null -> "no route",
 }
 println(path)
 
 val field = info.field("host")
 val hasRoute = match field {
-    Option.Some(field) -> field.has<Route>(),
-    Option.None -> false,
+    .Value(field) -> field.has<Route>(),
+    .Null -> false,
 }
 println(toString(hasRoute))
 ```
@@ -1860,12 +1908,12 @@ println(toString(hasRoute))
 указывается имя без аргументов типа: `metadataOf(Box)` возвращает дескриптор
 объявления `Box<T>`, а `metadataOf(Box<Number>)` недопустимо, поскольку аргументы
 типа стираются. Дескрипторы поддерживают типизированные intrinsic-операции
-`get<M>(): Option<M>`,
+`get<M>(): NullOr<M>`,
 `all<M>(): Array<M>` и
 `has<M>(): Boolean`. В этих intrinsic-операциях явный аргумент типа разрешён.
 `TypeInfo` предоставляет `fields`, `extensions` и `field(name)`; `ContractInfo` и
 `ExtensionInfo` — `methods` и `method(name)`. `FieldInfo` и `MethodInfo` содержат
-`name`. Поиск члена с неизвестным именем возвращает `Option.None`.
+`name`. Поиск члена с неизвестным именем возвращает `NullOr.Null`.
 
 Обращение к обычной compile-time схеме через reflection является ошибкой компиляции.
 В JavaScript попадают только значения схем, фактически запрошенных через `get`, `all` или
@@ -1875,8 +1923,8 @@ println(toString(hasRoute))
 ## Стандартная библиотека
 
 Минимальная стандартная библиотека доступна без импорта. Типы `Result<T, E>`,
-`Option<T>`, `Presence<T>` и конструкторы `OK`/`Error` также доступны глобально
-без импорта:
+`NullOr<T>`, `UndefOr<T>`, `Nullish<T>` и конструкторы `OK`/`Error` также доступны
+глобально без импорта:
 
 | Функция                | Результат | Назначение                                   |
 |------------------------|-----------|----------------------------------------------|
@@ -2080,7 +2128,7 @@ value.print();
 `_1` и так далее; структурные поля сохраняют исходные имена. Единичный вариант
 представлен одним общим объектом и не требует повторных выделений памяти.
 
-Безопасная индексация массива или строки компилируется с подстановкой `Option.None`,
+Безопасная индексация массива или строки компилируется с подстановкой `UndefOr.Undef`,
 если обращение вернуло JavaScript `undefined`.
 
 ## Пакеты и модули
@@ -2133,8 +2181,8 @@ private fun validate() { ... }
 видимости основного типа.
 
 Автоматически доступны только объявления из core и языковые intrinsics: `println`,
-`toString`, `Result`, `OK`, `Error`, `Option`, `Presence`, `metadataOf`, `TypeInfo`,
-`ContractInfo`, `ExtensionInfo`, `FieldInfo` и `MethodInfo`. Другие пакеты не
+`toString`, `Result`, `OK`, `Error`, `NullOr`, `UndefOr`, `Nullish`, `metadataOf`,
+`TypeInfo`, `ContractInfo`, `ExtensionInfo`, `FieldInfo` и `MethodInfo`. Другие пакеты не
 добавляют имена в глобальную область.
 
 Циклы импортов запрещены. Каждый загруженный JavaScript-модуль выполняется

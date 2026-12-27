@@ -70,7 +70,7 @@ type User : Serializable {
 ## Этап 1. AST (`src/compiler/ast.rs`)
 
 - [ ] В `Statement::Type` (строка 421) добавить поля `contracts: Vec<Type>`,
-  `initializer: Option<TypeInitializer>`, `methods: Vec<TypeMethod>`.
+  `methods: Vec<TypeMethod>` и необязательный `initializer`.
 - [ ] Удалить `Statement::ExtendType` (строка 410) и все сопоставления по
   проекту (`checker.rs`, `generator.rs`, `project.rs`, `metadata.rs`,
   `parser.rs`, `compiler.rs`).

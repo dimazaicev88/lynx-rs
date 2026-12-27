@@ -12,9 +12,9 @@
 - Свойства расширения `val Type.property: Type get() = ...` — получатель,
   точка, имя свойства.
 - Аннотации типов: двоеточие, встроенные типы (`Number`, `String`,
-  `Boolean`, `Any`, `Unknown`, `Void`, `Array`, `Option`, `Presence`),
+  `Boolean`, `Any`, `Unknown`, `Void`, `Array`, `NullOr`, `UndefOr`, `Nullish`),
   nullable-метка `?`, пользовательские типы с заглавной буквы
-  (покрывает `Array<Number>`, `[String]`, `Option<String>`).
+  (покрывает `Array<Number>`, `[String]`, `NullOr<String>`).
 - Контекст инициализаторов: строки с эскейп-последовательностями, числа,
   `true` / `false` / `null`, операторы, пунктуация, однострочные и блочные
   комментарии.

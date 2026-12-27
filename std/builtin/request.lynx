@@ -1,6 +1,6 @@
 package std.builtin
 
-interface Request : Body {
+contract Request : Body {
 
     val cache: RequestCache;
 

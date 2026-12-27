@@ -97,7 +97,7 @@ fun log(value: String): Void {
 следующий образец недопустим:
 
 ```lynx
-Message.Move { x } -> x
+.Move { x } -> x
 ```
 
 Компилятор сообщает:
