@@ -1,6 +1,8 @@
 // Комментарии и необязательные точки с запятой.
-/* Блочный
-   комментарий. */
+/*
+    Блочный
+    комментарий.
+*/
 
 // val, var, вывод типов и явные аннотации.
 val inferredNumber = 42
@@ -199,8 +201,8 @@ val evenResult = isEven(10)
 val oddResult = isOdd(7)
 
 // Составной тип с неизменяемым и изменяемым полями.
-type User {
-    name: String
+record User {
+    var name: String
     var age: Number = 0
 }
 
@@ -208,7 +210,7 @@ val user = User { name: "Lynx" }
 user.age = 4
 val userName: String = user.name
 
-extend type User {
+class User {
     fun describe(): String = "named " + self.name
 
     static fun someMethod(): String = "static method"
@@ -218,7 +220,7 @@ val userDescription = user.describe()
 val staticMethodResult = User.someMethod()
 
 // Generic type и тип без полей.
-type Box<T> {
+class Box<T> {
     value: T
 }
 
@@ -230,7 +232,7 @@ contract Boxed<T> {
     fun get(): T = self.value
 }
 
-extend type Box<T> : Boxed<T> {}
+Box<T> : Boxed<T> {}
 
 fun readBoxed(value: Boxed<Number>): Number = value.get()
 val genericContractValue = readBoxed(numberBox)

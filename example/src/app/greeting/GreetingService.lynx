@@ -2,11 +2,9 @@ package app.greeting
 
 import app.user.User
 
-public type GreetingService {
-  prefix: String
-}
+class GreetingService {
+  val prefix: String
 
-extend type GreetingService {
   init(prefix: String) {
     self.prefix = prefix
   }

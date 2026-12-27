@@ -1,11 +1,9 @@
 package app.user
 
-public type User {
-  uid: String
-  name: String
-}
+clas User {
+ val uid: String
+ val name: String
 
-extend type User {
   init(uid: String, name: String) {
     self.uid = uid
     self.name = name
