@@ -1,0 +1,890 @@
+@JsBuiltin("Event")
+contract Event {
+
+    /** Indicates whether the event bubbles through its target's ancestors. */
+    val bubbles: Boolean;
+
+    /** @deprecated A legacy cancellation flag. */
+    var cancelBubble: Boolean;
+
+    /** Indicates whether the event can be canceled with preventDefault(). */
+    val cancelable: Boolean;
+
+    /** Indicates whether the event crosses shadow DOM boundaries. */
+    val composed: Boolean;
+
+    /** The object whose event listener is currently being invoked. */
+    val currentTarget: NullOr<EventTarget>;
+
+    /** Indicates whether preventDefault() was invoked successfully. */
+    val defaultPrevented: Boolean;
+
+    /** The current event phase. */
+    val eventPhase: Number;
+
+    /** Indicates whether the event was dispatched by the user agent. */
+    val isTrusted: Boolean;
+
+    /** @deprecated A legacy cancellation flag. */
+    var returnValue: Boolean;
+
+    /** @deprecated The legacy event target. */
+    val srcElement: NullOr<EventTarget>;
+
+    /** The object to which the event is dispatched. */
+    val target: NullOr<EventTarget>;
+
+    /** The event timestamp in milliseconds relative to the time origin. */
+    val timeStamp: Number;
+
+    /** The event type, for example "click" or "submit". */
+    val type: String;
+
+    /** Returns the invocation targets in the event's propagation path. */
+    fun composedPath(): [EventTarget];
+
+    /** @deprecated Initializes an event created by the legacy Document.createEvent API. */
+    fun initEvent(
+        type: String,
+        bubbles: UndefOr<Boolean>,
+        cancelable: UndefOr<Boolean>
+    ): Void;
+
+    /** Cancels the event when it is cancelable. */
+    fun preventDefault(): Void;
+
+    /** Prevents remaining listeners on the current target and further propagation. */
+    fun stopImmediatePropagation(): Void;
+
+    /** Prevents further propagation of the event. */
+    fun stopPropagation(): Void;
+
+    val NONE: Number;
+    val CAPTURING_PHASE: Number;
+    val AT_TARGET: Number;
+    val BUBBLING_PHASE: Number;
+}
+
+
+@JsBuiltin("EventTarget")
+contract EventTarget {
+
+    /** Registers an event listener with a boolean capture option. */
+    fun addEventListener(
+        type: String,
+        callback: NullOr<EventListenerOrEventListenerObject>,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    /** Registers an event listener with detailed options. */
+    @JsName("addEventListener")
+    fun addEventListenerWithOptions(
+        type: String,
+        callback: NullOr<EventListenerOrEventListenerObject>,
+        options: UndefOr<AddEventListenerOptions>
+    ): Void;
+
+    /** Dispatches an event and returns whether it was not canceled. */
+    fun dispatchEvent(event: Event): Boolean;
+
+    /** Removes an event listener with a boolean capture option. */
+    fun removeEventListener(
+        type: String,
+        callback: NullOr<EventListenerOrEventListenerObject>,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    /** Removes an event listener with detailed options. */
+    @JsName("removeEventListener")
+    fun removeEventListenerWithOptions(
+        type: String,
+        callback: NullOr<EventListenerOrEventListenerObject>,
+        options: UndefOr<EventListenerOptions>
+    ): Void;
+}
+
+
+contract AddEventListenerOptions: EventListenerOptions {
+    var once: UndefOr<Boolean>;
+    var passive: UndefOr<Boolean>;
+    var signal: UndefOr<AbortSignal>;
+}
+
+
+contract EventListenerOptions {
+    var capture: UndefOr<Boolean>;
+}
+
+contract EventListenerObject {
+    fun handleEvent(object: Event): Void;
+}
+
+contract EventInit {
+    var bubbles: UndefOr<Boolean>;
+    var cancelable: UndefOr<Boolean>;
+    var composed: UndefOr<Boolean>;
+}
+
+contract CustomEventInit<T>: EventInit {
+    var detail: UndefOr<T>;
+}
+
+contract ErrorEventInit: EventInit {
+    var colno: UndefOr<Number>;
+    var error: UndefOr<Any>;
+    var filename: UndefOr<String>;
+    var lineno: UndefOr<Number>;
+    var message: UndefOr<String>;
+}
+
+
+contract FocusEventInit: UIEventInit {
+    var relatedTarget: Nullish<EventTarget>;
+}
+
+contract UIEventInit: EventInit {
+    var detail: UndefOr<Number>;
+    var view: Nullish<Window>;
+    /** @deprecated Use detail and the corresponding event properties instead. */
+    var which: UndefOr<Number>;
+}
+
+contract EventModifierInit: UIEventInit {
+    var altKey: UndefOr<Boolean>;
+    var ctrlKey: UndefOr<Boolean>;
+    var metaKey: UndefOr<Boolean>;
+    var modifierAltGraph: UndefOr<Boolean>;
+    var modifierCapsLock: UndefOr<Boolean>;
+    var modifierFn: UndefOr<Boolean>;
+    var modifierFnLock: UndefOr<Boolean>;
+    var modifierHyper: UndefOr<Boolean>;
+    var modifierNumLock: UndefOr<Boolean>;
+    var modifierScrollLock: UndefOr<Boolean>;
+    var modifierSuper: UndefOr<Boolean>;
+    var modifierSymbol: UndefOr<Boolean>;
+    var modifierSymbolLock: UndefOr<Boolean>;
+    var shiftKey: UndefOr<Boolean>;
+}
+
+contract MouseEventInit: EventModifierInit {
+    var button: UndefOr<Number>;
+    var buttons: UndefOr<Number>;
+    var clientX: UndefOr<Number>;
+    var clientY: UndefOr<Number>;
+    var movementX: UndefOr<Number>;
+    var movementY: UndefOr<Number>;
+    var relatedTarget: Nullish<EventTarget>;
+    var screenX: UndefOr<Number>;
+    var screenY: UndefOr<Number>;
+}
+
+contract KeyboardEventInit: EventModifierInit {
+    /** @deprecated Use key instead. */
+    var charCode: UndefOr<Number>;
+    var code: UndefOr<String>;
+    var isComposing: UndefOr<Boolean>;
+    var key: UndefOr<String>;
+    /** @deprecated Use code instead. */
+    var keyCode: UndefOr<Number>;
+    var location: UndefOr<Number>;
+    var repeat: UndefOr<Boolean>;
+}
+
+
+@JsBuiltin("UIEvent")
+contract UIEvent: Event {
+    val detail: Number;
+    val view: NullOr<Window>;
+    /** @deprecated Use currentTarget and related event properties instead. */
+    val which: Number;
+
+    /** @deprecated Initializes a legacy UI event. */
+    fun initUIEvent(
+        typeArg: String,
+        bubblesArg: UndefOr<Boolean>,
+        cancelableArg: UndefOr<Boolean>,
+        viewArg: Nullish<Window>,
+        detailArg: UndefOr<Number>
+    ): Void;
+}
+
+@JsBuiltin("CustomEvent")
+contract CustomEvent<T>: Event {
+    val detail: T;
+
+    /** @deprecated Initializes a legacy custom event. */
+    fun initCustomEvent(
+        type: String,
+        bubbles: UndefOr<Boolean>,
+        cancelable: UndefOr<Boolean>,
+        detail: UndefOr<T>
+    ): Void;
+}
+
+@JsBuiltin("ErrorEvent")
+contract ErrorEvent: Event {
+    val colno: Number;
+    val error: Any;
+    val filename: String;
+    val lineno: Number;
+    val message: String;
+}
+
+@JsBuiltin("FocusEvent")
+contract FocusEvent: UIEvent {
+    val relatedTarget: NullOr<EventTarget>;
+}
+
+@JsBuiltin("InputEvent")
+contract InputEvent: UIEvent {
+    val data: NullOr<String>;
+    val dataTransfer: NullOr<DataTransfer>;
+    val inputType: String;
+    val isComposing: Boolean;
+
+    fun getTargetRanges(): [StaticRange];
+}
+
+
+@JsBuiltin("MouseEvent")
+contract MouseEvent: UIEvent {
+    val altKey: Boolean;
+    val button: Number;
+    val buttons: Number;
+    val clientX: Number;
+    val clientY: Number;
+    val ctrlKey: Boolean;
+    val metaKey: Boolean;
+    val movementX: Number;
+    val movementY: Number;
+    val offsetX: Number;
+    val offsetY: Number;
+    val pageX: Number;
+    val pageY: Number;
+    val relatedTarget: NullOr<EventTarget>;
+    val screenX: Number;
+    val screenY: Number;
+    val shiftKey: Boolean;
+    val x: Number;
+    val y: Number;
+
+    fun getModifierState(keyArg: String): Boolean;
+
+    /** @deprecated Initializes a legacy mouse event. */
+    fun initMouseEvent(
+        typeArg: String,
+        canBubbleArg: Boolean,
+        cancelableArg: Boolean,
+        viewArg: Window,
+        detailArg: Number,
+        screenXArg: Number,
+        screenYArg: Number,
+        clientXArg: Number,
+        clientYArg: Number,
+        ctrlKeyArg: Boolean,
+        altKeyArg: Boolean,
+        shiftKeyArg: Boolean,
+        metaKeyArg: Boolean,
+        buttonArg: Number,
+        relatedTargetArg: NullOr<EventTarget>
+    ): Void;
+}
+
+@JsBuiltin("KeyboardEvent")
+contract KeyboardEvent: UIEvent {
+    val altKey: Boolean;
+    /** @deprecated Use key instead. */
+    val charCode: Number;
+    val code: String;
+    val ctrlKey: Boolean;
+    val isComposing: Boolean;
+    val key: String;
+    /** @deprecated Use code instead. */
+    val keyCode: Number;
+    val location: Number;
+    val metaKey: Boolean;
+    val repeat: Boolean;
+    val shiftKey: Boolean;
+
+    fun getModifierState(keyArg: String): Boolean;
+
+    /** @deprecated Initializes a legacy keyboard event. */
+    fun initKeyboardEvent(
+        typeArg: String,
+        bubblesArg: UndefOr<Boolean>,
+        cancelableArg: UndefOr<Boolean>,
+        viewArg: Nullish<Window>,
+        keyArg: UndefOr<String>,
+        locationArg: UndefOr<Number>,
+        ctrlKey: UndefOr<Boolean>,
+        altKey: UndefOr<Boolean>,
+        shiftKey: UndefOr<Boolean>,
+        metaKey: UndefOr<Boolean>
+    ): Void;
+
+    val DOM_KEY_LOCATION_STANDARD: Number;
+    val DOM_KEY_LOCATION_LEFT: Number;
+    val DOM_KEY_LOCATION_RIGHT: Number;
+    val DOM_KEY_LOCATION_NUMPAD: Number;
+}
+
+@JsBuiltin("CompositionEvent")
+contract CompositionEvent: UIEvent {
+    val data: String;
+
+    /** @deprecated Initializes a legacy composition event. */
+    fun initCompositionEvent(
+        typeArg: String,
+        bubblesArg: UndefOr<Boolean>,
+        cancelableArg: UndefOr<Boolean>,
+        viewArg: Nullish<WindowProxy>,
+        dataArg: UndefOr<String>
+    ): Void;
+}
+
+@JsBuiltin("WheelEvent")
+contract WheelEvent: MouseEvent {
+    val deltaMode: Number;
+    val deltaX: Number;
+    val deltaY: Number;
+    val deltaZ: Number;
+    val DOM_DELTA_PIXEL: Number;
+    val DOM_DELTA_LINE: Number;
+    val DOM_DELTA_PAGE: Number;
+}
+
+@JsBuiltin("PointerEvent")
+contract PointerEvent: MouseEvent {
+    val height: Number;
+    val isPrimary: Boolean;
+    val pointerId: Number;
+    val pointerType: String;
+    val pressure: Number;
+    val tangentialPressure: Number;
+    val tiltX: Number;
+    val tiltY: Number;
+    val twist: Number;
+    val width: Number;
+
+    fun getCoalescedEvents(): [PointerEvent];
+    fun getPredictedEvents(): [PointerEvent];
+}
+
+
+contract PointerEventInit: MouseEventInit {
+    var coalescedEvents: UndefOr<[PointerEvent]>;
+    var height: UndefOr<Number>;
+    var isPrimary: UndefOr<Boolean>;
+    var pointerId: UndefOr<Number>;
+    var pointerType: UndefOr<String>;
+    var predictedEvents: UndefOr<[PointerEvent]>;
+    var pressure: UndefOr<Number>;
+    var tangentialPressure: UndefOr<Number>;
+    var tiltX: UndefOr<Number>;
+    var tiltY: UndefOr<Number>;
+    var twist: UndefOr<Number>;
+    var width: UndefOr<Number>;
+}
+
+contract WheelEventInit: MouseEventInit {
+    var deltaMode: UndefOr<Number>;
+    var deltaX: UndefOr<Number>;
+    var deltaY: UndefOr<Number>;
+    var deltaZ: UndefOr<Number>;
+}
+
+contract InputEventInit: UIEventInit {
+    var data: Nullish<String>;
+    var dataTransfer: Nullish<DataTransfer>;
+    var inputType: UndefOr<String>;
+    var isComposing: UndefOr<Boolean>;
+    var targetRanges: UndefOr<[StaticRange]>;
+}
+
+contract CompositionEventInit: UIEventInit {
+    var data: UndefOr<String>;
+}
+
+
+contract AnimationEventInit: EventInit {
+    var animationName: UndefOr<String>;
+    var elapsedTime: UndefOr<Number>;
+    var pseudoElement: UndefOr<String>;
+}
+
+contract AnimationPlaybackEventInit: EventInit {
+    var currentTime: Nullish<CSSNumberish>;
+    var timelineTime: Nullish<CSSNumberish>;
+}
+
+contract TransitionEventInit: EventInit {
+    var elapsedTime: UndefOr<Number>;
+    var propertyName: UndefOr<String>;
+    var pseudoElement: UndefOr<String>;
+}
+
+contract ProgressEventInit: EventInit {
+    var lengthComputable: UndefOr<Boolean>;
+    var loaded: UndefOr<Number>;
+    var total: UndefOr<Number>;
+}
+
+contract PromiseRejectionEventInit: EventInit {
+    var promise: Promise<Any>;
+    var reason: UndefOr<Any>;
+}
+
+contract PopStateEventInit: EventInit {
+    var state: UndefOr<Any>;
+}
+
+
+@JsBuiltin("Node")
+contract Node: EventTarget {
+    val baseURI: String;
+    val childNodes: NodeListOf<ChildNode>;
+    val firstChild: NullOr<ChildNode>;
+    val isConnected: Boolean;
+    val lastChild: NullOr<ChildNode>;
+    val nextSibling: NullOr<ChildNode>;
+    val nodeName: String;
+    val nodeType: Number;
+    var nodeValue: NullOr<String>;
+    val ownerDocument: NullOr<Document>;
+    val parentElement: NullOr<HTMLElement>;
+    val parentNode: NullOr<ParentNode>;
+    val previousSibling: NullOr<ChildNode>;
+    var textContent: NullOr<String>;
+
+    fun <T: Node> appendChild(node: T): T;
+    fun cloneNode(deep: UndefOr<Boolean>): Node;
+    fun compareDocumentPosition(other: Node): Number;
+    fun contains(other: NullOr<Node>): Boolean;
+    fun getRootNode(options: UndefOr<GetRootNodeOptions>): Node;
+    fun hasChildNodes(): Boolean;
+    fun <T: Node> insertBefore(node: T, child: NullOr<Node>): T;
+    fun isDefaultNamespace(namespace: NullOr<String>): Boolean;
+    fun isEqualNode(otherNode: NullOr<Node>): Boolean;
+    fun isSameNode(otherNode: NullOr<Node>): Boolean;
+    fun lookupNamespaceURI(prefix: NullOr<String>): NullOr<String>;
+    fun lookupPrefix(namespace: NullOr<String>): NullOr<String>;
+    fun normalize(): Void;
+    fun <T: Node> removeChild(child: T): T;
+    fun <T: Node> replaceChild(node: Node, child: T): T;
+
+    val ELEMENT_NODE: Number;
+    val ATTRIBUTE_NODE: Number;
+    val TEXT_NODE: Number;
+    val CDATA_SECTION_NODE: Number;
+    val ENTITY_REFERENCE_NODE: Number;
+    val ENTITY_NODE: Number;
+    val PROCESSING_INSTRUCTION_NODE: Number;
+    val COMMENT_NODE: Number;
+    val DOCUMENT_NODE: Number;
+    val DOCUMENT_TYPE_NODE: Number;
+    val DOCUMENT_FRAGMENT_NODE: Number;
+    val NOTATION_NODE: Number;
+    val DOCUMENT_POSITION_DISCONNECTED: Number;
+    val DOCUMENT_POSITION_PRECEDING: Number;
+    val DOCUMENT_POSITION_FOLLOWING: Number;
+    val DOCUMENT_POSITION_CONTAINS: Number;
+    val DOCUMENT_POSITION_CONTAINED_BY: Number;
+    val DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: Number;
+}
+
+contract GetRootNodeOptions {
+    var composed: UndefOr<Boolean>;
+}
+
+@JsBuiltin("NodeList")
+contract NodeList {
+    val length: Number;
+
+    fun item(index: Number): NullOr<Node>;
+    fun forEach(
+        callback: (Node, Number, NodeList) -> Void,
+        thisArg: UndefOr<Any>
+    ): Void;
+}
+
+contract NodeListOf<TNode: Node>: NodeList {
+    fun item(index: Number): TNode;
+    fun forEach(
+        callback: (TNode, Number, NodeListOf<TNode>) -> Void,
+        thisArg: UndefOr<Any>
+    ): Void;
+}
+
+@JsBuiltin("NamedNodeMap")
+contract NamedNodeMap {
+    val length: Number;
+
+    fun getNamedItem(qualifiedName: String): NullOr<Attr>;
+    fun getNamedItemNS(namespace: NullOr<String>, localName: String): NullOr<Attr>;
+    fun item(index: Number): NullOr<Attr>;
+    fun removeNamedItem(qualifiedName: String): Attr;
+    fun removeNamedItemNS(namespace: NullOr<String>, localName: String): Attr;
+    fun setNamedItem(attr: Attr): NullOr<Attr>;
+    fun setNamedItemNS(attr: Attr): NullOr<Attr>;
+}
+
+
+@JsBuiltin("Attr")
+contract Attr: Node {
+    val localName: String;
+    val name: String;
+    val namespaceURI: NullOr<String>;
+    val ownerDocument: Document;
+    val ownerElement: NullOr<Element>;
+    val prefix: NullOr<String>;
+    /** @deprecated This value is always true in modern browsers. */
+    val specified: Boolean;
+    var value: String;
+}
+
+@JsBuiltin("CharacterData")
+contract CharacterData: Node, ChildNode, NonDocumentTypeChildNode {
+    var data: String;
+    val length: Number;
+    val ownerDocument: Document;
+
+    fun appendData(data: String): Void;
+    fun deleteData(offset: Number, count: Number): Void;
+    fun insertData(offset: Number, data: String): Void;
+    fun replaceData(offset: Number, count: Number, data: String): Void;
+    fun substringData(offset: Number, count: Number): String;
+}
+
+@JsBuiltin("DocumentType")
+contract DocumentType: Node, ChildNode {
+    val name: String;
+    val ownerDocument: Document;
+    val publicId: String;
+    val systemId: String;
+}
+
+@JsBuiltin("DOMImplementation")
+contract DOMImplementation {
+    fun createDocument(
+        namespace: NullOr<String>,
+        qualifiedName: NullOr<String>,
+        doctype: Nullish<DocumentType>
+    ): XMLDocument;
+
+    fun createDocumentType(
+        qualifiedName: String,
+        publicId: String,
+        systemId: String
+    ): DocumentType;
+
+    fun createHTMLDocument(title: UndefOr<String>): Document;
+
+    /** @deprecated This method always returns true. */
+    fun hasFeature(args: Any...): Boolean;
+}
+
+@JsBuiltin("DOMTokenList")
+contract DOMTokenList {
+    val length: Number;
+    var value: String;
+
+    fun toString(): String;
+    fun add(tokens: String...): Void;
+    fun contains(token: String): Boolean;
+    fun item(index: Number): NullOr<String>;
+    fun remove(tokens: String...): Void;
+    fun replace(token: String, newToken: String): Boolean;
+    fun supports(token: String): Boolean;
+    fun toggle(token: String, force: UndefOr<Boolean>): Boolean;
+    fun forEach(
+        callback: (String, Number, DOMTokenList) -> Void,
+        thisArg: UndefOr<Any>
+    ): Void;
+}
+
+
+contract ChildNode: Node {
+
+    fun after(nodes: Node...): Void;
+
+    @JsName("after")
+    fun afterText(values: String...): Void;
+
+    fun before(nodes: Node...): Void;
+
+    @JsName("before")
+    fun beforeText(values: String...): Void;
+
+    fun remove(): Void;
+    fun replaceWith(nodes: Node...): Void;
+
+    @JsName("replaceWith")
+    fun replaceWithText(values: String...): Void;
+}
+
+contract NonDocumentTypeChildNode {
+    val nextElementSibling: NullOr<Element>;
+    val previousElementSibling: NullOr<Element>;
+}
+
+contract NonElementParentNode {
+    fun getElementById(elementId: String): NullOr<Element>;
+}
+
+contract ParentNode: Node {
+    val childElementCount: Number;
+    val children: HTMLCollection;
+    val firstElementChild: NullOr<Element>;
+    val lastElementChild: NullOr<Element>;
+
+    fun append(nodes: Node...): Void;
+
+    @JsName("append")
+    fun appendText(values: String...): Void;
+
+    fun prepend(nodes: Node...): Void;
+
+    @JsName("prepend")
+    fun prependText(values: String...): Void;
+
+    fun <E: Element> querySelector(selectors: String): NullOr<E>;
+    fun <E: Element> querySelectorAll(selectors: String): NodeListOf<E>;
+
+    fun replaceChildren(nodes: Node...): Void;
+
+    @JsName("replaceChildren")
+    fun replaceChildrenWithText(values: String...): Void;
+}
+
+@JsBuiltin("DocumentFragment")
+contract DocumentFragment: Node, NonElementParentNode, ParentNode {
+    val ownerDocument: Document;
+
+    fun getElementById(elementId: String): NullOr<HTMLElement>;
+}
+
+
+@JsBuiltin("Text")
+contract Text: CharacterData, Slottable {
+    val wholeText: String;
+
+    fun splitText(offset: Number): Text;
+}
+
+@JsBuiltin("Comment")
+contract Comment: CharacterData {
+}
+
+@JsBuiltin("CDATASection")
+contract CDATASection: Text {
+}
+
+@JsBuiltin("ProcessingInstruction")
+contract ProcessingInstruction: CharacterData, LinkStyle {
+    val ownerDocument: Document;
+    val target: String;
+}
+
+@JsBuiltin("XMLDocument")
+contract XMLDocument: Document {
+    fun addEventListener(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("addEventListener")
+    fun addEventListenerWithOptions(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<AddEventListenerOptions>
+    ): Void;
+
+    @JsName("addEventListener")
+    fun <K> addEventListenerMapped(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("addEventListener")
+    fun <K> addEventListenerMappedWithOptions(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<AddEventListenerOptions>
+    ): Void;
+
+    fun removeEventListener(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("removeEventListener")
+    fun removeEventListenerWithOptions(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<EventListenerOptions>
+    ): Void;
+
+    @JsName("removeEventListener")
+    fun <K> removeEventListenerMapped(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("removeEventListener")
+    fun <K> removeEventListenerMappedWithOptions(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<EventListenerOptions>
+    ): Void;
+}
+
+
+@JsBuiltin("Element")
+contract Element: Node, ARIAMixin, Animatable, ChildNode, InnerHTML, NonDocumentTypeChildNode, ParentNode, Slottable {
+    val attributes: NamedNodeMap;
+    val classList: DOMTokenList;
+    var className: String;
+    val clientHeight: Number;
+    val clientLeft: Number;
+    val clientTop: Number;
+    val clientWidth: Number;
+    var id: String;
+    val localName: String;
+    val namespaceURI: NullOr<String>;
+    var onfullscreenchange: NullOr<(Event) -> Any>;
+    var onfullscreenerror: NullOr<(Event) -> Any>;
+    var outerHTML: String;
+    val ownerDocument: Document;
+    val part: DOMTokenList;
+    val prefix: NullOr<String>;
+    val scrollHeight: Number;
+    var scrollLeft: Number;
+    var scrollTop: Number;
+    val scrollWidth: Number;
+    val shadowRoot: NullOr<ShadowRoot>;
+    var slot: String;
+    val tagName: String;
+
+    fun attachShadow(init: ShadowRootInit): ShadowRoot;
+    fun checkVisibility(options: UndefOr<CheckVisibilityOptions>): Boolean;
+    fun <E: Element> closest(selectors: String): NullOr<E>;
+    fun computedStyleMap(): StylePropertyMapReadOnly;
+    fun getAttribute(qualifiedName: String): NullOr<String>;
+    fun getAttributeNS(namespace: NullOr<String>, localName: String): NullOr<String>;
+    fun getAttributeNames(): [String];
+    fun getAttributeNode(qualifiedName: String): NullOr<Attr>;
+    fun getAttributeNodeNS(namespace: NullOr<String>, localName: String): NullOr<Attr>;
+    fun getBoundingClientRect(): DOMRect;
+    fun getClientRects(): DOMRectList;
+    fun getElementsByClassName(classNames: String): HTMLCollectionOf<Element>;
+    fun getElementsByTagName(qualifiedName: String): HTMLCollectionOf<Element>;
+    fun getElementsByTagNameNS(
+        namespace: NullOr<String>,
+        localName: String
+    ): HTMLCollectionOf<Element>;
+    fun hasAttribute(qualifiedName: String): Boolean;
+    fun hasAttributeNS(namespace: NullOr<String>, localName: String): Boolean;
+    fun hasAttributes(): Boolean;
+    fun hasPointerCapture(pointerId: Number): Boolean;
+    fun insertAdjacentElement(where: InsertPosition, element: Element): NullOr<Element>;
+    fun insertAdjacentHTML(position: InsertPosition, text: String): Void;
+    fun insertAdjacentText(where: InsertPosition, data: String): Void;
+    fun matches(selectors: String): Boolean;
+    fun releasePointerCapture(pointerId: Number): Void;
+    fun removeAttribute(qualifiedName: String): Void;
+    fun removeAttributeNS(namespace: NullOr<String>, localName: String): Void;
+    fun removeAttributeNode(attr: Attr): Attr;
+    fun requestFullscreen(options: UndefOr<FullscreenOptions>): Promise<Void>;
+    fun requestPointerLock(): Void;
+
+    fun scroll(options: UndefOr<ScrollToOptions>): Void;
+
+    @JsName("scroll")
+    fun scrollToCoordinates(x: Number, y: Number): Void;
+
+    fun scrollBy(options: UndefOr<ScrollToOptions>): Void;
+
+    @JsName("scrollBy")
+    fun scrollByCoordinates(x: Number, y: Number): Void;
+
+    fun scrollIntoView(arg: UndefOr<Boolean>): Void;
+
+    @JsName("scrollIntoView")
+    fun scrollIntoViewWithOptions(arg: UndefOr<ScrollIntoViewOptions>): Void;
+
+    fun scrollTo(options: UndefOr<ScrollToOptions>): Void;
+
+    @JsName("scrollTo")
+    fun scrollToCoordinates(x: Number, y: Number): Void;
+
+    fun setAttribute(qualifiedName: String, value: String): Void;
+    fun setAttributeNS(
+        namespace: NullOr<String>,
+        qualifiedName: String,
+        value: String
+    ): Void;
+    fun setAttributeNode(attr: Attr): NullOr<Attr>;
+    fun setAttributeNodeNS(attr: Attr): NullOr<Attr>;
+    fun setPointerCapture(pointerId: Number): Void;
+    fun toggleAttribute(qualifiedName: String, force: UndefOr<Boolean>): Boolean;
+    /** @deprecated Use matches instead. */
+    fun webkitMatchesSelector(selectors: String): Boolean;
+
+    fun addEventListener(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("addEventListener")
+    fun addEventListenerWithOptions(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<AddEventListenerOptions>
+    ): Void;
+
+    @JsName("addEventListener")
+    fun <K> addEventListenerMapped(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("addEventListener")
+    fun <K> addEventListenerMappedWithOptions(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<AddEventListenerOptions>
+    ): Void;
+
+    fun removeEventListener(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("removeEventListener")
+    fun removeEventListenerWithOptions(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<EventListenerOptions>
+    ): Void;
+
+    @JsName("removeEventListener")
+    fun <K> removeEventListenerMapped(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("removeEventListener")
+    fun <K> removeEventListenerMappedWithOptions(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<EventListenerOptions>
+    ): Void;
+}
