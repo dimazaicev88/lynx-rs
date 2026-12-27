@@ -4,14 +4,14 @@
 
 Исследование дизайна. Реализация не начата. Зависит от:
 
-- слияния `extend type` в тело `type` (см. `plan.md`);
+- перехода на `class` с членами в теле (см. `plan.md`);
 - реализации `record` (см. `roadmap.md`, этапы record ещё не выполнены);
 - derive-intrinsics как первого шага (см. «Порядок работ» ниже).
 
 ## Суть конструкции
 
 Transformer — функция на Lynx, исполняемая во время компиляции, которая
-получает семантическое описание объявления (`type` или `record`) и порождает
+получает семантическое описание объявления (`class` или `record`) и порождает
 новый код. Модель близка к KSP (Kotlin Symbol Processing): вход — разрешённая
 семантическая модель в стиле reflection, а не AST; модификация исходного
 объявления запрещена, разрешена только генерация.
@@ -35,8 +35,8 @@ transformer JsonSerializer(context: Context, decl: TypeDecl): TypeTransform {
 import dev.json.Serializable
 
 @Serializable
-public type GreetingService {
-  prefix: String
+public class GreetingService {
+  val prefix: String
 }
 ```
 
@@ -80,7 +80,7 @@ Reflection-вход read-only. Transformer не изменяет исходно�
 - для `record` порождаются extension-функции, которые ему разрешены
   (`roadmap.md:360`).
 
-### 4. Два вида transformer'ов: для `type` и для `record`
+### 4. Два вида transformer'ов: для `class` и для `record`
 
 Виды различаются не косметикой, а семантикой выхода. Вид выводится из
 target'а схемы metadata, сигнатура transformer'а проверяется компилятором:
@@ -103,7 +103,7 @@ transformer'у на каждый target.
 Выход `RecordTransform` — только внешние объявления:
 
 - extension-функции и extension-свойства;
-- обычные функции, новые record/type.
+- обычные функции, новые record/class.
 
 Поле `members` отсутствует — различие выходов зафиксировано в типах.
 
@@ -124,9 +124,8 @@ transformer'у на каждый target.
 
 Члены класса необходимы семантически: extension-функция не может реализовать
 член контракта. Transformer, генерирующий реализацию контракта, обязан
-добавлять методы в сам тип, иначе `implement_contract` их не засчитает. После
-слияния `extend type` в `type` (`plan.md`) сгенерированные члены добавляются в
-то же тело класса при генерации.
+добавлять методы в сам тип, иначе `implement_contract` их не засчитает.
+Сгенерированные члены добавляются в то же тело класса при генерации.
 
 ### 5. Выход — сгенерированный исходный текст
 

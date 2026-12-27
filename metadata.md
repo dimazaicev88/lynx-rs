@@ -35,11 +35,11 @@ metadata Env targets[TypeField] {
     required: Boolean = true
 }
 
-metadata Route targets[Contract, ContractMethod, ExtendTypeMethod] {
+metadata Route targets[Contract, ContractMethod, ClassMethod] {
     path: String
 }
 
-metadata Scope targets[ExtendType] {
+metadata Scope targets[Class] {
     value: String
 }
 ```
@@ -62,18 +62,17 @@ metadata Scope targets[ExtendType] {
 
 ```text
 Method
-Type
-ExtendType
+Class
 Contract
 ContractMethod
-ExtendTypeMethod
+ClassMethod
 TypeField
 Initializer
 Parameter
 ```
 
 `Method` относится к обычным функциям, если их поддержка будет включена в первую
-реализацию. Методы контрактов и методы `extend type` сейчас представлены общим
+реализацию. Методы контрактов и методы классов сейчас представлены общим
 AST-узлом `TypeMethod`; конкретный target может определять checker по контексту
 объявления. `Initializer` относится к объявлению `init`, а `Parameter` — к каждому
 параметру функции, метода или инициализатора независимо от его позиции.
@@ -86,12 +85,12 @@ AST-узлом `TypeMethod`; конкретный target может опреде
 Метаданные на полях типа:
 
 ```lynx
-type Config {
+class Config {
     @Env(name = "DB_HOST", required = true)
-    dbHost: String
+    val dbHost: String
 
     @Env(name = "DB_PASSWORD", required = true)
-    dbPassword: String
+    val dbPassword: String
 }
 ```
 
@@ -105,11 +104,11 @@ contract UserController {
 }
 ```
 
-Метаданные на блоке `extend type` и его методах:
+Метаданные на классе и его методах:
 
 ```lynx
 @Scope(value = "request")
-extend type UserService {
+class UserService {
     @Route(path = "/load")
     fun load(): User {
         // ...
@@ -122,7 +121,7 @@ extend type UserService {
 ```lynx
 metadata Inject targets[Initializer, Parameter] {}
 
-extend type UserService {
+class UserService {
     @Inject
     init(
         @Inject userRepository: UserRepository,
@@ -226,7 +225,7 @@ if field != null {
 }
 ```
 
-Пример доступа к метаданным метода `extend type`:
+Пример доступа к метаданным метода класса:
 
 ```lynx
 val extension = metadataOf(UserService).extensions[0]
@@ -244,17 +243,14 @@ if extension != null {
 }
 ```
 
-Пример доступа к метаданным самого блока расширения:
+Пример доступа к метаданным самого класса:
 
 ```lynx
-val extension = metadataOf(UserService).extensions[0]
+val info = metadataOf(UserService)
+val scope = info.get<Scope>()
 
-if extension != null {
-    val scope = extension.get<Scope>()
-
-    if scope != null {
-        println(scope.value)
-    }
+if scope != null {
+    println(scope.value)
 }
 ```
 
@@ -332,9 +328,9 @@ metadata `Env` is not retained at runtime; declare it as `runtime metadata Env`
 
 Предлагаются следующие правила:
 
-- метаданные контракта не копируются автоматически в реализующий тип;
+- метаданные контракта не копируются автоматически в реализующий класс;
 - метаданные метода контракта не копируются в реализацию метода;
-- метаданные `extend type` относятся только к конкретному блоку расширения;
+- метаданные класса относятся только к конкретному объявлению;
 - метаданные метода относятся только к конкретному объявлению;
 - `get` и `all` возвращают непосредственно объявленные значения.
 
@@ -347,18 +343,18 @@ metadata `Env` is not retained at runtime; declare it as `runtime metadata Env`
 `@Env` является примером compile-time потребителя общей системы:
 
 ```lynx
-type Config {
+class Config {
     @Env(name = "DB_HOST")
-    dbHost: String
+    val dbHost: String
 
     @Env(name = "DB_PASSWORD")
-    dbPassword: String
+    val dbPassword: String
 
     @Env(name = "DB_PORT")
-    dbPort: Number = 5432
+    val dbPort: Number = 5432
 
     @Env(name = "DB_PROXY")
-    proxy: String?
+    val proxy: String?
 }
 ```
 
@@ -525,8 +521,8 @@ Compile-time метаданные не добавляются в `runtime_refere
 компактные таблицы только для сохранённых схем и фактически используемых
 reflection-запросов.
 
-Таблицы должны поддерживать не только классы типов, но и стираемые контракты и
-отдельные блоки `extend type`. Поэтому нельзя ограничиться добавлением статического
+Таблицы должны поддерживать не только классы, но и стираемые контракты.
+Поэтому нельзя ограничиться добавлением статического
 свойства к JavaScript-классу.
 
 Генерация должна избегать единого глобального реестра всех объявлений проекта.
@@ -580,6 +576,6 @@ Lexer/Parser
 - отсутствие JavaScript-импортов и runtime-кода для compile-time метаданных;
 - ошибка reflection-доступа к не сохранённой схеме;
 - runtime `get`, `all`, `has`, отсутствующие значения и неизвестные имена членов;
-- независимость метаданных контракта, реализации и разных блоков `extend type`;
+- независимость метаданных контракта, реализации и разных классов;
 - сквозной Env-сценарий: обязательные, optional и default-значения, ошибки
   преобразования и запуск сгенерированного JavaScript в Node.js.

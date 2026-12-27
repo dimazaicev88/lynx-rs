@@ -27,7 +27,7 @@ JavaScript. Компилятор `lynxc` написан на Rust: он разб
 - [Условия и циклы](#условия-и-циклы)
 - [Функции](#функции)
 - [Лямбды и функциональные типы](#лямбды-и-функциональные-типы)
-- [Составные типы](#составные-типы)
+- [Классы](#классы)
 - [Контракты](#контракты)
 - [Enum и сопоставление с образцом](#enum-и-сопоставление-с-образцом)
 - [Ошибки как значения](#ошибки-как-значения)
@@ -56,7 +56,8 @@ Lynx сочетает объявления переменных и функци�
 - функции и свойства расширения с синтаксисом `fun Type.name()` и
   `val Type.property: Type get() = ...`;
 - лямбды, функциональные типы и замыкания;
-- составные типы `struct`, литералы значений, инициализаторы `init`, методы и блоки `impl`;
+- классы `class` с полями, методами и инициализатором `init`, составные
+  типы `record`, стираемые в JavaScript-объекты;
 - контракты `contract` с наследованием и реализациями по умолчанию;
 - generic-параметры у типов, контрактов, перечислений, методов, функций расширения
   и лямбд, включая ограничения контрактами и вывод аргументов типа;
@@ -479,11 +480,9 @@ fun stringLength(value: Unknown): Number {
 }
 ```
 
-Поддерживаются проверки `Number`, `String`, `Boolean`, `Array` и не-generic `struct`
-с блоком `impl`. Такой `struct` имеет представление `class` и номинальную runtime-метку.
-Проверки `struct` без `impl` не поддерживаются: plain object не содержит информации,
-которая позволяла бы надёжно отличить его от другого составного типа. Структурное
-сравнение набора полей для `is` не используется.
+Поддерживаются проверки `Number`, `String`, `Boolean`, `Array` и не-generic
+`class`: класс имеет номинальную runtime-метку.
+Структурное сравнение набора полей для `is` не используется.
 
 Проверка `is Array` сужает значение до `Array<Unknown>`, если исходный тип не содержит
 более точную информацию об элементах. Это безопасно, поскольку элементы массивов
@@ -581,11 +580,14 @@ val ready = !false || 1 < 2 && 3 >= 3
 ```
 
 `-`, `*`, `/`, `%` и упорядочивающие сравнения работают с числами. Оператор `+`
-складывает числа или выполняет строковую конкатенацию:
+складывает числа или выполняет строковую конкатенацию. Операнды должны иметь
+одинаковый тип: смешивать `String` и `Number` нельзя — это ошибка компиляции:
 
 ```lynx
-val sum = 20 + 22
-val message = "Result: " + 42
+val sum = 20 + 22                  // 42: сложение чисел
+val greeting = "Hello, " + "world" // строковая конкатенация
+// val message = "Result: " + 42   // Ошибка: `String` и `Number` нельзя складывать.
+val message = "Result: " + toString(42)
 ```
 
 `&&` и `||` принимают `Boolean` и вычисляют правый операнд только при
@@ -596,7 +598,7 @@ val message = "Result: " + 42
 как и `!=` с `!==`:
 
 - числа, строки и булевы значения сравниваются по значению;
-- массивы, функции, объекты `struct` и значения `enum` сравниваются по ссылке;
+- массивы, функции, объекты `class` и значения `enum` сравниваются по ссылке;
 - сравнение несовместимых статических типов вызывает ошибку компиляции;
 - для `Any` и `Unknown` результат определяется во время выполнения.
 
@@ -896,22 +898,22 @@ val value: Nullish<String> = readValue()
 а внутри тела доступен как `self`:
 
 ```lynx
-struct UserDto {
-  uid: String
-  login: String
+class UserDto {
+  val uid: String
+  val login: String
 }
 
-struct UserModel {
-  uid: String
-  login: String
+class UserModel {
+  val uid: String
+  val login: String
 }
 
-fun UserDto.toModel(): UserModel = UserModel {
-  uid: self.uid
-  login: self.login
-}
+fun UserDto.toModel(): UserModel = UserModel(
+  uid = self.uid,
+  login = self.login,
+)
 
-val dto = UserDto { uid: "1", login: "Lynx" }
+val dto = UserDto(uid = "1", login = "Lynx")
 val model = dto.toModel()
 println(model.login)
 ```
@@ -945,14 +947,14 @@ println(toString(result))
 параметрах, результате и ограничениях:
 
 ```lynx
-struct Box<T> {
-  value: T
+class Box<T> {
+  val value: T
 }
 
 fun <T, R> Box<T>.map(transform: (T) -> R): Box<R> =
-  Box { value: transform(self.value) }
+  Box(value = transform(self.value))
 
-val strings: Box<String> = Box { value: 42 }.map(
+val strings: Box<String> = Box(value = 42).map(
   { value: Number -> toString(value) }
 )
 ```
@@ -973,13 +975,13 @@ val strings: Box<String> = Box { value: 42 }.map(
 У `val` обязательно объявляется `get()` с телом-выражением или блоком:
 
 ```lynx
-struct User {
-  name: String
+class User {
+  val name: String
 }
 
 val User.displayName: String get() = "User: " + self.name
 
-val user = User { name: "Lynx" }
+val user = User(name = "Lynx")
 println(user.displayName)
 ```
 
@@ -987,7 +989,7 @@ println(user.displayName)
 сеттер. Параметр сеттера имеет тип свойства; его имя обычно `value`:
 
 ```lynx
-struct Counter {
+class Counter {
   var value: Number
 }
 
@@ -997,7 +999,7 @@ var Counter.double: Number
     self.value = value / 2
   }
 
-val counter = Counter { value: 3 }
+val counter = Counter(value = 3)
 println(toString(counter.double))
 counter.double = 10
 println(toString(counter.value))
@@ -1095,10 +1097,9 @@ val result = applyNumber(identity, 41)
 ```lynx
 contract Animal {}
 
-struct Cat
-impl Cat : Animal {}
+class Cat : Animal {}
 
-fun createCat(): Cat = Cat {}
+fun createCat(): Cat = Cat()
 val createAnimal: () -> Animal = createCat
 
 fun printAnimal(value: Animal) {
@@ -1191,13 +1192,13 @@ println(user.name)
 println(toString(user.age))
 ```
 
-Поля со значениями по умолчанию можно опускать в литерале. Остальные поля
+Поля со значениями по умолчанию можно опускать при вызове. Остальные поля
 обязательны:
 
 ```lynx
 class File
 
-val file = File ()
+val file = File()
 ```
 
 ### Методы
@@ -1207,15 +1208,15 @@ val file = File ()
 
 ```lynx
 class User {
-  private name: String
-  age: Number = 0
+  val name: String
+  var age: Number = 0
   
   fun describe(): String = self.name + ": " + toString(self.age)
 
   static fun kind(): String = "user"
 }
 
-val user = User (name: "Lynx", age: 4)
+val user = User(name = "Lynx", age = 4)
 println(user.describe())
 println(User.kind())
 ```
@@ -1250,7 +1251,7 @@ const config = {login: "admin", password: ""};
 - defaults должны быть закрытыми константными выражениями без обращений к переменным
   и функциям, поэтому их можно безопасно подставлять в литерал другого модуля;
 - generic-параметры, compile-time metadata и reflection поддерживаются без создания класса;
-- `extend type`, `init`, методы, static-методы и реализации контрактов запрещены;
+- `init`, методы, static-методы и реализации контрактов запрещены;
 - функции и вычисляемые свойства расширения разрешены и выбираются статически;
 - `is Record` и `!is Record` запрещены: у plain object нет номинальной runtime-метки;
 - record являются номинальными типами: одинаковый набор полей не делает разные record
@@ -1299,23 +1300,21 @@ record ExternalData {
 превращается в неявный `delete`. Сочетание `field?: T = default` запрещено: используйте
 либо optional-поле, либо обязательное поле со значением по умолчанию.
 
-В первой версии `field?: T` поддерживается только в `record`; у классового `type` такое
+В первой версии `field?: T` поддерживается только в `record`; у `class` такое
 объявление является ошибкой.
 
 ### Generic-типы
 
-Параметры типа перечисляются после имени. Generic `impl` повторяет параметры
-объявленного типа:
+Параметры типа перечисляются после имени класса. Методы, static-методы и
+инициализатор объявляются в теле класса:
 
 ```lynx
-struct Box<T> {
-  value: T
-}
+class Box<T> {
+  val value: T
 
-impl Box<T> {
   fun get(): T = self.value
 
-  static fun of(value: T): Box<T> = Box { value: value }
+  static fun of(value: T): Box<T> = Box(value = value)
 }
 
 val box = Box.of(value = 42)
@@ -1323,15 +1322,15 @@ val value: Number = box.get()
 println(toString(value))
 ```
 
-#### Вывод аргументов типа у литералов
+#### Вывод аргументов типа при создании
 
-Аргументы типа литерала `struct` выводятся из значений полей и ожидаемого типа
+Аргументы типа класса выводятся из аргументов вызова и ожидаемого типа
 выражения. Ожидаемый тип может задаваться аннотацией переменной, результатом
 функции или параметром вызываемой функции:
 
 ```lynx
-val numberBox = Box { value: 42 } // Box<Number>: T из значения поля.
-val nullBox: Box<NullOr<Number>> = Box { value: Null } // T из ожидаемого типа.
+val numberBox = Box(value = 42) // Box<Number>: T из типа аргумента.
+val nullBox: Box<NullOr<Number>> = Box(value = Null) // T из ожидаемого типа.
 ```
 
 Если один параметр встречается в нескольких полях, выведенные для него типы должны
@@ -1339,12 +1338,12 @@ val nullBox: Box<NullOr<Number>> = Box { value: Null } // T из ожидаем�
 разрешения конфликта:
 
 ```lynx
-struct Pair<T> {
-  first: T
-  second: T
+class Pair<T> {
+  val first: T
+  val second: T
 }
 
-// val invalid = Pair { first: 1, second: "two" }
+// val invalid = Pair(first = 1, second = "two")
 // Ошибка: T не может одновременно быть Number и String.
 ```
 
@@ -1353,14 +1352,14 @@ struct Pair<T> {
 вывода типа:
 
 ```lynx
-struct Empty<T>
+class Empty<T>
 
-val known: Empty<Number> = Empty {}
-// val unknown = Empty {} // Ошибка: невозможно вывести T.
+val known: Empty<Number> = Empty()
+// val unknown = Empty() // Ошибка: невозможно вывести T.
 ```
 
 Аргументы generic-типа проверяются во время компиляции и не попадают в
-JavaScript. Named generic-типы (`struct`, контракты и `enum`) по умолчанию
+JavaScript. Named generic-типы (`class`, контракты и `enum`) по умолчанию
 инвариантны: например, `Box<Number>` нельзя присвоить в `Box<Unknown>`.
 Это предотвращает небезопасную запись через более широкий тип. Реализация контракта
 конкретным значением по-прежнему учитывается отдельно.
@@ -1372,10 +1371,9 @@ JavaScript. Named generic-типы (`struct`, контракты и `enum`) по
 ```lynx
 contract Animal {}
 
-struct Cat
-impl Cat : Animal {}
+class Cat : Animal {}
 
-val cats: Array<Cat> = [Cat {}]
+val cats: Array<Cat> = [Cat()]
 val animals: Array<Animal> = cats // Ошибка: Array<Cat> и Array<Animal> несовместимы.
 ```
 
@@ -1392,25 +1390,22 @@ val animals: Array<Animal> = cats // Ошибка: Array<Cat> и Array<Animal> �
 contract Contract1 {}
 contract Contract2 {}
 
-struct SomeType<T: Contract1 + Contract2> {
-  buffer: NullOr<Any> = Null
-  length: Number = 0
-  someValue: T
-}
+class SomeType<T: Contract1 + Contract2> {
+  val buffer: NullOr<Any> = Null
+  val length: Number = 0
+  val someValue: T
 
-struct Implementation
-impl Implementation : Contract1, Contract2 {}
-
-impl SomeType<T: Contract1 + Contract2> {
   fun get(): T = self.someValue
 }
 
-val value = SomeType { someValue: Implementation {} }
+class Implementation : Contract1, Contract2 {}
+
+val value = SomeType(someValue = Implementation())
 println(toString(value.length))
 ```
 
 Для одного ограничения используется сокращённая форма `SomeType<T: Contract1>`.
-Ограничения можно объявлять у generic-параметров типов, контрактов и `enum`, а также
+Ограничения можно объявлять у generic-параметров классов, контрактов и `enum`, а также
 у собственных параметров методов и функций расширения.
 
 Компилятор проверяет каждый аргумент независимо от того, указан он явно (`SomeType<Implementation>`) или выведен из
@@ -1420,27 +1415,24 @@ println(toString(value.length))
 реализует `Contract1` и `Contract2`.
 
 В качестве ограничений разрешены только контракты, не конкретные типы или
-примитивы. Generic `impl` повторяет имена параметров и их ограничения, как в
-методе `get` выше.
+примитивы.
 
 Ограничения стираются вместе с остальной информацией generic-типов и не создают
 дополнительных проверок в JavaScript.
 
 ### Generic-методы типов
 
-Метод в `impl` может объявлять собственные параметры типа после `fun`. Они
-дополняют параметры содержащего типа и поддерживают ограничения контрактами:
+Метод класса может объявлять собственные параметры типа после `fun`. Они
+дополняют параметры содержащего класса и поддерживают ограничения контрактами:
 
 ```lynx
-struct Box<T> {
-  value: T
-}
+class Box<T> {
+  val value: T
 
-impl Box<T> {
   fun <R> map(transform: (T) -> R): Box<R> =
-    Box { value: transform(self.value) }
+    Box(value = transform(self.value))
 
-  static fun <R> of(value: R): Box<R> = Box { value: value }
+  static fun <R> of(value: R): Box<R> = Box(value = value)
 }
 
 val numbers = Box.of(42)
@@ -1449,15 +1441,15 @@ val strings: Box<String> = numbers.map(
 )
 ```
 
-Аргументы типа выводятся из получателя, фактических аргументов и ожидаемого типа
+Аргументы типа выводятся из значения `self`, фактических аргументов и ожидаемого типа
 результата. Поддерживаются instance- и static-методы, именованные аргументы, значения
 по умолчанию, variadic-параметры и подстановка типов в `Result<T, E>`. Выведенные
 аргументы проверяются на соответствие ограничениям. Если тип нельзя вывести, компилятор сообщает
 `cannot infer generic argument`.
 
-Для static-метода неиспользуемые параметры содержащего типа не требуют вывода. В
+Для static-метода неиспользуемые параметры содержащего класса не требуют вывода. В
 примере `Box.of(42)` выводится только собственный параметр `R`, даже если метод
-объявлен внутри `impl Box<T>`. Явные аргументы типа при вызове, например
+объявлен внутри `class Box<T>`. Явные аргументы типа при вызове, например
 `map<String>(...)`, пока не поддерживаются.
 
 ## Контракты
@@ -1475,22 +1467,21 @@ contract Serializable : Named {
   fun serialize(): String = self.describe()
 }
 
-struct User {
-  name: String
-}
+class User : Serializable {
+  val name: String
 
-impl User : Serializable {
   fun describe(): String = "named " + self.name
 }
 
 fun render(value: Named): String = value.describe()
 
-val user = User { name: "Lynx" }
+val user = User(name = "Lynx")
 println(user.serialize())
 println(render(user))
 ```
 
-Реализация объявляется через `impl Type : Contract`. Ключевое слово `override`
+Реализация объявляется в заголовке класса: `class User : Serializable`. Несколько
+контрактов перечисляются через запятую. Ключевое слово `override`
 не используется.
 
 Правила контрактов:
@@ -1514,15 +1505,13 @@ contract Boxed<T> {
   fun get(): T = self.value
 }
 
-struct Box<T> {
-  value: T
+class Box<T> : Boxed<T> {
+  val value: T
 }
-
-impl Box<T> : Boxed<T> {}
 
 fun readBoxed(value: Boxed<Number>): Number = value.get()
 
-val box = Box { value: 42 }
+val box = Box(value = 42)
 println(toString(readBoxed(box)))
 ```
 
@@ -1811,27 +1800,26 @@ val parser: (String) -> Result<Number, ParseError> = {
 ## Метаданные и Env
 
 Встроенная compile-time схема `core.Env` доступна через `@Env` без импорта. Она
-помечает поля типа. Метод `fromEnv()` объявляется в `impl`, а его реализация
+помечает поля типа. Метод `fromEnv()` объявляется в теле класса, а его реализация
 генерируется компилятором на основе этих полей:
 
 ```lynx
 import core.EnvError
 
-struct Config {
+class Config {
+
     @Env(name = "DB_HOST")
-    dbHost: String
+    val dbHost: String
 
     @Env(name = "DB_PORT")
-    dbPort: Number = 5432
+    val dbPort: Number = 5432
 
     @Env(name = "DB_PROXY")
-    proxy: NullOr<String>
+    val proxy: NullOr<String>
 
     @Env(name = "DB_DEBUG")
-    debug: Boolean = false
-}
+    val debug: Boolean = false
 
-impl Config {
     static fun fromEnv(): Result<Config, EnvError> {
         // Реализация генерируется компилятором.
     }
@@ -1842,9 +1830,9 @@ impl Config {
 включая проверку путей возврата. Пустой блок обозначает место генерации, а не
 окончательную реализацию функции.
 
-Наличие `impl Config` задаёт представление `Config` как `class`, поэтому вызов
-статического метода соответствует правилам генерации `struct`. Метод возвращает
-`Result<Config, EnvError>`. Тип `EnvError` необходимо явно импортировать из `core`:
+`Config` — классовый тип, поэтому вызов статического метода компилируется в метод
+JavaScript-класса. Метод возвращает `Result<Config, EnvError>`. Тип `EnvError`
+необходимо явно импортировать из `core`:
 
 ```lynx
 fun loadConfig(): String {
@@ -1890,9 +1878,9 @@ runtime metadata Route targets[Type, TypeField] {
 }
 
 @Route("/config")
-struct Config {
+class Config {
     @Route("/host")
-    host: String
+    val host: String
 }
 
 val info: TypeInfo = metadataOf(Config)
@@ -1927,7 +1915,7 @@ println(toString(hasRoute))
 Обращение к обычной compile-time схеме через reflection является ошибкой компиляции.
 В JavaScript попадают только значения схем, фактически запрошенных через `get`, `all` или
 `has`; единого реестра проекта и runtime-классов для контрактов не создаётся. Метаданные
-контракта, реализации и разных блоков `impl` не наследуются и не объединяются.
+контракта и реализации не наследуются и не объединяются.
 
 ## Стандартная библиотека
 
@@ -1959,8 +1947,8 @@ println("Answer: " + toString(answer))
 | `fun`                           | `function`                               |
 | функция или свойство расширения | функция с получателем в первом аргументе |
 | лямбда                          | стрелочная функция                       |
-| `struct` без `impl`             | объявление стирается, литерал — object   |
-| `struct` с `impl`               | `class`, создание — `new`                |
+| `class`                         | `class`, создание — `new`                |
+| `record`                        | объявление стирается, литерал — object   |
 | `self`                          | `this`                                   |
 | `enum` с данными                | отдельные классы вариантов               |
 | единичный вариант `enum`        | общий неизменяемый объект                |
@@ -1983,65 +1971,62 @@ const answer = 42;
 console.log("Answer: " + String(answer));
 ```
 
-### Представление `struct`
+### Представление `class`
 
-Наличие блока `impl` определяет представление `struct` в JavaScript. Если блоков
-`impl` нет, объявление стирается: оно нужно только для проверки типов. JavaScript
-создаётся для литералов значений, а не для самого объявления:
+Класс всегда компилируется в JavaScript-класс. Значение создаётся только вызовом
+`A(...)`; литеральный синтаксис `A { ... }` не поддерживается. Если в классе нет
+`init`, конструктор создаётся автоматически и получает объект с полями вызова:
 
 ```lynx
-struct A {
-  name: String
-  count: Number = 0
+class A {
+  val name: String
+  var count: Number = 0
 }
 
-val first = A { name: "first" }
-val second = A { name: "second", count: 2 }
+val first = A(name = "first")
+val second = A(name = "second", count = 2)
 ```
 
 ```js
-const first = {
-    name: "first",
-    count: 0,
-};
+class A {
+    constructor(fields) {
+        this.name = fields.name;
+        this.count = fields.count === undefined ? 0 : fields.count;
+    }
+}
 
-const second = {
-    name: "second",
-    count: 2,
-};
+const first = new A({name: "first"});
+const second = new A({name: "second", count: 2});
 ```
 
 Компилятор проверяет присутствие обязательных полей, отсутствие неизвестных и
-повторных полей и типы значений. Каждый литерал создаёт независимый объект.
-Значения по умолчанию вычисляются заново при создании каждого литерала, поэтому
+повторных аргументов и типы значений. Каждый вызов создаёт независимый объект.
+Значения по умолчанию вычисляются заново при каждом создании, поэтому
 изменяемые значения по умолчанию не разделяются между объектами. Они не могут
-ссылаться на `self` или другие поля `struct`.
+ссылаться на `self` или другие поля класса.
 
 Явные и default-выражения полей вычисляются один раз в порядке объявления полей,
-независимо от их порядка в литерале. Это определяет порядок побочных эффектов.
+независимо от порядка аргументов в вызове. Это определяет порядок побочных эффектов.
 Например, зависимость одного default-поля от другого запрещена:
 
 ```lynx
-struct Invalid {
-  a: Number = 1
-  b: Number = a + 1 // Ошибка: default-поле не может ссылаться на другое поле.
+class Invalid {
+  val a: Number = 1
+  val b: Number = a + 1 // Ошибка: default-поле не может ссылаться на другое поле.
 }
 ```
 
-Если у `struct` есть хотя бы один блок `impl`, генерируется `class`. Если в нём нет
-`init`, конструктор создаётся автоматически и получает объект с полями литерала:
+Методы объявляются в теле класса и добавляются в тело JavaScript-класса:
 
 ```lynx
-struct B {
-  name: String
-  count: Number = 0
-}
+class B {
+  val name: String
+  var count: Number = 0
 
-impl B {
   fun describe(): String = self.name
 }
 
-val value = B { name: "Lynx" }
+val value = B(name = "Lynx")
 ```
 
 ```js
@@ -2059,23 +2044,20 @@ class B {
 const value = new B({name: "Lynx"});
 ```
 
-Методы из блоков `impl` добавляются в тело класса. Для классового `struct` без полей
-конструктор можно не генерировать, а литерал преобразуется в `new Type()`.
+Для класса без полей конструктор можно не генерировать, а вызов преобразуется
+в `new Type()`.
 
 #### Ключевое слово `init`
 
 `init` объявляет инициализатор и заменяет автоматически созданный конструктор по
-полям. При наличии `init` значение создаётся вызовом `A(...)`, а не литералом
-`A { ... }`. Вызов преобразуется в `new A(...)`:
+полям. Значение создаётся вызовом `A(...)`, который преобразуется в `new A(...)`:
 
 ```lynx
-struct A {
-  name: String = "unknown"
-  a: String
-  b: String
-}
+class A {
+  val name: String = "unknown"
+  val a: String
+  val b: String
 
-impl A {
   init(a: String, b: String) {
     self.a = a
     self.b = b
@@ -2108,8 +2090,8 @@ value.print();
 ```
 
 Результат вызова `A(...)` имеет тип `A`. Позиционные, именованные и default-аргументы
-работают по тем же правилам, что и у обычных функций. Для generic `struct` аргументы
-типа выводятся из параметров `init` и ожидаемого типа результата.
+работают по тем же правилам, что и у обычных функций. Для generic `class` аргументы
+типа выводятся из аргументов вызова и ожидаемого типа результата.
 
 Порядок вычисления при вызове:
 
@@ -2120,11 +2102,11 @@ value.print();
 
 Правила инициализатора:
 
-- у `struct` может быть не более одного `init`, объявленного только внутри `impl`;
+- у класса может быть не более одного `init`, объявленного в теле класса;
 - `init` не является обычным методом: его нельзя вызвать через значение или передать
   как функциональное значение;
 - тело `init` имеет результат `Void`, а весь вызов `A(...)` возвращает созданное значение;
-- при наличии `init` литерал `A { ... }` запрещён, без `init` вызов `A(...)` запрещён;
+- литеральный синтаксис `A { ... }` не поддерживается;
 - значения полей по умолчанию вычисляются в порядке объявления перед телом
   инициализатора и не могут ссылаться на `self` или другие поля;
 - каждое поле без значения по умолчанию должно быть инициализировано на каждом пути
@@ -2181,13 +2163,13 @@ val service = user.UserService { repository: repository }
 ограничивает объявление текущим файлом:
 
 ```text
-public struct UserModel { ... }
+public class UserModel { ... }
 private fun validate() { ... }
 ```
 
 Приватные объявления недоступны другим файлам даже в том же пакете. В первой
-версии модульной системы `private` не применяется к `impl`; его методы следуют
-видимости основного типа.
+версии модульной системы `private` не применяется к членам класса; их видимость
+следует за основным типом.
 
 Автоматически доступны только объявления из core и языковые intrinsics: `println`,
 `toString`, `Result`, `OK`, `Error`, `NullOr`, `UndefOr`, `Nullish`, `metadataOf`,
@@ -2279,7 +2261,7 @@ JavaScript не генерируется, если программа содер
 - внешние зависимости через манифест, wildcard-импорты и видимость `internal`;
 - оператор `switch` и `fallthrough`;
 - сужение изменяемых `var`, полей и элементов массивов;
-- проверки `is` и `!is` для generic-типов, контрактов, `enum` и `struct` без `impl`;
+- проверки `is` и `!is` для generic-типов, контрактов и `enum`;
 - безопасное обращение `?.`, операторы `??` и `!!`;
 - типы `Unit` и `Nothing`, литерал `undefined` в исходном коде Lynx;
 - специальная поддержка JSON;

@@ -19,7 +19,7 @@ compile-time метаданными и полностью стираются.
 более простой и быстрый JavaScript.
 
 Поскольку метаданные позволяют выразить DI через существующие `contract`,
-`extend type` и `init`, отдельные языковые конструкции `inject init`, `component`,
+`class` и `init`, отдельные языковые конструкции `inject init`, `component`,
 `bind`, `root` и `singleton` не требуются.
 
 Цели проектирования:
@@ -46,7 +46,7 @@ metadata Provides targets(ContractMethod) {}
 
 metadata Root targets(ContractMethod) {}
 
-metadata Singleton targets(ExtendType, ContractMethod) {}
+metadata Singleton targets(Type, ContractMethod) {}
 ```
 
 Для этого к общей системе метаданных необходимо добавить target `Initializer`.
@@ -71,11 +71,9 @@ Runtime-доступ к этим метаданным не нужен. Их об
 ```lynx
 contract UserRepository {}
 
-type UserService {
-    repository: UserRepository
-}
+class UserService {
+    val repository: UserRepository
 
-extend type UserService {
     @Inject
     init(repository: UserRepository) {
         self.repository = repository
@@ -86,13 +84,11 @@ extend type UserService {
 Реализация репозитория также имеет инъектируемый инициализатор:
 
 ```lynx
-type Db
+class Db
 
-type DatabaseUserRepository {
-    db: Db
-}
+class DatabaseUserRepository : UserRepository {
+    val db: Db
 
-extend type DatabaseUserRepository : UserRepository {
     @Inject
     init(db: Db) {
         self.db = db
@@ -123,7 +119,7 @@ contract AppComponent {
 
     @Provides
     @Singleton
-    fun db(): Db = Db {}
+    fun db(): Db = Db()
 }
 ```
 
@@ -243,12 +239,14 @@ AppComponent.service()
 - **transient**, используемая по умолчанию: новый экземпляр при каждом запросе;
 - **singleton**: один экземпляр внутри одного экземпляра компонента.
 
-`@Singleton` можно разместить на `@Provides`-методе либо на блоке `extend type` с
+`@Singleton` можно разместить на `@Provides`-методе либо на классе с
 `@Inject init`:
 
 ```lynx
 @Singleton
-extend type UserService {
+class UserService {
+    val repository: UserRepository
+
     @Inject
     init(repository: UserRepository) {
         self.repository = repository
@@ -354,7 +352,9 @@ metadata Named targets(Parameter, ContractMethod) {
 Пример:
 
 ```lynx
-extend type UserService {
+class UserService {
+    val repository: UserRepository
+
     @Inject
     init(
         @Named(value = "read") readDb: Db,
@@ -370,11 +370,11 @@ extend type UserService {
 ```lynx
 @Provides
 @Named(value = "read")
-fun readDb(): Db = Db {}
+fun readDb(): Db = Db()
 
 @Provides
 @Named(value = "write")
-fun writeDb(): Db = Db {}
+fun writeDb(): Db = Db()
 ```
 
 Без квалификаторов такие зависимости имеют один ключ и должны считаться

@@ -153,12 +153,12 @@ JavaScript не попадают.
 
 ### 3.2. Plain JavaScript-объекты
 
-Обычный `type` генерирует класс, поэтому его нельзя напрямую использовать для
-`RequestInit` и других JS-словарей. Предлагается маркер:
+Обычный `class` всегда генерирует JavaScript-класс, поэтому его нельзя напрямую использовать
+для `RequestInit` и других JS-словарей. Предлагается маркер:
 
 ```lynx
 @JsRecord
-type RequestInit {
+record RequestInit {
     method: String = "GET"
     @JsOptional headers: UndefOr<Headers> = Undef
     @JsOptional body: UndefOr<String> = Undef
@@ -266,7 +266,7 @@ async fun load(): String throws { JsError } {
 | `null` или `undefined` | `Nullish<T>` | Сохраняются все три состояния |
 | optional argument | `UndefOr<T>` | Параметр обязателен; `Undef` становится `undefined` |
 | `Array<T>` | `Array<T>` | Изменяемый JS-массив; копирование указывается отдельно |
-| plain object | `@JsRecord type` | Не Lynx-класс |
+| plain object | `@JsRecord record` | Не Lynx-класс |
 | object with methods | `external contract` | Без генерации класса |
 | `ArrayBuffer` | `ArrayBuffer` | Отдельный external-контракт |
 | `Uint8Array` | `Uint8Array` | Не `Array<Number>` |
@@ -302,7 +302,7 @@ URLSearchParams.delete    → searchParams.remove(name)
 ### 5.1. Базовая ошибка JavaScript
 
 ```lynx
-type JsErrorInfo {
+record JsErrorInfo {
     name: String
     message: String
     cause: Unknown
@@ -420,7 +420,7 @@ external contract Headers {
 }
 
 @JsRecord
-type HeaderEntry {
+record HeaderEntry {
     name: String
     value: String
 }
@@ -435,7 +435,7 @@ external fun newHeaders(): Headers
 
 ```lynx
 @JsRecord
-type RequestInit {
+record RequestInit {
     method: String = "GET"
     @JsOptional headers: UndefOr<Headers> = Undef
     @JsOptional body: UndefOr<String> = Undef
@@ -682,7 +682,7 @@ external fun clearInterval(id: Number): Void
 
 ```lynx
 @JsRecord
-type StreamChunk {
+record StreamChunk {
     done: Boolean
     value: UndefOr<Uint8Array> = Undef
 }
