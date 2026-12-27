@@ -888,3 +888,220 @@ contract Element: Node, ARIAMixin, Animatable, ChildNode, InnerHTML, NonDocument
         options: UndefOr<EventListenerOptions>
     ): Void;
 }
+
+
+@JsBuiltin("Document")
+contract Document: Node, DocumentOrShadowRoot, FontFaceSource, GlobalEventHandlers, NonElementParentNode, ParentNode, XPathEvaluatorBase {
+    val URL: String;
+    var alinkColor: String;
+    val all: HTMLAllCollection;
+    val anchors: HTMLCollectionOf<HTMLAnchorElement>;
+    val applets: HTMLCollection;
+    var bgColor: String;
+    var body: HTMLElement;
+    val characterSet: String;
+    val charset: String;
+    val compatMode: String;
+    val contentType: String;
+    var cookie: String;
+    val currentScript: NullOr<HTMLOrSVGScriptElement>;
+    val defaultView: NullOr<WindowProxy>;
+    var designMode: String;
+    var dir: String;
+    val doctype: NullOr<DocumentType>;
+    val documentElement: HTMLElement;
+    val documentURI: String;
+    var domain: String;
+    val embeds: HTMLCollectionOf<HTMLEmbedElement>;
+    var fgColor: String;
+    val forms: HTMLCollectionOf<HTMLFormElement>;
+    val fullscreen: Boolean;
+    val fullscreenEnabled: Boolean;
+    val head: HTMLHeadElement;
+    val hidden: Boolean;
+    val images: HTMLCollectionOf<HTMLImageElement>;
+    val implementation: DOMImplementation;
+    val inputEncoding: String;
+    val lastModified: String;
+    var linkColor: String;
+    val links: HTMLCollectionOf<HTMLElement>;
+    var location: Location;
+    var onfullscreenchange: NullOr<(Event) -> Any>;
+    var onfullscreenerror: NullOr<(Event) -> Any>;
+    var onpointerlockchange: NullOr<(Event) -> Any>;
+    var onpointerlockerror: NullOr<(Event) -> Any>;
+    var onreadystatechange: NullOr<(Event) -> Any>;
+    var onvisibilitychange: NullOr<(Event) -> Any>;
+    val ownerDocument: Null;
+    val pictureInPictureEnabled: Boolean;
+    val plugins: HTMLCollectionOf<HTMLEmbedElement>;
+    val readyState: DocumentReadyState;
+    val referrer: String;
+    val rootElement: NullOr<SVGSVGElement>;
+    val scripts: HTMLCollectionOf<HTMLScriptElement>;
+    val scrollingElement: NullOr<Element>;
+    val timeline: DocumentTimeline;
+    var title: String;
+    val visibilityState: DocumentVisibilityState;
+    var vlinkColor: String;
+
+    fun <T: Node> adoptNode(node: T): T;
+    /** @deprecated Use event listeners instead. */
+    fun captureEvents(): Void;
+    /** @deprecated Use caretPositionFromPoint instead. */
+    fun caretRangeFromPoint(x: Number, y: Number): NullOr<Range>;
+    /** @deprecated Use the DOM manipulation API instead. */
+    fun clear(): Void;
+    fun close(): Void;
+    fun createAttribute(localName: String): Attr;
+    fun createAttributeNS(namespace: NullOr<String>, qualifiedName: String): Attr;
+    fun createCDATASection(data: String): CDATASection;
+    fun createComment(data: String): Comment;
+    fun createDocumentFragment(): DocumentFragment;
+    fun createElement(
+        tagName: String,
+        options: UndefOr<ElementCreationOptions>
+    ): HTMLElement;
+    fun createElementNS(
+        namespace: NullOr<String>,
+        qualifiedName: String,
+        options: UndefOr<ElementCreationOptions>
+    ): Element;
+
+    @JsName("createElementNS")
+    fun createElementNSWithStringOptions(
+        namespace: NullOr<String>,
+        qualifiedName: String,
+        options: UndefOr<String>
+    ): Element;
+
+    fun <E: Event> createEvent(eventInterface: String): E;
+
+    fun createNodeIterator(
+        root: Node,
+        whatToShow: UndefOr<Number>,
+        filter: Nullish<NodeFilter>
+    ): NodeIterator;
+
+    fun createProcessingInstruction(target: String, data: String): ProcessingInstruction;
+    fun createRange(): Range;
+    fun createTextNode(data: String): Text;
+
+    fun createTreeWalker(
+        root: Node,
+        whatToShow: UndefOr<Number>,
+        filter: Nullish<NodeFilter>
+    ): TreeWalker;
+
+    /** @deprecated Use the DOM manipulation API instead. */
+    fun execCommand(
+        commandId: String,
+        showUI: UndefOr<Boolean>,
+        value: UndefOr<String>
+    ): Boolean;
+
+    fun exitFullscreen(): Promise<Void>;
+    fun exitPictureInPicture(): Promise<Void>;
+    fun exitPointerLock(): Void;
+    fun getElementById(elementId: String): NullOr<HTMLElement>;
+    fun getElementsByClassName(classNames: String): HTMLCollectionOf<Element>;
+    fun getElementsByName(elementName: String): NodeListOf<HTMLElement>;
+    fun getElementsByTagName(qualifiedName: String): HTMLCollectionOf<Element>;
+    fun getElementsByTagNameNS(
+        namespace: NullOr<String>,
+        localName: String
+    ): HTMLCollectionOf<Element>;
+    fun getSelection(): NullOr<Selection>;
+    fun hasFocus(): Boolean;
+    fun hasStorageAccess(): Promise<Boolean>;
+    fun <T: Node> importNode(node: T, deep: UndefOr<Boolean>): T;
+
+    fun open(
+        unused1: UndefOr<String>,
+        unused2: UndefOr<String>
+    ): Document;
+
+    @JsName("open")
+    fun openString(
+        url: String,
+        name: String,
+        features: String
+    ): NullOr<WindowProxy>;
+
+    @JsName("open")
+    fun openUrl(
+        url: URL,
+        name: String,
+        features: String
+    ): NullOr<WindowProxy>;
+
+    /** @deprecated Use the DOM manipulation API instead. */
+    fun queryCommandEnabled(commandId: String): Boolean;
+    /** @deprecated Use the DOM manipulation API instead. */
+    fun queryCommandIndeterm(commandId: String): Boolean;
+    /** @deprecated Use the DOM manipulation API instead. */
+    fun queryCommandState(commandId: String): Boolean;
+    /** @deprecated Use the DOM manipulation API instead. */
+    fun queryCommandSupported(commandId: String): Boolean;
+    /** @deprecated Use the DOM manipulation API instead. */
+    fun queryCommandValue(commandId: String): String;
+    /** @deprecated Use event listeners instead. */
+    fun releaseEvents(): Void;
+    fun requestStorageAccess(): Promise<Void>;
+    fun write(text: String...): Void;
+    fun writeln(text: String...): Void;
+
+    fun addEventListener(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("addEventListener")
+    fun addEventListenerWithOptions(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<AddEventListenerOptions>
+    ): Void;
+
+    @JsName("addEventListener")
+    fun <K> addEventListenerMapped(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("addEventListener")
+    fun <K> addEventListenerMappedWithOptions(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<AddEventListenerOptions>
+    ): Void;
+
+    fun removeEventListener(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("removeEventListener")
+    fun removeEventListenerWithOptions(
+        type: String,
+        listener: EventListenerOrEventListenerObject,
+        options: UndefOr<EventListenerOptions>
+    ): Void;
+
+    @JsName("removeEventListener")
+    fun <K> removeEventListenerMapped(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<Boolean>
+    ): Void;
+
+    @JsName("removeEventListener")
+    fun <K> removeEventListenerMappedWithOptions(
+        type: K,
+        listener: (Any) -> Any,
+        options: UndefOr<EventListenerOptions>
+    ): Void;
+}
