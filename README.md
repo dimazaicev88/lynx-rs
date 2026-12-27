@@ -232,21 +232,21 @@ println(toString(result))
 
 ### Базовые типы
 
-| Тип             | Описание                                                       |
-|-----------------|----------------------------------------------------------------|
-| `Number`        | Число                                                          |
-| `String`        | Строка                                                         |
-| `Boolean`       | `true` или `false`                                             |
-| `Any`           | Динамический тип с операциями JavaScript                       |
-| `Unknown`       | Безопасный тип для данных неизвестного типа                    |
-| `Array<T>`      | Массив с элементами типа `T`                                   |
-| `[T]`           | Сокращённая запись `Array<T>`                                  |
-| `Array`         | Эквивалент `Array<Unknown>`                                    |
-| `Option<T>`     | `Some(T)` или отсутствие значения `None`                       |
-| `Void`          | Отсутствие возвращаемого значения у функции                    |
-| `(T1, T2) -> R` | Функция с параметрами `T1`, `T2` и результатом `R`             |
-| `Name`          | Именованный `struct`, контракт или `enum`                      |
-| `Name<T>`       | Параметризованный `struct`, контракт или `enum`                |
+| Тип             | Описание                                                 |
+|-----------------|----------------------------------------------------------|
+| `Number`        | Число                                                    |
+| `String`        | Строка                                                   |
+| `Boolean`       | `true` или `false`                                       |
+| `Any`           | Динамический тип с операциями JavaScript                 |
+| `Unknown`       | Безопасный тип для данных неизвестного типа              |
+| `Array<T>`      | Массив с элементами типа `T`                             |
+| `[T]`           | Сокращённая запись `Array<T>`                            |
+| `Array`         | Эквивалент `Array<Unknown>`                              |
+| `Option<T>`     | `Some(T)` или отсутствие значения `None`                 |
+| `Void`          | Отсутствие возвращаемого значения у функции              |
+| `(T1, T2) -> R` | Функция с параметрами `T1`, `T2` и результатом `R`       |
+| `Name`          | Именованный `class`,`record`, контракт или `enum`        |
+| `Name<T>`       | Параметризованный `class`, `record`, контракт или `enum` |
 
 Примеры аннотаций:
 
@@ -1132,53 +1132,133 @@ variadic-функции функциональному типу с фиксир�
 - вызывать можно только имя функции или переменной: вызов произвольного
   выражения, например `functions[0](1)`, пока недоступен.
 
-## Составные типы
+## Классы
 
-`struct` определяет составной тип с полями. Поле без модификатора неизменяемо,
-а `var` задаёт изменяемое поле. Модификатор `val` в полях не используется:
+`class` определяет составной тип с полями. Поле обязаны иметь модификаторы, val задаёт  неизменяемо,
+а `var`  изменяемое поле, val поле должно быть инициализировано сразу, либо в блоке init:
 
 ```lynx
-struct User {
-  name: String
+class User {
+  var name: String
   var age: Number = 0
 }
 
-val user = User { name: "Lynx" }
+val user = User(name = "Lynx")
 user.age = 4
 println(user.name)
 println(toString(user.age))
 ```
 
 Поля со значениями по умолчанию можно опускать в литерале. Остальные поля
-обязательны. Тип без полей можно объявить без фигурных скобок:
+обязательны.:
 
 ```lynx
-struct File
+class File
 
-val file = File {}
+val file = File ()
 ```
 
 ### Методы
 
-Блок `impl` добавляет инициализатор `init`, методы экземпляра и static-методы.
+У класса есть инициализатор `init`, методы экземпляра и static-методы.
 Внутри инициализатора и методов текущий экземпляр доступен как `self`:
 
 ```lynx
-struct User {
+class User {
   private name: String
   age: Number = 0
-}
-
-impl User {
+  
   fun describe(): String = self.name + ": " + toString(self.age)
 
   static fun kind(): String = "user"
 }
 
-val user = User { name: "Lynx", age: 4 }
+val user = User (name: "Lynx", age: 4)
 println(user.describe())
 println(User.kind())
 ```
+
+### Record
+
+`record` описывает составные данные, которые представляются обычным JavaScript-объектом.
+Само объявление полностью стирается: оно не создаёт класс, константу или другой
+runtime-объект. Каждый record-литерал создаёт новый независимый объект:
+
+```lynx
+record DbConfig {
+    login: String
+    password: String = ""
+    token?: String
+}
+
+val config = DbConfig { login: "admin" }
+```
+
+Упрощённый JavaScript:
+
+```js
+const config = {login: "admin", password: ""};
+```
+
+Правила record:
+
+- создание возможно только через `Record { field: value }`; вызов `Record(...)` запрещён;
+- поля без модификатора неизменяемы, `var` разрешает присваивание;
+- поля со значениями по умолчанию можно пропускать;
+- defaults должны быть закрытыми константными выражениями без обращений к переменным
+  и функциям, поэтому их можно безопасно подставлять в литерал другого модуля;
+- generic-параметры, compile-time metadata и reflection поддерживаются без создания класса;
+- `extend type`, `init`, методы, static-методы и реализации контрактов запрещены;
+- функции и вычисляемые свойства расширения разрешены и выбираются статически;
+- `is Record` и `!is Record` запрещены: у plain object нет номинальной runtime-метки;
+- record являются номинальными типами: одинаковый набор полей не делает разные record
+  совместимыми;
+- равенство record ссылочное, как у массивов, функций и классовых объектов;
+- явные выражения полей вычисляются один раз в порядке объявления полей record;
+  тот же порядок используется для свойств сгенерированного объекта.
+
+Для record-типа не требуется JavaScript-импорт при создании литерала в другом модуле.
+Импортируются только фактически используемые runtime-значения, например функции расширения.
+
+### Optional-поля record
+
+Запись `field?: T` означает, что поле можно не указывать в литерале. При чтении такое
+поле имеет тип `T | Undefined`. Если поле пропущено, его ключ не добавляется в объект:
+
+```lynx
+record RequestInit {
+    method: String = "GET"
+    body?: String
+}
+
+val empty = RequestInit {}
+val request = RequestInit { body: "data" }
+```
+
+```js
+const empty = {method: "GET"};
+const request = {method: "GET", body: "data"};
+```
+
+Поэтому для `empty` чтение `body` возвращает `undefined`, но само свойство отсутствует:
+это различимо через JavaScript `in`, `Object.keys` и `JSON.stringify`.
+
+Optional-поле не эквивалентно обязательному полю с union:
+
+```lynx
+record ExternalData {
+    optional?: String              // можно пропустить
+    required: String | Undefined  // необходимо указать явно
+}
+```
+
+Если optional-поле указано, свойство всегда добавляется, даже когда выражение во время
+выполнения возвращает `undefined`. Присваивание также всегда устанавливает свойство и не
+превращается в неявный `delete`. Сочетание `field?: T = default` запрещено: используйте
+либо optional-поле, либо обязательное поле со значением по умолчанию.
+
+В первой версии `field?: T` поддерживается только в `record`; у классового `type` такое
+объявление является ошибкой.
 
 ### Generic-типы
 
@@ -1864,13 +1944,13 @@ val second = A { name: "second", count: 2 }
 
 ```js
 const first = {
-  name: "first",
-  count: 0,
+    name: "first",
+    count: 0,
 };
 
 const second = {
-  name: "second",
-  count: 2,
+    name: "second",
+    count: 2,
 };
 ```
 
@@ -1909,14 +1989,14 @@ val value = B { name: "Lynx" }
 
 ```js
 class B {
-  constructor(fields) {
-    this.name = fields.name;
-    this.count = fields.count === undefined ? 0 : fields.count;
-  }
+    constructor(fields) {
+        this.name = fields.name;
+        this.count = fields.count === undefined ? 0 : fields.count;
+    }
 
-  describe() {
-    return this.name;
-  }
+    describe() {
+        return this.name;
+    }
 }
 
 const value = new B({name: "Lynx"});
@@ -1955,15 +2035,15 @@ value.print()
 
 ```js
 class A {
-  constructor(a, b) {
-    this.name = "unknown";
-    this.a = a;
-    this.b = b;
-  }
+    constructor(a, b) {
+        this.name = "unknown";
+        this.a = a;
+        this.b = b;
+    }
 
-  print() {
-    console.log(this.name);
-  }
+    print() {
+        console.log(this.name);
+    }
 }
 
 const value = new A("a", "b");
