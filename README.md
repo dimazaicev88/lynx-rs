@@ -19,7 +19,7 @@ JavaScript. Компилятор `lynxc` написан на Rust: он разб
 - [Типы](#типы)
     - [Базовые типы](#базовые-типы)
     - [Отсутствующие значения: `NullOr<T>`, `UndefOr<T>`,
-      `Nullish<T>`](#отсутствующие-значения-nullort-undeort-nullisht)
+      `Nullish<T>`](#отсутствующие-значения-nullort-undefort-nullisht)
     - [`Any` и `Unknown`](#any-и-unknown)
     - [Nullable-значения и `NullOr<T>`](#nullable-значения-и-nullort)
     - [Массивы и строки](#массивы-и-строки)
@@ -246,11 +246,11 @@ println(toString(result))
 | `T?`            | Сокращённая запись `NullOr<T>`                           |
 | `NullOr<T>`     | Значение `T` или `null`                                  |
 | `UndefOr<T>`    | Значение `T` или JavaScript `undefined`                  |
-| field?:T        | Сокращённая запись `UndefOr<T>`                          |
+| `field?: T`     | Сокращённая запись `UndefOr<T>`                          |
 | `Nullish<T>`    | Значение `T`, JavaScript `null` или `undefined`          |
 | `Void`          | Отсутствие возвращаемого значения у функции              |
 | `(T1, T2) -> R` | Функция с параметрами `T1`, `T2` и результатом `R`       |
-| `Name`          | Именованный `class`,`record`, контракт или `enum`        |
+| `Name`          | Именованный `class`, `record`, контракт или `enum`       |
 | `Name<T>`       | Параметризованный `class`, `record`, контракт или `enum` |
 
 Примеры аннотаций:
@@ -308,13 +308,44 @@ fun externalText(value: NullOr<String>): String {
 }
 ```
 
-Сокращенная запись:
+Сокращённая запись:
 
 ```lynx
 fun externalText(value: String?): String {
   return match value {
     .Null -> "null",
     .Value(text) -> text,
+  }
+}
+```
+
+`NullOr<T>` не делает параметр необязательным. В следующем примере аргумент
+обязателен, даже если он равен `NullOr.Null`:
+
+```lynx
+fun printName(name: NullOr<String>) {
+  println(toString(name))
+}
+
+printName(Null)
+printName(Value("Lynx"))
+```
+
+Значение `NullOr<T>` нельзя напрямую использовать там, где требуется `T`. Для
+безопасного доступа к содержимому используется исчерпывающий `match`:
+
+```lynx
+fun length(value: NullOr<String>): Number {
+  return match value {
+    .Null -> 0,
+    .Value(text) -> text.length,
+  }
+}
+
+fun notEmpty(value: NullOr<String>): Boolean {
+  return match value {
+    .Null -> false,
+    .Value(text) -> text.length > 0,
   }
 }
 ```
@@ -369,6 +400,14 @@ fun externalText(value: Nullish<String>): String {
 ```
 
 Nullish не имеет короткой записи.
+
+```lynx
+val requiredName: String = "Lynx"
+val optionalName: NullOr<String> = Null
+val anotherName: NullOr<String> = Value("world")
+```
+
+Сужение типов для изменяемых `var`, полей и элементов массивов не выполняется.
 
 ### `Any` и `Unknown`
 
@@ -453,68 +492,14 @@ fun stringLength(value: Unknown): Number {
 не поддерживаются. Для изменяемых `var`, полей и элементов массивов сужение не
 выполняется.
 
-### Nullable-значения и `NullOr<T>`
-
-Обычный тип `T` не включает `null`. Для nullable-значения используется `NullOr<T>`:
-
-```lynx
-public enum NullOr<T> {
-  Null,
-  Value(T),
-}
-```
-
-`NullOr.Null` обозначает отсутствие значения, а `NullOr.Value(value)` содержит
-значение:
-
-```lynx
-val requiredName: String = "Lynx"
-val optionalName: NullOr<String> = Null
-val anotherName: NullOr<String> = Value("world")
-```
-
-`NullOr<T>` не делает параметр необязательным. В следующем примере аргумент
-обязателен, даже если он равен `NullOr.Null`:
-
-```lynx
-fun printName(name: NullOr<String>) {
-  println(toString(name))
-}
-
-printName(Null)
-printName(Value("Lynx"))
-```
-
-Значение `NullOr<T>` нельзя напрямую использовать там, где требуется `T`. Для
-безопасного доступа к содержимому используется исчерпывающий `match`:
-
-```lynx
-fun length(value: NullOr<String>): Number {
-  return match value {
-    .Null -> 0,
-    .Value(text) -> text.length,
-  }
-}
-
-fun notEmpty(value: NullOr<String>): Boolean {
-  return match value {
-    .Null -> false,
-    .Value(text) -> text.length > 0,
-  }
-}
-```
-
-Сужение типов для изменяемых `var`, полей и элементов массивов не выполняется.
-Операторы `?.`, `??` и `!!` отсутствуют; `NullOr<T>` разбирается через `match`.
-
 ### Массивы и строки
 
-Массивы создаются литералами.:
+Массивы создаются литералами:
 
 ```lynx
 val numbers: Array<Number> = [1, 2, 3]
 val empty: Array<Number> = []
-al empty: [Number] = []
+val empty2: [Number] = []
 val size: Number = numbers.length
 val first: UndefOr<Number> = numbers[0]
 numbers[0] = 10
@@ -1191,8 +1176,8 @@ variadic-функции функциональному типу с фиксир�
 
 ## Классы
 
-`class` определяет составной тип с полями. Поле обязаны иметь модификаторы, val задаёт неизменяемо,
-а `var`  изменяемое поле, val поле должно быть инициализировано сразу, либо в блоке init:
+`class` определяет составной тип с полями. Поля обязаны иметь модификаторы: `val` задаёт неизменяемое,
+а `var` — изменяемое поле; `val`-поле должно быть инициализировано сразу либо в блоке `init`:
 
 ```lynx
 class User {
@@ -1207,7 +1192,7 @@ println(toString(user.age))
 ```
 
 Поля со значениями по умолчанию можно опускать в литерале. Остальные поля
-обязательны.:
+обязательны:
 
 ```lynx
 class File
@@ -1793,7 +1778,7 @@ fun loadNumber(text: String): Result<Number, ParseError> {
 Для выражения `Result<T, E>` текущая функция должна возвращать `Result<R, E>`.
 Типы успешных результатов `T` и `R` могут различаться, но тип ошибки `E` должен
 совпадать точно: неявных преобразований между типами ошибок нет. Оператор `?` не
-применяется к `NullOr<T>`, `NullOr<T>`, `UndefOr<T>` или `Nullish<T>`.
+применяется к `NullOr<T>`, `UndefOr<T>` или `Nullish<T>`.
 
 ### Обработка через `match`
 
@@ -2186,7 +2171,7 @@ import app.user as user
 val service = user.UserService { repository: repository }
 ```
 
-Импортировать можно типы, контракты, `enum`, функции, функции и свойства
+Импортировать можно типы, контракты, `enum`, функции и свойства
 расширения. Расширения не становятся глобальными: из другого пакета их нужно
 импортировать по имени либо подключить пакет через псевдоним.
 
