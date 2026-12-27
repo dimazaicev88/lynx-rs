@@ -1,7 +1,7 @@
 # Стандартная библиотека Lynx: Web API
 
 > **Статус:** проектное предложение, не описание уже реализованной функциональности.
-> Синтаксис `external`, `@JsBuiltin`, `@JsName`, `@JsConstructor`, `@JsRecord`, `@JsOptional`
+> Синтаксис `external`, `@JsBuiltin`, `@JsName`, `@JsConstructor`, `@JsRecord`
 > и операции `async`/`await` ниже предлагаются для реализации отдельными этапами.
 
 ## 1. Цели
@@ -160,25 +160,25 @@ JavaScript не попадают.
 @JsRecord
 record RequestInit {
     method: String = "GET"
-    @JsOptional headers: UndefOr<Headers> = Undef
-    @JsOptional body: UndefOr<String> = Undef
-    @JsOptional signal: UndefOr<AbortSignal> = Undef
+    headers?: Headers
+    body?: String
+    signal?: AbortSignal
 }
 ```
 
 Литерал такого типа создаёт обычный объект:
 
 ```lynx
-val init = RequestInit { method: "POST", body: Value("data") }
+val init = RequestInit { method: "POST", body: "data" }
 ```
 
 ```js
 const init = { method: "POST", body: "data" };
 ```
 
-`@JsOptional` отличает отсутствующее свойство от явного JavaScript `null`: если значение
-поля равно `UndefOr.Undef`, свойство не включается в объект. Для поля,
-которое допускает оба отсутствующих значения, используется `Nullish<T>`.
+Пропущенное optional-поле `field?: T` не включает свойство в объект. Явный
+JavaScript `null` выражается nullable-полем `field: NullOr<T>`; поле, допускающее
+оба отсутствующих значения, имеет тип `Nullish<T>`.
 
 `@JsRecord`-тип не может иметь `init`, методы или наследование классов. Компилятор должен
 проверить, что каждое поле имеет допустимый external-тип.
@@ -217,7 +217,7 @@ JavaScript `Value(value)` передаёт само значение, `Null` п�
 val empty: UndefOr<RequestInit> = Undef
 val init = UndefOr.Value(RequestInit {
     method: "POST",
-    body: Value("data"),
+    body: "data",
 })
 ```
 
@@ -437,9 +437,9 @@ external fun newHeaders(): Headers
 @JsRecord
 record RequestInit {
     method: String = "GET"
-    @JsOptional headers: UndefOr<Headers> = Undef
-    @JsOptional body: UndefOr<String> = Undef
-    @JsOptional signal: UndefOr<AbortSignal> = Undef
+    headers?: Headers
+    body?: String
+    signal?: AbortSignal
 }
 
 external contract Request {
@@ -809,7 +809,7 @@ bindings не включаются.
 ### Этап 2. Async и Fetch
 
 - `Promise<T>`, `async`/`await`;
-- `@JsOptional` для optional-полей JS-словарей;
+- optional-поля `field?: T` для JS-словарей;
 - преобразование rejection в проверяемые ошибки;
 - Headers, Request, Response и fetch;
 - AbortController;
