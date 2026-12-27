@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>comment</key>
-	<string>Lynx — экспериментальный статически типизированный язык. Грамматика пока описывает объявления переменных (val/var) и их непосредственный контекст: типы, литералы, комментарии. Используются стандартные scope names для совместимости с IntelliJ IDEA (TextMate bundles).</string>
+	<string>Lynx — экспериментальный статически типизированный язык. Грамматика описывает переменные и свойства, контракты, функции и external-объявления, метаданные, типы, литералы и комментарии. Используются стандартные scope names для совместимости с IntelliJ IDEA (TextMate bundles).</string>
 	<key>fileTypes</key>
 	<array>
 		<string>lynx</string>
 	</array>
 	<key>firstLineMatch</key>
-	<string>^\s*(val|var|fun|type|enum|contract|extend|package)\s</string>
+	<string>^\s*(?:(val|var|fun|external|type|enum|contract|extend|package)\s|@)</string>
 	<key>foldingStartMarker</key>
 	<string>\{</string>
 	<key>foldingStopMarker</key>
@@ -33,6 +33,18 @@
 		<dict>
 			<key>include</key>
 			<string>#constants</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#metadata</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#contract-declaration</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#function-declaration</string>
 		</dict>
 		<dict>
 			<key>include</key>
@@ -153,6 +165,95 @@
 			<string>\b(true|false|null)\b</string>
 			<key>name</key>
 			<string>constant.language.lynx</string>
+		</dict>
+		<key>metadata</key>
+		<dict>
+			<key>comment</key>
+			<string>Метаданные: @JsBuiltin("Date"), @JsName("then"), @JsConstructor.</string>
+			<key>match</key>
+			<string>(@)([A-Z][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>punctuation.definition.annotation.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.function.annotation.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>contract-declaration</key>
+		<dict>
+			<key>comment</key>
+			<string>Контракт и его имя; generic-параметры и родительские типы подсвечиваются общими правилами.</string>
+			<key>match</key>
+			<string>\b(contract)\s+([A-Z][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.contract.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.contract.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>function-declaration</key>
+		<dict>
+			<key>comment</key>
+			<string>Метод или external-функция, включая generic-параметры перед именем.</string>
+			<key>begin</key>
+			<string>\b(?:(external)\s+)?(fun)\b</string>
+			<key>beginCaptures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.other.external.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.function.lynx</string>
+				</dict>
+			</dict>
+			<key>end</key>
+			<string>(?=\()</string>
+			<key>name</key>
+			<string>meta.function-declaration.lynx</string>
+			<key>patterns</key>
+			<array>
+				<dict>
+					<key>include</key>
+					<string>#type-annotation</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#types</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#operators</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#punctuation</string>
+				</dict>
+				<dict>
+					<key>match</key>
+					<string>\b[a-z_$][\w$]*\b</string>
+					<key>name</key>
+					<string>entity.name.function.lynx</string>
+				</dict>
+			</array>
 		</dict>
 		<key>variable-declaration</key>
 		<dict>
@@ -312,7 +413,7 @@
 			<key>comment</key>
 			<string>Двоеточие перед аннотацией типа в объявлении переменной.</string>
 			<key>match</key>
-			<string>(:)(?=\s*[A-Z\[])</string>
+			<string>(:)(?=\s*[A-Z\[(])</string>
 			<key>captures</key>
 			<dict>
 				<key>1</key>
@@ -330,7 +431,7 @@
 					<key>comment</key>
 					<string>Встроенные типы с учётом nullable-пометки: Number?, Array&lt;T&gt; и т.п.</string>
 					<key>match</key>
-					<string>\b(Number|String|Boolean|Any|Unknown|Void|Array|Option|Presence)\b(\??)</string>
+					<string>\b(Number|String|Boolean|Any|Unknown|Void|Array|NullOr|UndefOr|Nullish)\b(\??)</string>
 					<key>captures</key>
 					<dict>
 						<key>1</key>
@@ -358,7 +459,7 @@
 		<key>operators</key>
 		<dict>
 			<key>match</key>
-			<string>===|!==|==|!=|&lt;=|&gt;=|&amp;&amp;|\|\||-\&gt;|[-+*/%=&lt;&gt;!?]</string>
+			<string>\.\.\.|===|!==|==|!=|&lt;=|&gt;=|&amp;&amp;|\|\||-\&gt;|[-+*/%=&lt;&gt;!?]</string>
 			<key>name</key>
 			<string>keyword.operator.lynx</string>
 		</dict>

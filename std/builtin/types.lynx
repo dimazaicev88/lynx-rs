@@ -208,55 +208,80 @@ contract Number {
 contract Math {
     /** The mathematical constant e. */
     val E: Number;
+
     /** The natural logarithm of 10. */
     val LN10: Number;
+
     /** The natural logarithm of 2. */
     val LN2: Number;
+
     /** The base-2 logarithm of e. */
     val LOG2E: Number;
+
     /** The base-10 logarithm of e. */
     val LOG10E: Number;
+
     /** The ratio of the circumference of a circle to its diameter. */
     val PI: Number;
+
     /** The square root of 0.5. */
     val SQRT1_2: Number;
+
     /** The square root of 2. */
     val SQRT2: Number;
 
     /** Returns the absolute value of a number. */
     fun abs(x: Number): Number;
+
     /** Returns the arc cosine of a number. */
     fun acos(x: Number): Number;
+
     /** Returns the arcsine of a number. */
+
     fun asin(x: Number): Number;
     /** Returns the arctangent of a number. */
+
     fun atan(x: Number): Number;
     /** Returns the angle in radians from the X axis to a point. */
+
     fun atan2(y: Number, x: Number): Number;
     /** Returns the smallest integer greater than or equal to a number. */
+
     fun ceil(x: Number): Number;
     /** Returns the cosine of a number. */
+
     fun cos(x: Number): Number;
     /** Returns e raised to the specified power. */
+
     fun exp(x: Number): Number;
     /** Returns the greatest integer less than or equal to a number. */
+
     fun floor(x: Number): Number;
     /** Returns the natural logarithm of a number. */
+
     fun log(x: Number): Number;
     /** Returns the larger of the supplied numbers. */
+
     fun max(values: Number...): Number;
     /** Returns the smaller of the supplied numbers. */
+
     fun min(values: Number...): Number;
     /** Returns the base raised to the specified exponent. */
+
     fun pow(x: Number, y: Number): Number;
     /** Returns a pseudorandom number between 0 and 1. */
+
     fun random(): Number;
+
     /** Returns a number rounded to the nearest integer. */
     fun round(x: Number): Number;
+
     /** Returns the sine of a number. */
     fun sin(x: Number): Number;
+
     /** Returns the square root of a number. */
     fun sqrt(x: Number): Number;
+
     /** Returns the tangent of a number. */
     fun tan(x: Number): Number;
 }
@@ -264,10 +289,13 @@ contract Math {
 
 @JsBuiltin("Date")
 contract Date {
+
     /** Returns a string representation of a date. The format of the string depends on the locale. */
     fun toString(): String;
+
     /** Returns a date as a string value. */
     fun toDateString(): String;
+
     /** Returns a time as a string value. */
     fun toTimeString(): String;
 
@@ -309,65 +337,90 @@ contract Date {
 
     /** Returns the stored time value in milliseconds since midnight, January 1, 1970 UTC. */
     fun valueOf(): Number;
+
     /** Returns the stored time value in milliseconds since midnight, January 1, 1970 UTC. */
     fun getTime(): Number;
+
     /** Gets the year, using local time. */
     fun getFullYear(): Number;
+
     /** Gets the year using Universal Coordinated Time (UTC). */
     fun getUTCFullYear(): Number;
+
     /** Gets the month, using local time. */
     fun getMonth(): Number;
+
     /** Gets the month of a Date object using Universal Coordinated Time (UTC). */
     fun getUTCMonth(): Number;
+
     /** Gets the day-of-the-month, using local time. */
     fun getDate(): Number;
+
     /** Gets the day-of-the-month, using Universal Coordinated Time (UTC). */
     fun getUTCDate(): Number;
+
     /** Gets the day of the week, using local time. */
     fun getDay(): Number;
+
     /** Gets the day of the week using Universal Coordinated Time (UTC). */
     fun getUTCDay(): Number;
+
     /** Gets the hours in a date, using local time. */
     fun getHours(): Number;
+
     /** Gets the hours value in a Date object using Universal Coordinated Time (UTC). */
     fun getUTCHours(): Number;
+
     /** Gets the minutes in a date, using local time. */
     fun getMinutes(): Number;
+
     /** Gets the minutes value in a Date object using Universal Coordinated Time (UTC). */
     fun getUTCMinutes(): Number;
+
     /** Gets the seconds in a date, using local time. */
     fun getSeconds(): Number;
+
     /** Gets the seconds value in a Date object using Universal Coordinated Time (UTC). */
     fun getUTCSeconds(): Number;
+
     /** Gets the milliseconds of a Date, using local time. */
     fun getMilliseconds(): Number;
+
     /** Gets the milliseconds of a Date object using Universal Coordinated Time (UTC). */
     fun getUTCMilliseconds(): Number;
+
     /** Gets the difference in minutes between the time on the local computer and Universal Coordinated Time (UTC). */
     fun getTimezoneOffset(): Number;
 
     /** Sets the date and time value in the Date object. */
     fun setTime(time: Number): Number;
+
     /** Sets the milliseconds value in the Date object using local time. */
     fun setMilliseconds(ms: Number): Number;
+
     /** Sets the milliseconds value in the Date object using Universal Coordinated Time (UTC). */
     fun setUTCMilliseconds(ms: Number): Number;
+
     /** Sets the seconds value in the Date object using local time. */
     fun setSeconds(sec: Number, ms: UndefOr<Number>): Number;
+
     /** Sets the seconds value in the Date object using Universal Coordinated Time (UTC). */
     fun setUTCSeconds(sec: Number, ms: UndefOr<Number>): Number;
+
     /** Sets the minutes value in the Date object using local time. */
     fun setMinutes(
         min: Number,
         sec: UndefOr<Number>,
         ms: UndefOr<Number>
     ): Number;
+
     /** Sets the minutes value in the Date object using Universal Coordinated Time (UTC). */
     fun setUTCMinutes(
         min: Number,
         sec: UndefOr<Number>,
         ms: UndefOr<Number>
     ): Number;
+
     /** Sets the hour value in the Date object using local time. */
     fun setHours(
         hours: Number,
@@ -375,6 +428,7 @@ contract Date {
         sec: UndefOr<Number>,
         ms: UndefOr<Number>
     ): Number;
+
     /** Sets the hours value in the Date object using Universal Coordinated Time (UTC). */
     fun setUTCHours(
         hours: Number,
@@ -382,20 +436,26 @@ contract Date {
         sec: UndefOr<Number>,
         ms: UndefOr<Number>
     ): Number;
+
     /** Sets the numeric day-of-the-month value of the Date object using local time. */
     fun setDate(date: Number): Number;
+
     /** Sets the numeric day of the month using Universal Coordinated Time (UTC). */
     fun setUTCDate(date: Number): Number;
+
     /** Sets the month value in the Date object using local time. */
     fun setMonth(month: Number, date: UndefOr<Number>): Number;
+
     /** Sets the month value in the Date object using Universal Coordinated Time (UTC). */
     fun setUTCMonth(month: Number, date: UndefOr<Number>): Number;
+
     /** Sets the year of the Date object using local time. */
     fun setFullYear(
         year: Number,
         month: UndefOr<Number>,
         date: UndefOr<Number>
     ): Number;
+
     /** Sets the year value in the Date object using Universal Coordinated Time (UTC). */
     fun setUTCFullYear(
         year: Number,
@@ -405,8 +465,10 @@ contract Date {
 
     /** Returns a date converted to a string using Universal Coordinated Time (UTC). */
     fun toUTCString(): String;
+
     /** Returns a date as a string value in ISO format. */
     fun toISOString(): String;
+
     /** Enables the transformation of a Date object's data for JSON serialization. */
     fun toJSON(key: UndefOr<Any>): String;
 }
@@ -1436,3 +1498,458 @@ contract ConcatArray<T> {
     fun join(separator: UndefOr<String>): String;
     fun slice(start: UndefOr<Number>, end: UndefOr<Number>): [T];
 }
+
+
+contract ReadonlyArray<T> {
+    val length: Number;
+
+    fun toString(): String;
+    fun toLocaleString(): String;
+
+    fun concat(items: ConcatArray<T>...): [T];
+
+    @JsName("concat")
+    fun concatValues(values: T...): [T];
+
+    fun join(separator: UndefOr<String>): String;
+    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): [T];
+    fun indexOf(searchElement: T, fromIndex: UndefOr<Number>): Number;
+    fun lastIndexOf(searchElement: T, fromIndex: UndefOr<Number>): Number;
+
+    fun every(
+        predicate: (T, Number, [T]) -> Unknown,
+        thisArg: UndefOr<Any>
+    ): Boolean;
+
+    fun some(
+        predicate: (T, Number, [T]) -> Unknown,
+        thisArg: UndefOr<Any>
+    ): Boolean;
+
+    fun forEach(
+        callback: (T, Number, [T]) -> Void,
+        thisArg: UndefOr<Any>
+    ): Void;
+
+    fun <U> map(
+        callback: (T, Number, [T]) -> U,
+        thisArg: UndefOr<Any>
+    ): [U];
+
+    fun filter(
+        predicate: (T, Number, [T]) -> Unknown,
+        thisArg: UndefOr<Any>
+    ): [T];
+
+    @JsName("filter")
+    fun <S: T> filterNarrowed(
+        predicate: (T, Number, [T]) -> Boolean,
+        thisArg: UndefOr<Any>
+    ): [S];
+
+    fun reduce(
+        callback: (T, T, Number, [T]) -> T,
+        initialValue: UndefOr<T>
+    ): T;
+
+    @JsName("reduce")
+    fun <U> reduceWith(
+        callback: (U, T, Number, [T]) -> U,
+        initialValue: U
+    ): U;
+
+    fun reduceRight(
+        callback: (T, T, Number, [T]) -> T,
+        initialValue: UndefOr<T>
+    ): T;
+
+    @JsName("reduceRight")
+    fun <U> reduceRightWith(
+        callback: (U, T, Number, [T]) -> U,
+        initialValue: U
+    ): U;
+}
+
+
+@JsBuiltin("Array")
+contract Array<T> {
+
+    var length: Number;
+
+    fun toString(): String;
+    fun toLocaleString(): String;
+    fun pop(): UndefOr<T>;
+    fun push(items: T...): Number;
+
+    fun concat(items: ConcatArray<T>...): [T];
+
+    @JsName("concat")
+    fun concatValues(values: T...): [T];
+
+    fun join(separator: UndefOr<String>): String;
+    fun reverse(): [T];
+    fun shift(): UndefOr<T>;
+    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): [T];
+    fun sort(compare: UndefOr<(T, T) -> Number>): [T];
+    fun splice(start: Number, deleteCount: UndefOr<Number>, items: T...): [T];
+    fun unshift(items: T...): Number;
+    fun indexOf(searchElement: T, fromIndex: UndefOr<Number>): Number;
+    fun lastIndexOf(searchElement: T, fromIndex: UndefOr<Number>): Number;
+
+    fun every(
+        predicate: (T, Number, [T]) -> Unknown,
+        thisArg: UndefOr<Any>
+    ): Boolean;
+
+    fun some(
+        predicate: (T, Number, [T]) -> Unknown,
+        thisArg: UndefOr<Any>
+    ): Boolean;
+
+    fun forEach(
+        callback: (T, Number, [T]) -> Void,
+        thisArg: UndefOr<Any>
+    ): Void;
+
+    fun <U> map(
+        callback: (T, Number, [T]) -> U,
+        thisArg: UndefOr<Any>
+    ): [U];
+
+    fun filter(
+        predicate: (T, Number, [T]) -> Unknown,
+        thisArg: UndefOr<Any>
+    ): [T];
+
+    @JsName("filter")
+    fun <S: T> filterNarrowed(
+        predicate: (T, Number, [T]) -> Boolean,
+        thisArg: UndefOr<Any>
+    ): [S];
+
+    fun reduce(
+        callback: (T, T, Number, [T]) -> T,
+        initialValue: UndefOr<T>
+    ): T;
+
+    @JsName("reduce")
+    fun <U> reduceWith(
+        callback: (U, T, Number, [T]) -> U,
+        initialValue: U
+    ): U;
+
+    fun reduceRight(
+        callback: (T, T, Number, [T]) -> T,
+        initialValue: UndefOr<T>
+    ): T;
+
+    @JsName("reduceRight")
+    fun <U> reduceRightWith(
+        callback: (U, T, Number, [T]) -> U,
+        initialValue: U
+    ): U;
+}
+
+
+contract PromiseLike<T> {
+
+    fun <R> then(
+        onFulfilled: Nullish<(T) -> R>,
+        onRejected: Nullish<(Any) -> R>
+    ): PromiseLike<R>;
+
+    @JsName("then")
+    fun <R> thenWithFulfilledPromise(
+        onFulfilled: Nullish<(T) -> PromiseLike<R>>,
+        onRejected: Nullish<(Any) -> R>
+    ): PromiseLike<R>;
+
+    @JsName("then")
+    fun <R> thenWithRejectedPromise(
+        onFulfilled: Nullish<(T) -> R>,
+        onRejected: Nullish<(Any) -> PromiseLike<R>>
+    ): PromiseLike<R>;
+
+    @JsName("then")
+    fun <R> thenWithPromises(
+        onFulfilled: Nullish<(T) -> PromiseLike<R>>,
+        onRejected: Nullish<(Any) -> PromiseLike<R>>
+    ): PromiseLike<R>;
+}
+
+
+@JsBuiltin("Promise")
+contract Promise<T> {
+    fun <R> then(
+        onFulfilled: Nullish<(T) -> R>,
+        onRejected: Nullish<(Any) -> R>
+    ): Promise<R>;
+
+    @JsName("then")
+    fun <R> thenWithFulfilledPromise(
+        onFulfilled: Nullish<(T) -> PromiseLike<R>>,
+        onRejected: Nullish<(Any) -> R>
+    ): Promise<R>;
+
+    @JsName("then")
+    fun <R> thenWithRejectedPromise(
+        onFulfilled: Nullish<(T) -> R>,
+        onRejected: Nullish<(Any) -> PromiseLike<R>>
+    ): Promise<R>;
+
+    @JsName("then")
+    fun <R> thenWithPromises(
+        onFulfilled: Nullish<(T) -> PromiseLike<R>>,
+        onRejected: Nullish<(Any) -> PromiseLike<R>>
+    ): Promise<R>;
+
+    fun catch(
+        onRejected: Nullish<(Any) -> T>
+    ): Promise<T>;
+
+    @JsName("catch")
+    fun catchWithPromise(
+        onRejected: Nullish<(Any) -> PromiseLike<T>>
+    ): Promise<T>;
+}
+
+
+@JsBuiltin("RangeError")
+contract RangeError: Error {
+}
+
+
+@JsBuiltin("String")
+@JsConstructor
+external fun newString(value: UndefOr<Any>): String
+
+@JsBuiltin("Boolean")
+@JsConstructor
+external fun newBoolean(value: UndefOr<Any>): Boolean
+
+@JsBuiltin("Number")
+@JsConstructor
+external fun newNumber(value: UndefOr<Any>): Number
+
+@JsBuiltin("Date")
+@JsConstructor
+external fun newDate(): Date
+
+@JsBuiltin("Date")
+@JsConstructor
+external fun newDateFromNumber(value: Number): Date
+
+@JsBuiltin("Date")
+@JsConstructor
+external fun newDateFromString(value: String): Date
+
+@JsBuiltin("Date")
+@JsConstructor
+external fun newDateFromParts(
+    year: Number,
+    monthIndex: Number,
+    date: UndefOr<Number>,
+    hours: UndefOr<Number>,
+    minutes: UndefOr<Number>,
+    seconds: UndefOr<Number>,
+    ms: UndefOr<Number>
+): Date
+
+@JsBuiltin("RegExp")
+@JsConstructor
+external fun newRegExp(pattern: RegExp): RegExp
+
+@JsBuiltin("RegExp")
+@JsConstructor
+external fun newRegExpFromString(
+    pattern: String,
+    flags: UndefOr<String>
+): RegExp
+
+@JsBuiltin("Error")
+@JsConstructor
+external fun newError(message: UndefOr<String>): Error
+
+@JsBuiltin("RangeError")
+@JsConstructor
+external fun newRangeError(message: UndefOr<String>): RangeError
+
+@JsBuiltin("Array")
+@JsConstructor
+external fun newArray(arrayLength: UndefOr<Number>): [Any]
+
+@JsBuiltin("Array")
+@JsConstructor
+external fun <T> newArrayOfLength(arrayLength: Number): [T]
+
+@JsBuiltin("Array")
+@JsConstructor
+external fun <T> newArrayFromItems(items: T...): [T]
+
+@JsBuiltin("Promise")
+@JsConstructor
+external fun <T> newPromise(
+    executor: ((T) -> Void, (UndefOr<Any>) -> Void) -> Void
+): Promise<T>
+
+@JsBuiltin("Promise")
+@JsConstructor
+external fun <T> newPromiseWithPromise(
+    executor: ((PromiseLike<T>) -> Void, (UndefOr<Any>) -> Void) -> Void
+): Promise<T>
+
+@JsBuiltin("ArrayBuffer")
+@JsConstructor
+external fun newArrayBuffer(byteLength: Number): ArrayBuffer
+
+@JsBuiltin("DataView")
+@JsConstructor
+external fun newDataView(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    byteLength: UndefOr<Number>
+): DataView
+
+@JsBuiltin("Int8Array")
+@JsConstructor
+external fun newInt8Array(length: Number): Int8Array
+
+@JsBuiltin("Int8Array")
+@JsConstructor
+external fun newInt8ArrayFromArray(array: ArrayLike<Number>): Int8Array
+
+@JsBuiltin("Int8Array")
+@JsConstructor
+external fun newInt8ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    length: UndefOr<Number>
+): Int8Array
+
+@JsBuiltin("Uint8Array")
+@JsConstructor
+external fun newUint8Array(length: Number): Uint8Array
+
+@JsBuiltin("Uint8Array")
+@JsConstructor
+external fun newUint8ArrayFromArray(array: ArrayLike<Number>): Uint8Array
+
+@JsBuiltin("Uint8Array")
+@JsConstructor
+external fun newUint8ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    length: UndefOr<Number>
+): Uint8Array
+
+@JsBuiltin("Uint8ClampedArray")
+@JsConstructor
+external fun newUint8ClampedArray(length: Number): Uint8ClampedArray
+
+@JsBuiltin("Uint8ClampedArray")
+@JsConstructor
+external fun newUint8ClampedArrayFromArray(array: ArrayLike<Number>): Uint8ClampedArray
+
+@JsBuiltin("Uint8ClampedArray")
+@JsConstructor
+external fun newUint8ClampedArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    length: UndefOr<Number>
+): Uint8ClampedArray
+
+@JsBuiltin("Int16Array")
+@JsConstructor
+external fun newInt16Array(length: Number): Int16Array
+
+@JsBuiltin("Int16Array")
+@JsConstructor
+external fun newInt16ArrayFromArray(array: ArrayLike<Number>): Int16Array
+
+@JsBuiltin("Int16Array")
+@JsConstructor
+external fun newInt16ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    length: UndefOr<Number>
+): Int16Array
+
+@JsBuiltin("Uint16Array")
+@JsConstructor
+external fun newUint16Array(length: Number): Uint16Array
+
+@JsBuiltin("Uint16Array")
+@JsConstructor
+external fun newUint16ArrayFromArray(array: ArrayLike<Number>): Uint16Array
+
+@JsBuiltin("Uint16Array")
+@JsConstructor
+external fun newUint16ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    length: UndefOr<Number>
+): Uint16Array
+
+@JsBuiltin("Int32Array")
+@JsConstructor
+external fun newInt32Array(length: Number): Int32Array
+
+@JsBuiltin("Int32Array")
+@JsConstructor
+external fun newInt32ArrayFromArray(array: ArrayLike<Number>): Int32Array
+
+@JsBuiltin("Int32Array")
+@JsConstructor
+external fun newInt32ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    length: UndefOr<Number>
+): Int32Array
+
+@JsBuiltin("Uint32Array")
+@JsConstructor
+external fun newUint32Array(length: Number): Uint32Array
+
+@JsBuiltin("Uint32Array")
+@JsConstructor
+external fun newUint32ArrayFromArray(array: ArrayLike<Number>): Uint32Array
+
+@JsBuiltin("Uint32Array")
+@JsConstructor
+external fun newUint32ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    length: UndefOr<Number>
+): Uint32Array
+
+@JsBuiltin("Float32Array")
+@JsConstructor
+external fun newFloat32Array(length: Number): Float32Array
+
+@JsBuiltin("Float32Array")
+@JsConstructor
+external fun newFloat32ArrayFromArray(array: ArrayLike<Number>): Float32Array
+
+@JsBuiltin("Float32Array")
+@JsConstructor
+external fun newFloat32ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    length: UndefOr<Number>
+): Float32Array
+
+@JsBuiltin("Float64Array")
+@JsConstructor
+external fun newFloat64Array(length: Number): Float64Array
+
+@JsBuiltin("Float64Array")
+@JsConstructor
+external fun newFloat64ArrayFromArray(array: ArrayLike<Number>): Float64Array
+
+@JsBuiltin("Float64Array")
+@JsConstructor
+external fun newFloat64ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset: UndefOr<Number>,
+    length: UndefOr<Number>
+): Float64Array

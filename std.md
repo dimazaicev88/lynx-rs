@@ -69,7 +69,33 @@ external fun newRequest(
 ): Request throws { JsError }
 ```
 
-Это одинаково подходит и для конструкторов, и для фабричных функций.
+Это рекомендуемый способ описания конструкторов. Аннотация `@JsConstructor`
+указывает компилятору создать объект через `new`, а `@JsBuiltin` задаёт имя
+JavaScript-конструктора.
+
+Перегрузки описываются отдельными Lynx-функциями с разными именами:
+
+```lynx
+@JsBuiltin("Date")
+@JsConstructor
+external fun newDate(): Date
+
+@JsBuiltin("Date")
+@JsConstructor
+external fun newDateFromNumber(value: Number): Date
+
+@JsBuiltin("Date")
+@JsConstructor
+external fun newDateFromString(value: String): Date
+```
+
+Все три функции генерируют вызов `new Date(...)` с соответствующими аргументами.
+`@JsName` для этого не требуется. Необязательные аргументы представляются через
+`UndefOr<T>` или `Nullish<T>`, если JavaScript допускает также `null`.
+
+Вызов конструктора без `new` и его статические свойства и методы описываются
+отдельными external-объявлениями. Этот подход одинаково подходит для конструкторов
+и фабричных функций и не смешивает тип экземпляра с типом объекта-конструктора.
 
 ### 2.2. External-функции и значения
 
