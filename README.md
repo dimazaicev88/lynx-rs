@@ -18,7 +18,8 @@ JavaScript. Компилятор `lynxc` написан на Rust: он разб
 - [Переменные и области видимости](#переменные-и-области-видимости)
 - [Типы](#типы)
     - [Базовые типы](#базовые-типы)
-    - [Отсутствующие значения: `NullOr<T>`, `UndefOr<T>`, `Nullish<T>`](#отсутствующие-значения-nullort-undeort-nullisht)
+    - [Отсутствующие значения: `NullOr<T>`, `UndefOr<T>`,
+      `Nullish<T>`](#отсутствующие-значения-nullort-undeort-nullisht)
     - [`Any` и `Unknown`](#any-и-unknown)
     - [Nullable-значения и `NullOr<T>`](#nullable-значения-и-nullort)
     - [Массивы и строки](#массивы-и-строки)
@@ -232,24 +233,25 @@ println(toString(result))
 
 ### Базовые типы
 
-| Тип                   | Описание                                                 |
-|-----------------------|----------------------------------------------------------|
-| `Number`              | Число                                                    |
-| `String`              | Строка                                                   |
-| `Boolean`             | `true` или `false`                                       |
-| `Any`                 | Динамический тип с операциями JavaScript                 |
-| `Unknown`             | Безопасный тип для данных неизвестного типа              |
-| `Array<T>`            | Массив с элементами типа `T`                             |
-| `[T]`                 | Сокращённая запись `Array<T>`                            |
-| `Array`               | Эквивалент `Array<Unknown>`                              |
-| `T?`                  | Сокращённая запись `NullOr<T>`                           |
-| `NullOr<T>`           | Значение `T` или `null`                                  |
-| `UndefOr<T>`          | Значение `T` или JavaScript `undefined`                  |
-| `Nullish<T>`          | Значение `T`, JavaScript `null` или `undefined`          |
-| `Void`                | Отсутствие возвращаемого значения у функции              |
-| `(T1, T2) -> R`       | Функция с параметрами `T1`, `T2` и результатом `R`       |
-| `Name`                | Именованный `class`,`record`, контракт или `enum`        |
-| `Name<T>`             | Параметризованный `class`, `record`, контракт или `enum` |
+| Тип             | Описание                                                 |
+|-----------------|----------------------------------------------------------|
+| `Number`        | Число                                                    |
+| `String`        | Строка                                                   |
+| `Boolean`       | `true` или `false`                                       |
+| `Any`           | Динамический тип с операциями JavaScript                 |
+| `Unknown`       | Безопасный тип для данных неизвестного типа              |
+| `Array<T>`      | Массив с элементами типа `T`                             |
+| `[T]`           | Сокращённая запись `Array<T>`                            |
+| `Array`         | Эквивалент `Array<Unknown>`                              |
+| `T?`            | Сокращённая запись `NullOr<T>`                           |
+| `NullOr<T>`     | Значение `T` или `null`                                  |
+| `UndefOr<T>`    | Значение `T` или JavaScript `undefined`                  |
+| field?:T        | Сокращённая запись `UndefOr<T>`                          |
+| `Nullish<T>`    | Значение `T`, JavaScript `null` или `undefined`          |
+| `Void`          | Отсутствие возвращаемого значения у функции              |
+| `(T1, T2) -> R` | Функция с параметрами `T1`, `T2` и результатом `R`       |
+| `Name`          | Именованный `class`,`record`, контракт или `enum`        |
+| `Name<T>`       | Параметризованный `class`, `record`, контракт или `enum` |
 
 Примеры аннотаций:
 
@@ -306,6 +308,17 @@ fun externalText(value: NullOr<String>): String {
 }
 ```
 
+Сокращенная запись:
+
+```lynx
+fun externalText(value: String?): String {
+  return match value {
+    .Null -> "null",
+    .Value(text) -> text,
+  }
+}
+```
+
 Если external-значение может быть JavaScript `undefined`, включая отсутствующий аргумент
 JavaScript-функции, используется `UndefOr<T>`:
 
@@ -318,6 +331,15 @@ public enum UndefOr<T> {
 
 ```lynx
 fun externalText(value: UndefOr<String>): String {
+  return match value {
+    .Undef -> "undefined",
+    .Value(text) -> text,
+  }
+}
+```
+
+```lynx
+fun externalText(value?: String): String {
   return match value {
     .Undef -> "undefined",
     .Value(text) -> text,
@@ -345,6 +367,8 @@ fun externalText(value: Nullish<String>): String {
   }
 }
 ```
+
+Nullish не имеет короткой записи.
 
 ### `Any` и `Unknown`
 
@@ -833,11 +857,11 @@ val missing = first()
 JavaScript-функция не получает объект-обёртку: компилятор преобразует `Nullish<T>`
 следующим образом:
 
-| Аргумент Lynx            | Значение для JavaScript |
-|--------------------------|-------------------------|
+| Аргумент Lynx          | Значение для JavaScript |
+|------------------------|-------------------------|
 | `Nullish.Value(value)` | `value`                 |
-| `Nullish.Null`        | `null`                  |
-| `Nullish.Undef`   | `undefined`             |
+| `Nullish.Null`         | `null`                  |
+| `Nullish.Undef`        | `undefined`             |
 
 ```lynx
 external fun send(value: Nullish<String>): Void
@@ -868,10 +892,10 @@ sendValue(Undef)
 Если external-объявление возвращает `Nullish<T>`, обёртка выполняет обратное
 преобразование JavaScript-значения:
 
-| Результат JavaScript | Значение Lynx            |
-|----------------------|--------------------------|
-| `undefined`          | `Nullish.Undef`   |
-| `null`               | `Nullish.Null`        |
+| Результат JavaScript | Значение Lynx          |
+|----------------------|------------------------|
+| `undefined`          | `Nullish.Undef`        |
+| `null`               | `Nullish.Null`         |
 | другое `value`       | `Nullish.Value(value)` |
 
 ```lynx
