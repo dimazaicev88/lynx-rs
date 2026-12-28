@@ -1,0 +1,41 @@
+public enum NullOr<T> {
+  Null,
+  Value(T),
+}
+
+val <T>NullOr.isNull: Boolean {
+    return match self{
+        Null -> true
+        Value(_)-> false
+    }
+}
+
+fun <T>NullOr.ifNull(fn:()-> Void){
+   if self.isNull{
+        fn()
+    }
+}
+
+public enum UndefOr<T> {
+  Undef,
+  Value(T),
+}
+
+val <T>NullOr.isUndef: Boolean {
+    return match self{
+        Undef -> true
+        Value(_)-> false
+    }
+}
+
+fun <T>NullOr.ifUndef(fn:()-> Void) {
+   if self.isUndef{
+        fn()
+    }
+}
+
+public enum Nullish<T> {
+  Undef,
+  Null,
+  Value(T),
+}

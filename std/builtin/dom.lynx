@@ -1105,3 +1105,17 @@ contract Document: Node, DocumentOrShadowRoot, FontFaceSource, GlobalEventHandle
         options: UndefOr<EventListenerOptions>
     ): Void;
 }
+
+
+contract DocumentOrShadowRoot {
+    val activeElement: NullOr<Element>;
+    var adoptedStyleSheets: [CSSStyleSheet];
+    val fullscreenElement: NullOr<Element>;
+    val pictureInPictureElement: NullOr<Element>;
+    val pointerLockElement: NullOr<Element>;
+    val styleSheets: StyleSheetList;
+
+    fun elementFromPoint(x: Number, y: Number): NullOr<Element>;
+    fun elementsFromPoint(x: Number, y: Number): [Element];
+    fun getAnimations(): [Animation];
+}

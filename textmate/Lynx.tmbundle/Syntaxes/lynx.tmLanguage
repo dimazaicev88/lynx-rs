@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>comment</key>
-	<string>Lynx — экспериментальный статически типизированный язык. Грамматика описывает переменные и свойства, контракты, функции и external-объявления, метаданные, типы, литералы и комментарии. Используются стандартные scope names для совместимости с IntelliJ IDEA (TextMate bundles).</string>
+	<string>Lynx — экспериментальный статически типизированный язык. Грамматика описывает переменные и свойства, контракты, перечисления, функции и external-объявления, метаданные, типы, литералы и комментарии. Используются стандартные scope names для совместимости с IntelliJ IDEA (TextMate bundles).</string>
 	<key>fileTypes</key>
 	<array>
 		<string>lynx</string>
 	</array>
 	<key>firstLineMatch</key>
-	<string>^\s*(?:(val|var|fun|external|type|enum|contract|extend|package)\s|@)</string>
+	<string>^\s*(?:(public|val|var|fun|external|type|enum|contract|extend|package)\s|@)</string>
 	<key>foldingStartMarker</key>
 	<string>\{</string>
 	<key>foldingStopMarker</key>
@@ -37,6 +37,18 @@
 		<dict>
 			<key>include</key>
 			<string>#metadata</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#modifiers</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#enum-declaration</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#enum-case</string>
 		</dict>
 		<dict>
 			<key>include</key>
@@ -183,6 +195,48 @@
 				<dict>
 					<key>name</key>
 					<string>entity.name.function.annotation.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>modifiers</key>
+		<dict>
+			<key>match</key>
+			<string>\b(public)\b</string>
+			<key>name</key>
+			<string>storage.modifier.access.lynx</string>
+		</dict>
+		<key>enum-declaration</key>
+		<dict>
+			<key>comment</key>
+			<string>Перечисление и его имя; generic-параметры подсвечиваются общими правилами.</string>
+			<key>match</key>
+			<string>\b(enum)\s+([A-Z][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.enum.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.enum.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>enum-case</key>
+		<dict>
+			<key>comment</key>
+			<string>Вариант перечисления, включая вариант с данными: Value(T).</string>
+			<key>match</key>
+			<string>\b([A-Z][\w$]*)\b(?=\s*(?:\(|,|\}))</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>constant.other.enum.lynx</string>
 				</dict>
 			</dict>
 		</dict>

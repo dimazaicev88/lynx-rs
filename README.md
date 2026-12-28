@@ -30,7 +30,7 @@ JavaScript. Компилятор `lynxc` написан на Rust: он разб
 - [Классы](#классы)
 - [Контракты](#контракты)
 - [Enum и сопоставление с образцом](#enum-и-сопоставление-с-образцом)
-- [Ошибки как значения](#ошибки-как-значения)
+- [Обработка ошибок](#обработка-ошибок)
 - [Метаданные и Env](#метаданные-и-env)
 - [Стандартная библиотека](#стандартная-библиотека)
 - [Компиляция в JavaScript](#компиляция-в-javascript)
@@ -45,7 +45,7 @@ JavaScript. Компилятор `lynxc` написан на Rust: он разб
 Lynx сочетает объявления переменных и функций в стиле Kotlin, циклы в стиле Go,
 варианты `enum` в стиле Rust и компиляцию в обычный JavaScript.
 
-Основные возможности текущей версии:
+Основные возможности языка:
 
 - `val` и `var`, вывод типов и проверка инициализации;
 - `Number`, `String`, `Boolean`, `Any`, `Unknown`, `Void`, `Array<T>` и `NullOr<T>`;
@@ -53,8 +53,9 @@ Lynx сочетает объявления переменных и функци�
 - выражения, условия `if` и несколько форм цикла `for`;
 - именованные функции, тело-выражение, аргументы по умолчанию, именованные и
   вариадические параметры;
-- функции и свойства расширения с синтаксисом `fun Type.name()` и
-  `val Type.property: Type get() = ...`;
+- функции и свойства расширения с синтаксисом `fun Type.name()`,
+  `val Type.property: Type get() = ...` и generic-свойствами с блочным геттером
+  `val <T> Type.property: Type { ... }`;
 - лямбды, функциональные типы и замыкания;
 - классы `class` с полями, методами и инициализатором `init`, составные
   типы `record`, стираемые в JavaScript-объекты;
@@ -63,8 +64,8 @@ Lynx сочетает объявления переменных и функци�
   и лямбд, включая ограничения контрактами и вывод аргументов типа;
 - `enum` с единичными, структурными и кортежными вариантами;
 - исчерпывающий `match` для `enum` и сопоставление произвольных значений;
-- ошибки как значения `Result<T, E>`, их распространение через `?` и обработка
-  через `match`;
+- проверяемые пользовательские ошибки через `error`, `throws`, `raise` и префиксный
+  `try`, системные отказы `Fault` и обработка через `do`/`catch`/`catch fault`/`finally`;
 - пакеты, явные импорты, псевдонимы пакетов и видимость `public`/`private`;
 - компиляция файлов проекта в связанные ES-модули;
 - встроенные функции `println` и `toString`;
@@ -251,7 +252,9 @@ println(toString(result))
 | `Nullish<T>`    | Значение `T`, JavaScript `null` или `undefined`          |
 | `Void`          | Отсутствие возвращаемого значения у функции              |
 | `(T1, T2) -> R` | Функция с параметрами `T1`, `T2` и результатом `R`       |
-| `Name`          | Именованный `class`, `record`, контракт или `enum`       |
+| `() -> R throws { E }` | Функция с пользовательской ошибкой `E`            |
+| `Fault`         | Базовый тип системных отказов                            |
+| `Name`          | Именованный `class`, `record`, контракт, `enum` или `error` |
 | `Name<T>`       | Параметризованный `class`, `record`, контракт или `enum` |
 
 Примеры аннотаций:
@@ -290,8 +293,7 @@ fun logNumber(value: Number): Void {
 
 Значения типа `Void` не существует: его нельзя использовать как тип переменной,
 параметра, элемента массива или generic-аргумента. `Void` допустим только как тип
-результата функции или функционального типа. Поэтому `Result<Void, E>` и
-`NullOr<Void>` недопустимы.
+результата функции или функционального типа. Поэтому `NullOr<Void>` недопустимо.
 
 ### Отсутствующие значения: `NullOr<T>`, `UndefOr<T>`, `Nullish<T>`
 
@@ -586,7 +588,7 @@ val length: Number = word.length
 
 | Приоритет | Операторы                                                                           |
 |-----------|-------------------------------------------------------------------------------------|
-| 1         | Вызов `f(x)`, индексация `a[i]`, свойство `a.length`, распространение ошибки `f()?` |
+| 1         | Вызов `f(x)`, индексация `a[i]`, свойство `a.length`                           |
 | 2         | Унарные `+`, `-`, `!`                                                               |
 | 3         | `*`, `/`, `%`                                                                       |
 | 4         | `+`, `-`                                                                            |
@@ -756,6 +758,10 @@ fun имя(параметр: Тип, параметр: Тип = значение
   return выражение
 }
 
+fun имя(параметры): ТипРезультата throws { Ошибка1, Ошибка2 } {
+  ...
+}
+
 fun имя(параметры): ТипРезультата = выражение
 ```
 
@@ -787,8 +793,8 @@ println(toString(isPositive(1)))
 Последнее выражение обычного блока не возвращается неявно. Функция с результатом
 `Void` должна иметь блочное тело: форма `= выражение` для неё запрещена.
 В функции с результатом, отличном от `Void`, каждый достижимый путь должен
-вернуть значение. Оператор `?` может досрочно завершить путь только в функции,
-возвращающей `Result<R, E>` с подходящим типом ошибки.
+вернуть значение. Префиксный `try` может досрочно завершить путь пользовательской
+ошибкой только в функции, объявляющей подходящий тип в `throws`.
 
 Пустой `return` допустим только в функции с результатом `Void`. В функции с
 результатом `Void` инструкция `return выражение` запрещена.
@@ -948,7 +954,7 @@ println(model.login)
 
 Расширения объявляются только на верхнем уровне. Поддерживаются обычные параметры,
 значения по умолчанию, именованные и вариадические аргументы, блочное тело,
-тело-выражение и результат `Result<T, E>`:
+тело-выражение и объявление пользовательских ошибок через `throws`:
 
 ```lynx
 fun Number.plus(value: Number = 1): Number = self + value
@@ -1487,7 +1493,7 @@ val strings: Box<String> = numbers.map(
 
 Аргументы типа выводятся из значения `self`, фактических аргументов и ожидаемого типа
 результата. Поддерживаются instance- и static-методы, именованные аргументы, значения
-по умолчанию, variadic-параметры и подстановка типов в `Result<T, E>`. Выведенные
+по умолчанию, variadic-параметры и подстановка типов в сигнатурах с `throws`. Выведенные
 аргументы проверяются на соответствие ограничениям. Если тип нельзя вывести, компилятор сообщает
 `cannot infer generic argument`.
 
@@ -1707,17 +1713,17 @@ val nullValue: NullOr<String> = Null   // T из аннотации переме
 ```
 
 Если вариант не содержит значения для вывода аргумента, его должен предоставить
-ожидаемый тип. Например, в `OK(42)` тип `T` выводится как `Number`, а `E`
-берётся из ожидаемого `Result<Number, ParseError>`. В `Error(error)` ожидаемый
-тип аналогично задаёт `T`.
+ожидаемый тип. Например, в `Left(42)` тип `L` выводится как `Number`, а `R`
+берётся из ожидаемого `Either<Number, String>`. В `Right("ok")` ожидаемый
+тип аналогично задаёт `L`.
 
 Аргументы, которые нельзя вывести полностью, не заменяются на `Unknown`: компилятор
 выдаёт ошибку вывода типа:
 
 ```lynx
 // val undefined = Nullish.Undef // Ошибка: невозможно вывести T.
-// val none = NullOr.Null               // Ошибка: невозможно вывести T.
-// val ok = OK(42)                      // Ошибка: невозможно вывести E.
+// val none = NullOr.Null        // Ошибка: невозможно вывести T.
+// val left = Left(42)           // Ошибка: невозможно вывести R.
 ```
 
 ### Сокращённая запись вариантов
@@ -1758,89 +1764,370 @@ println(encodingName(0))
 исчерпываемость произвольных значений, завершающая ветвь `_` обязательна. Массивы,
 объекты и функции сравниваются по ссылке, а не по содержимому.
 
-## Ошибки как значения
+## Обработка ошибок
 
-Функция, которая может завершиться ошибкой, возвращает `Result<T, E>`. Параметр `T`
-задаёт тип успешного результата, а `E` — тип ошибки. Модель `Result` эквивалентна
-generic enum:
+Lynx использует модель **«два канала отказов и явные границы восстановления»**.
+Пользовательские и системные ошибки распространяются через один runtime-механизм,
+но имеют разные правила типизации:
 
-```lynx
-public enum Result<T, E> {
-  OK(T),
-  Error(E),
-}
+- **пользовательские ошибки (`Error`)** — ожидаемые результаты операции: неверный
+  формат ввода, отсутствие файла, отказ в доступе, недоступность сети. Они входят
+  в сигнатуру через `throws` и обязаны быть обработаны или распространены;
+- **системные отказы (`Fault`)** — отказы среды и нарушения предположений программы:
+  `ReferenceError`, `TypeError`, `RangeError`, исключения JS-библиотек, произвольные
+  выброшенные JavaScript-значения и нарушения внутренних инвариантов Lynx. Они
+  автоматически распространяются вверх по стеку и не перечисляются в `throws`.
+
+Системные ошибки можно перехватить где угодно, но компилятор не требует этого.
+Иначе почти каждая функция должна была бы объявлять `TypeError`, `ReferenceError`,
+`RangeError` и ошибки всех используемых JS-библиотек.
+
+```text
+fun parse(): Number throws { ParseError }
 ```
 
-Успешный результат создаётся через `OK(value)`, а ошибка возвращается через
-`Error(error)`. Конструкторы `OK` и `Error` используются без префикса `Result`.
+Такая функция может вернуть `Number`, завершиться ожидаемой `ParseError` или
+системным `Fault`. Отсутствие `throws` означает отсутствие ожидаемых ошибок, но не
+гарантирует отсутствие системных отказов.
 
-`OK` и `Error` — глобальные intrinsic-имена, автоматически доступные вместе с
-`Result` без импорта. В выражении они создают соответствующий вариант, а в образце
-`match` выбирают его. Эти имена не создают отдельных типов: и `OK(value)`, и
-`Error(error)` имеют тип `Result<T, E>`.
+### Пользовательские ошибки: `error`, `raise` и `throws`
 
-Имена `OK` и `Error` зарезервированы для конструкторов `Result`: их нельзя
-переобъявлять или затенять пользовательскими переменными, функциями, типами и
-параметрами. Это сохраняет однозначное разрешение имён в выражениях и образцах:
+Пользовательская ошибка объявляется как отдельный номинальный тип с вариантами:
 
 ```lynx
-enum ParseError {
+error ParseError {
+  EmptyInput,
   InvalidNumber(String),
 }
 
-fun parseNumber(text: String): Result<Number, ParseError> {
+fun parseNumber(text: String): Number throws { ParseError } {
+  if text.length == 0 {
+    raise ParseError.EmptyInput
+  }
   if text == "42" {
-    return OK(42)
+    return 42
   }
-  return Error(InvalidNumber(text))
+  raise ParseError.InvalidNumber(text)
 }
 ```
 
-### Распространение ошибки: `?`
+`raise` завершает текущую функцию пользовательской ошибкой. Её тип должен входить
+в `throws` этой функции либо быть обработан окружающим `do`/`catch`.
 
-Постфиксный `?` применяется к выражению `Result<T, E>`. Для `OK(value)` он
-возвращает `value` типа `T`. Для `Error(error)` оператор досрочно возвращает
-`Error(error)` из текущей функции:
+`throws` задаёт множество ошибок, поэтому порядок перечисления не имеет значения:
 
 ```lynx
-fun loadNumber(text: String): Result<Number, ParseError> {
-  val number = parseNumber(text)?
-  return OK(number)
+fun first(): Number throws { IoError, ParseError }
+fun second(): Number throws { ParseError, IoError }
+```
+
+Эти сигнатуры эквивалентны. Функция с меньшим множеством ошибок может использоваться
+там, где допускается большее:
+
+```text
+() -> Number throws {}             ⊆ () -> Number throws { ParseError }
+() -> Number throws { ParseError } ⊆ () -> Number throws { ParseError, IoError }
+```
+
+Для высокоуровневых функций поддерживается полиморфизм эффектов:
+
+```lynx
+fun <T, E> invoke(action: () -> T throws { E }): T throws { E } {
+  return try action()
 }
 ```
 
-Для выражения `Result<T, E>` текущая функция должна возвращать `Result<R, E>`.
-Типы успешных результатов `T` и `R` могут различаться, но тип ошибки `E` должен
-совпадать точно: неявных преобразований между типами ошибок нет. Оператор `?` не
-применяется к `NullOr<T>`, `UndefOr<T>` или `Nullish<T>`.
+### Распространение ошибки: префиксный `try`
 
-### Обработка через `match`
-
-`Result` разбирается как обычный `enum`. Ветви `OK` и `Error` должны
-быть покрыты исчерпывающим `match`:
+Поскольку постфиксный `?` зарезервирован для `NullOr<T>` (`T?`), распространение
+пользовательских ошибок выполняется через префиксный `try`:
 
 ```lynx
-fun describeNumber(text: String): String {
-  val result = parseNumber(text)
-  return match result {
-    OK(number) -> "Parsed number: " + toString(number),
-    Error(error) -> match error {
-      .InvalidNumber(value) -> "Invalid number: " + value,
-    },
+fun loadNumber(text: String): Number throws { ParseError } {
+  val number = try parseNumber(text)
+  return number
+}
+```
+
+Семантика `try expression`:
+
+- при успехе возвращает обычное значение;
+- при пользовательской ошибке досрочно выбрасывает её из текущей функции;
+- требует, чтобы тип ошибки входил в `throws` текущей функции;
+- системные `Fault` распространяются автоматически и не требуют дополнительного
+  синтаксиса.
+
+Без скобок `try` действует только на непосредственно следующее выражение:
+
+```lynx
+val sum = (try parseNumber(first)) + (try parseNumber(second))
+```
+
+Для распространения ошибок из всего составного выражения используются скобки:
+
+```lynx
+val sum = try (parseNumber(first) + parseNumber(second))
+```
+
+В асинхронном коде применяется сочетание `try await`:
+
+```lynx
+val config = try await loadConfig()
+```
+
+### Обработка через `do`, `catch`, `catch fault` и `finally`
+
+Блок `do` связывает защищаемый код с обработчиками. Обычный `catch` принимает только
+пользовательские ошибки, а `catch fault` — только системные отказы:
+
+```lynx
+fun renderNumber(text: String): String {
+  do {
+    val number = parseNumber(text)
+    return toString(number)
+  } catch (error: ParseError.EmptyInput) {
+    return "empty"
+  } catch (error: ParseError.InvalidNumber(value)) {
+    return "invalid: " + value
+  } catch fault (error: TypeError) {
+    return "runtime type failure"
+  } catch fault (error: ReferenceError) {
+    return "missing runtime binding"
+  } finally {
+    cleanup()
   }
 }
-
-println(describeNumber("42"))
-println(describeNumber("wrong"))
 ```
 
-В функциональном типе `Result` указывается как обычный тип результата:
+Внутри `do` дополнительный префикс `try` не нужен: ошибки уже находятся в области
+обработчиков. Действуют следующие правила:
+
+- необработанные пользовательские ошибки должны входить в `throws` текущей функции;
+- необработанный `Fault` автоматически продолжает распространяться;
+- `finally` выполняется при успехе, `raise`, `Fault`, `return`, `break` и `continue`;
+- `rethrow` повторно выбрасывает текущую ошибку с сохранением исходного канала и стека.
+
+На границе приложения можно перехватить все системные ошибки:
 
 ```lynx
-val parser: (String) -> Result<Number, ParseError> = {
-  text: String -> parseNumber(text)
+do {
+  execute()
+} catch fault (error: Fault) {
+  reportFatal(error)
 }
 ```
+
+Такой перехват предназначен для HTTP request, worker, event handler и входной точки
+программы. Для обычной бизнес-логики он не нужен.
+
+### Иерархия системных ошибок
+
+Все системные ошибки имеют общий базовый тип `Fault`:
+
+```text
+Fault
+├── ReferenceError
+├── TypeError
+├── RangeError
+├── SyntaxError
+├── EvalError
+├── URIError
+├── AggregateError
+├── DomError
+├── LynxInvariantError
+├── ExternalError
+└── UnknownThrownValue
+```
+
+Общая информация об ошибке представляется записью:
+
+```lynx
+record FaultInfo {
+  name: String
+  message: String
+  stack: UndefOr<String>
+  cause: Unknown
+  context: Array<String>
+}
+```
+
+`cause` содержит исходное JS-значение без клонирования. Для `throw null`,
+`throw undefined`, строки или объекта создаётся `UnknownThrownValue`, но исходное
+значение остаётся доступным. Специализированные типы позволяют выбирать конкретный
+системный отказ:
+
+```lynx
+catch fault (error: RangeError) {
+  ...
+}
+```
+
+### Граница с JavaScript
+
+Каждый external-вызов имеет неявную возможность завершиться `Fault`. Дополнительные
+аннотации для этого не требуются:
+
+```lynx
+@JsImport(module = "library", name = "decode")
+external fun decode(text: String): Value
+```
+
+Если библиотека выбросила `TypeError`, Lynx получает системный `TypeError`. Если
+выброшена строка или `null` — `UnknownThrownValue`.
+
+Если конкретное JS-исключение является ожидаемой частью API, подключается явный
+преобразователь в пользовательскую ошибку:
+
+```lynx
+error DecodeError {
+  InvalidInput(String),
+  UnsupportedFormat(String),
+  Unknown(FaultInfo),
+}
+
+@JsImport(module = "library", name = "decode")
+@MapErrors(DecodeError.fromJs)
+external fun decode(text: String): Value throws { DecodeError }
+```
+
+Преобразователь получает исходное значение и возвращает пользовательскую ошибку для
+канала `throws` либо `Fault`, который остаётся системным. Неизвестные ошибки не
+превращаются автоматически в `DecodeError.InvalidInput`: для них используется
+`DecodeError.Unknown` либо сохраняется исходный `Fault`.
+
+Если сам преобразователь завершился сбоем, создаётся `ExternalError`, сохраняющий
+исходную ошибку библиотеки, ошибку преобразователя и имя адаптера.
+
+### Async и Promise
+
+Оба канала сохраняются и для асинхронных функций:
+
+```lynx
+async fun load(): Config throws { ConfigError } {
+  val response = try await fetchConfig()
+  return try parseConfig(response)
+}
+```
+
+- пользовательская ошибка становится rejection с помеченной Lynx-ошибкой;
+- системный отказ становится rejection с исходным `Fault`;
+- `await` сохраняет канал ошибки;
+- `try` распространяет пользовательскую ошибку, а системный rejection распространяется
+  автоматически;
+- внешний Promise rejection нормализуется через правила соответствующего
+  external-объявления;
+- повторная обёртка уже нормализованной ошибки запрещена.
+
+Отмена операции объявляется отдельной пользовательской ошибкой, если она ожидается:
+
+```lynx
+error RequestError {
+  Cancelled,
+  Timeout,
+  Network(FaultInfo),
+}
+```
+
+### Ошибки в callback
+
+Ошибки лямбды относятся к её сигнатуре, а не к окружающему `do`:
+
+```lynx
+val callback = { ->
+  try parseNumber("wrong")
+}
+```
+
+Такая лямбда получает тип `() -> Number throws { ParseError }`. Внешний `do` не может
+перехватить ошибку callback, вызванного позже. Для асинхронного callback потребуется
+собственный `do` с обработчиками либо обработка на границе планировщика.
+
+Это правило одинаково действует для обработчиков событий, Promise callbacks, `map`,
+`forEach`, таймеров и JS-библиотек, вызывающих переданную функцию.
+
+### Runtime-представление
+
+Для пользовательских ошибок используется внутренний маркер:
+
+```text
+LynxFailure {
+  channel: Domain,
+  error,
+  context,
+  stack?
+}
+```
+
+Для системных ошибок:
+
+```text
+LynxFailure {
+  channel: Fault,
+  fault,
+  cause,
+  context,
+  stack
+}
+```
+
+Нативный JS `Error` может распространяться без обёртки до первого `catch fault` или
+внешней границы. Нормализация выполняется только там, где информация действительно
+нужна.
+
+Контекст добавляется отдельной операцией:
+
+```lynx
+context "loading configuration" {
+  try loadConfig()
+}
+```
+
+Она дополняет ошибку новым элементом контекста, не меняя её тип, канал, исходный
+`cause` и stack trace.
+
+### Совместная обработка пользовательских и системных ошибок
+
+```lynx
+error ConfigError {
+  NotFound(String),
+  Invalid(String),
+  Unsupported(FaultInfo),
+}
+
+fun readConfig(path: String): Config throws { ConfigError } {
+  do {
+    val text = readFile(path)
+    return parseConfig(text)
+  } catch (error: FsError.NotFound) {
+    raise ConfigError.NotFound(path)
+  } catch (error: ParseError.InvalidNumber(value)) {
+    raise ConfigError.Invalid(value)
+  } catch (error: ParseError.EmptyInput) {
+    raise ConfigError.Invalid("empty configuration")
+  } catch fault (error: TypeError) {
+    raise ConfigError.Unsupported(error.info())
+  } finally {
+    releaseResources()
+  }
+}
+```
+
+Здесь `FsError` и `ParseError` являются проверяемыми пользовательскими ошибками,
+`TypeError` явно преобразуется в ошибку предметной области, остальные системные
+ошибки продолжают распространяться, а ресурсы освобождаются при любом завершении.
+
+Основные инварианты модели:
+
+1. каждая ошибка принадлежит ровно одному каналу: `Error` или `Fault`;
+2. пользовательские ошибки всегда видны в `throws`;
+3. системные ошибки доступны для перехвата, но не загрязняют сигнатуры;
+4. любое JS-значение может стать `Fault`, включая `null` и `undefined`;
+5. исходное значение и stack trace сохраняются;
+6. ошибка не оборачивается повторно при прохождении границ;
+7. `finally` работает для обоих каналов;
+8. callback не наследует обработчики места своего создания;
+9. преобразование системной ошибки в пользовательскую всегда явное;
+10. `catch fault (Fault)` позволяет построить единую границу восстановления приложения.
 
 ## Метаданные и Env
 
@@ -1865,7 +2152,7 @@ class Config {
     @Env(name = "DB_DEBUG")
     val debug: Boolean = false
 
-    static fun fromEnv(): Result<Config, EnvError> {
+    static fun fromEnv(): Config throws { EnvError } {
         // Реализация генерируется компилятором.
     }
 }
@@ -1876,19 +2163,21 @@ class Config {
 окончательную реализацию функции.
 
 `Config` — классовый тип, поэтому вызов статического метода компилируется в метод
-JavaScript-класса. Метод возвращает `Result<Config, EnvError>`. Тип `EnvError`
-необходимо явно импортировать из `core`:
+JavaScript-класса. При успехе метод возвращает `Config`, а ошибки преобразования
+передаёт через `throws { EnvError }`. Тип `EnvError` необходимо явно импортировать
+из `core`:
 
 ```lynx
 fun loadConfig(): String {
-    val result = Config.fromEnv()
-    return match result {
-        OK(config) -> config.dbHost + ":" + toString(config.dbPort),
-        Error(error) -> match error {
-            .Missing(variable, field) -> "Missing " + variable + " for " + field,
-            .InvalidNumber(_, _, _) -> "Invalid environment value",
-            .InvalidBoolean(_, _, _) -> "Invalid environment value",
-        },
+    do {
+        val config = Config.fromEnv()
+        return config.dbHost + ":" + toString(config.dbPort)
+    } catch (error: EnvError.Missing(variable, field)) {
+        return "Missing " + variable + " for " + field
+    } catch (error: EnvError.InvalidNumber(_, _, _)) {
+        return "Invalid environment value"
+    } catch (error: EnvError.InvalidBoolean(_, _, _)) {
+        return "Invalid environment value"
     }
 }
 ```
@@ -1900,7 +2189,7 @@ fun loadConfig(): String {
   разрешено только при наличии default;
 - поле `NullOr<T>` необязательно и получает `NullOr.Null`, если переменная отсутствует;
   после успешного преобразования присутствующего значения поле получает
-  `NullOr.Value(value)`, а ошибка преобразования возвращается как `EnvError`;
+  `NullOr.Value(value)`, а ошибка преобразования передаётся в канал `throws` как `EnvError`;
 - default поля используется, если переменная отсутствует;
 - `Number` должен быть непустым конечным числом, иначе возникает
   `EnvError.InvalidNumber`;
@@ -1964,9 +2253,9 @@ println(toString(hasRoute))
 
 ## Стандартная библиотека
 
-Минимальная стандартная библиотека доступна без импорта. Типы `Result<T, E>`,
-`NullOr<T>`, `UndefOr<T>`, `Nullish<T>` и конструкторы `OK`/`Error` также доступны
-глобально без импорта:
+Минимальная стандартная библиотека доступна без импорта. Типы `NullOr<T>`,
+`UndefOr<T>`, `Nullish<T>`, `Fault`, `FaultInfo` и стандартные типы системных
+отказов также доступны глобально без импорта:
 
 | Функция                | Результат | Назначение                                   |
 |------------------------|-----------|----------------------------------------------|
@@ -1979,7 +2268,7 @@ println("Answer: " + toString(answer))
 ```
 
 В JavaScript `println` преобразуется в `console.log`, а `toString` — в `String`.
-Встроенные функции и конструкторы `OK`/`Error` нельзя переобъявить.
+Встроенные функции и типы системных отказов нельзя переобъявить.
 
 ## Компиляция в JavaScript
 
@@ -1999,7 +2288,9 @@ println("Answer: " + toString(answer))
 | единичный вариант `enum`        | общий неизменяемый объект                |
 | `match` по `enum`               | `switch` по служебному полю `$tag`       |
 | `match` по значениям            | цепочка `if`/`else if` и `===`           |
-| оператор `?`                    | проверка `Result` и ранний `return`      |
+| `raise`                         | выброс `LynxFailure` канала `Domain`     |
+| `try expression`                | значение или ранний выброс ошибки        |
+| `do`/`catch`/`finally`          | `try`/`catch`/`finally` и выбор канала   |
 | `println`, `toString`           | `console.log`, `String`                  |
 
 Например, программа:
@@ -2219,9 +2510,9 @@ private fun validate() { ... }
 следует за основным типом.
 
 Автоматически доступны только объявления из core и языковые intrinsics: `println`,
-`toString`, `Result`, `OK`, `Error`, `NullOr`, `UndefOr`, `Nullish`, `metadataOf`,
-`TypeInfo`, `ContractInfo`, `ExtensionInfo`, `FieldInfo` и `MethodInfo`. Другие пакеты не
-добавляют имена в глобальную область.
+`toString`, `NullOr`, `UndefOr`, `Nullish`, `Fault`, `FaultInfo`, стандартные типы
+системных отказов, `metadataOf`, `TypeInfo`, `ContractInfo`, `ExtensionInfo`,
+`FieldInfo` и `MethodInfo`. Другие пакеты не добавляют имена в глобальную область.
 
 Циклы импортов запрещены. Каждый загруженный JavaScript-модуль выполняется
 средой ES modules не более одного раза, зависимости загружаются перед модулем,
@@ -2305,6 +2596,8 @@ JavaScript не генерируется, если программа содер
 Следующие возможности могут встречаться в проектных обсуждениях или быть
 зарезервированы синтаксисом, но **не поддерживаются текущим компилятором**:
 
+- новая модель ошибок: `error`, `throws`, `raise`, префиксный `try`, `do`, `catch`,
+  `catch fault`, `finally` и нормализация исключений JS-библиотек;
 - внешние зависимости через манифест, wildcard-импорты и видимость `internal`;
 - оператор `switch` и `fallthrough`;
 - сужение изменяемых `var`, полей и элементов массивов;
