@@ -26,7 +26,7 @@ Lynx — статически типизированный язык, компи�
 - Rust edition 2024; рекомендуется Rust 1.85 или новее.
 - Cargo используется для сборки, тестов, форматирования и Clippy.
 - Внешних Rust-зависимостей сейчас нет.
-- Пакет в `Cargo.toml` называется `lunx-rs`, исполняемый файл — `lynxc`.
+- Пакет в `../Cargo.toml` называется `lunx-rs`, исполняемый файл — `lynxc`.
 - Это binary crate: библиотечная цель и `src/lib.rs` отсутствуют.
 - Node.js нужен только для запуска и проверки сгенерированного JavaScript.
 
@@ -49,24 +49,24 @@ cargo build --release
 
 | Путь | Ответственность |
 |------|-----------------|
-| `src/main.rs` | CLI, чтение файла или stdin, запись результата, коды завершения |
-| `src/compiler.rs` | Общий конвейер `transpile` и все тесты компилятора |
-| `src/compiler/lexer.rs` | Преобразование исходного текста в токены |
-| `src/compiler/ast.rs` | Типы, выражения, инструкции, параметры и образцы |
-| `src/compiler/parser.rs` | Построение AST из токенов |
-| `src/compiler/project.rs` | Загрузка файлов, граф пакетов, видимость и разрешение имён |
-| `src/compiler/checker.rs` | Имена, области видимости, типы, инициализация, ошибки `throws` |
-| `src/compiler/env.rs` | Встроенная схема `core.Env` и варианты `EnvError` |
-| `src/compiler/metadata.rs` | Нормализованные значения метаданных и `MetadataTable` |
-| `src/compiler/reflection.rs` | Имена встроенных типов reflection-дескрипторов |
-| `src/compiler/generator.rs` | Преобразование проверенного AST в JavaScript |
-| `src/compiler/error.rs` | Хранение и форматирование ошибки компиляции |
+| `../src/main.rs` | CLI, чтение файла или stdin, запись результата, коды завершения |
+| `../src/compiler.rs` | Общий конвейер `transpile` и все тесты компилятора |
+| `../src/compiler/lexer.rs` | Преобразование исходного текста в токены |
+| `../src/compiler/ast.rs` | Типы, выражения, инструкции, параметры и образцы |
+| `../src/compiler/parser.rs` | Построение AST из токенов |
+| `../src/compiler/project.rs` | Загрузка файлов, граф пакетов, видимость и разрешение имён |
+| `../src/compiler/checker.rs` | Имена, области видимости, типы, инициализация, ошибки `throws` |
+| `../src/compiler/env.rs` | Встроенная схема `core.Env` и варианты `EnvError` |
+| `../src/compiler/metadata.rs` | Нормализованные значения метаданных и `MetadataTable` |
+| `../src/compiler/reflection.rs` | Имена встроенных типов reflection-дескрипторов |
+| `../src/compiler/generator.rs` | Преобразование проверенного AST в JavaScript |
+| `../src/compiler/error.rs` | Хранение и форматирование ошибки компиляции |
 | `test.lynx` | Большой ручной пример возможностей языка |
 | `README.md` | Пользовательская документация |
 
 ## 4. Конвейер компиляции
 
-Точка входа — `transpile` в `src/compiler.rs`:
+Точка входа — `transpile` в `../src/compiler.rs`:
 
 ```rust
 pub fn transpile(source: &str) -> Result<String, CompileError> {
@@ -110,7 +110,7 @@ pub fn transpile(source: &str) -> Result<String, CompileError> {
 
 ### 4.1. Многофайловый проект
 
-`transpile_project` в `src/compiler.rs` вызывает `project::load_project`.
+`transpile_project` в `../src/compiler.rs` вызывает `project::load_project`.
 `Loader` определяет корень исходников по пакету входного файла, загружает его
 пакет и импортированные пакеты, читает каждый файл один раз и строит граф
 импортов. Циклы запрещаются. Путь пакета должен совпадать с каталогами от
@@ -156,7 +156,7 @@ CLI записывает одиночный модуль в stdout или `.js`-
 
 ### 5.1. Основные узлы
 
-`src/compiler/ast.rs` содержит:
+`../src/compiler/ast.rs` содержит:
 
 - `Type` — модель типов;
 - `Expr` и `ExprKind` — выражения;
@@ -235,7 +235,7 @@ pub(crate) enum Type {
 
 ## 6. Лексер
 
-Файл: `src/compiler/lexer.rs`.
+Файл: `../src/compiler/lexer.rs`.
 
 ### Модель токена
 
@@ -272,7 +272,7 @@ escape-последовательностей: генератор использ
 
 ## 7. Парсер
 
-Файл: `src/compiler/parser.rs`.
+Файл: `../src/compiler/parser.rs`.
 
 ### Основные вспомогательные методы
 
@@ -344,7 +344,7 @@ User(name = "Lynx")           // аргумент init
 
 ## 8. Checker
 
-Файл: `src/compiler/checker.rs`.
+Файл: `../src/compiler/checker.rs`.
 
 ### 8.1. Предварительная регистрация объявлений
 
@@ -616,7 +616,7 @@ Reflection использует отдельные узлы `ExprKind::MetadataO
 
 ## 9. Генератор JavaScript
 
-Файл: `src/compiler/generator.rs`.
+Файл: `../src/compiler/generator.rs`.
 
 ### 9.1. Контекст и вывод
 
@@ -658,7 +658,7 @@ Reflection использует отдельные узлы `ExprKind::MetadataO
 `type_parameters` методов, функций расширения, лямбд и функциональных типов полностью
 стираются. Для них не создаются дополнительные аргументы, объекты, обёртки или
 runtime-проверки. Точный вывод для всех трёх форм зафиксирован golden-тестами в
-`src/compiler.rs`.
+`../src/compiler.rs`.
 
 IIFE у `match` необходима потому, что `match` является выражением, а выбранная
 ветвь должна вернуть значение наружу.
@@ -751,7 +751,7 @@ JavaScript применяет значение по умолчанию при `u
 
 ## 10. Диагностика
 
-`CompileError` в `src/compiler/error.rs` хранит сообщение, строку и столбец.
+`CompileError` в `../src/compiler/error.rs` хранит сообщение, строку и столбец.
 `render` добавляет имя файла, исходную строку и указатель `^`.
 
 Используйте:
@@ -774,7 +774,7 @@ CompileError::new("понятное сообщение", line, column)
 
 ## 11. CLI
 
-`src/main.rs` поддерживает:
+`../src/main.rs` поддерживает:
 
 ```text
 lynxc [-check] [-o <file>] [-version] <file.lynx|->
@@ -853,7 +853,7 @@ README и тесты CLI, если они появятся. Сейчас осн�
 
 ## 13. Тестирование
 
-Интеграционные тесты компилятора находятся в `src/compiler.rs` и используют реальный
+Интеграционные тесты компилятора находятся в `../src/compiler.rs` и используют реальный
 конвейер `transpile`. Unit-тесты модели AST и парсера находятся в `src/compiler/ast.rs`
 и `src/compiler/parser.rs`; последние проверяют построенное AST и диагностику без
 семантического анализа. Тесты resolver в `src/compiler/project.rs` вызывают

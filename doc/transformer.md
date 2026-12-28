@@ -209,7 +209,7 @@ builder'ы. В первой версии — строки (модель KSP):
    чекере без среды исполнения.
 2. **Реализация `record`** по `roadmap.md` (независимая работа).
 3. **Дескрипторная модель**: `TypeDecl`/`RecordDecl`/`TypeRef`/`FieldDecl` как
-   compile-time надмножество runtime reflection (`src/compiler/reflection.rs`).
+   compile-time надмножество runtime reflection (`../src/compiler/reflection.rs`).
 4. **Transformer'ы поверх metadata**: два вида, Node-мост, синтетические
    позиции, `Context`-диагностика, манглинг имён.
 5. **Квазицитирование** (`quote`/unquote) как типобезопасная альтернатива

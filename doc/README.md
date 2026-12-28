@@ -2636,15 +2636,15 @@ cargo clippy
 
 | Путь                        | Назначение                                    |
 |-----------------------------|-----------------------------------------------|
-| `src/main.rs`               | Аргументы командной строки, ввод и вывод      |
-| `src/compiler.rs`           | Конвейер компиляции и интеграционные тесты    |
-| `src/compiler/lexer.rs`     | Лексический анализ                            |
-| `src/compiler/parser.rs`    | Разбор синтаксиса                             |
-| `src/compiler/ast.rs`       | Представление программы и типов               |
-| `src/compiler/checker.rs`   | Проверка типов и семантики                    |
-| `src/compiler/metadata.rs`  | Нормализованные значения и таблица метаданных |
-| `src/compiler/env.rs`       | Встроенные определения Env и `EnvError`       |
-| `src/compiler/generator.rs` | Генерация JavaScript                          |
-| `src/compiler/error.rs`     | Диагностика ошибок                            |
+| `../src/main.rs`               | Аргументы командной строки, ввод и вывод      |
+| `../src/compiler.rs`           | Конвейер компиляции и интеграционные тесты    |
+| `../src/compiler/lexer.rs`     | Лексический анализ                            |
+| `../src/compiler/parser.rs`    | Разбор синтаксиса                             |
+| `../src/compiler/ast.rs`       | Представление программы и типов               |
+| `../src/compiler/checker.rs`   | Проверка типов и семантики                    |
+| `../src/compiler/metadata.rs`  | Нормализованные значения и таблица метаданных |
+| `../src/compiler/env.rs`       | Встроенные определения Env и `EnvError`       |
+| `../src/compiler/generator.rs` | Генерация JavaScript                          |
+| `../src/compiler/error.rs`     | Диагностика ошибок                            |
 | `test.lynx`                 | Расширенный пример возможностей языка         |
 | `roadmap.md`                | План и статус разработки                      |
