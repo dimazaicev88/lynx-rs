@@ -238,7 +238,7 @@ personDecoder =
 ```lynx
 @Checked
 @JsImport(module = "client", name = "getUser")
-external fun getUser(id: String): Promise<User | Null>
+external fun getUser(id: String): Promise<User | Null, Nothing>
 ```
 
 Проверка должна сообщать точный путь:
@@ -283,3 +283,8 @@ Ports имеет смысл предложить как отдельный вы�
 7. **Из Kotlin/JS:** генерация `.d.ts` для экспортируемого Lynx API.
 
 В результате Lynx может оставаться близким к JavaScript по представлению значений, но иметь более строгие правила, чем TypeScript, и меньше скрытых преобразований, чем Kotlin/JS или Dart.
+
+
+В принятое ядро дополнительно входят `Unit`, `Nothing`, type-псевдонимы,
+`ReadonlyArray<out T>` и `Promise<T, E>`: они связывают перечисленные выше идеи
+в единую систему типов.

@@ -1,8 +1,9 @@
 # Стандартная библиотека Lynx: Web API
 
-> **Статус:** проектное предложение, не описание уже реализованной функциональности.
-> Синтаксис `external`, `@JsBuiltin`, `@JsName`, `@JsConstructor`, `@JsRecord`
-> и операции `async`/`await` ниже предлагаются для реализации отдельными этапами.
+> **Статус:** целевой дизайн стандартной библиотеки, не описание уже реализованной
+> функциональности. Используются union-типы, `Unit`, `Promise<T, E>`, structural
+> `external record`, optional external-параметры и `@Checked external`.
+> Реализация выполняется по этапам из `roadmap.md`.
 
 ## 1. Цели
 
@@ -42,8 +43,8 @@ external contract Response {
     statusText: String
     url: String
 
-    fun text(): Promise<String>
-    fun json(): Promise<Unknown>
+    fun text(): Promise<String, JsError>
+    fun json(): Promise<Unknown, JsError>
     fun clone(): Response
 }
 ```
@@ -65,7 +66,7 @@ external contract Response {
 @JsConstructor
 external fun newRequest(
     input: String,
-    init: UndefOr<RequestInit>
+    init?: RequestInit
 ): Request throws { JsError }
 ```
 
@@ -91,7 +92,7 @@ external fun newDateFromString(value: String): Date
 
 Все три функции генерируют вызов `new Date(...)` с соответствующими аргументами.
 `@JsName` для этого не требуется. Необязательные аргументы представляются через
-`UndefOr<T>` или `Nullish<T>`, если JavaScript допускает также `null`.
+`param?: T`. Если JavaScript допускает также `null`, используется `param?: T | Null`.
 
 Вызов конструктора без `new` и его статические свойства и методы описываются
 отдельными external-объявлениями. Этот подход одинаково подходит для конструкторов
@@ -103,8 +104,8 @@ external fun newDateFromString(value: String): Date
 @JsBuiltin("fetch")
 external fun fetch(
     input: String,
-    init: UndefOr<RequestInit>
-): Promise<Response> throws { JsError }
+    init?: RequestInit
+): Promise<Response, JsError>
 
 @JsBuiltin("document")
 external val document: Document
@@ -153,12 +154,11 @@ JavaScript не попадают.
 
 ### 3.2. Plain JavaScript-объекты
 
-Обычный `class` всегда генерирует JavaScript-класс, поэтому его нельзя напрямую использовать
-для `RequestInit` и других JS-словарей. Предлагается маркер:
+Обычный `class` всегда генерирует JavaScript-класс, поэтому для `RequestInit` и
+других JS-словарей используется structural `external record`:
 
 ```lynx
-@JsRecord
-record RequestInit {
+external record RequestInit {
     method: String = "GET"
     headers?: Headers
     body?: String
@@ -177,79 +177,71 @@ const init = { method: "POST", body: "data" };
 ```
 
 Пропущенное optional-поле `field?: T` не включает свойство в объект. Явный
-JavaScript `null` выражается nullable-полем `field: NullOr<T>`; поле, допускающее
-оба отсутствующих значения, имеет тип `Nullish<T>`.
+JavaScript `null` выражается полем `field: T | Null`; обязательное поле, допускающее
+`undefined`, имеет тип `field: T | Undefined`. Присваивание `undefined` сохраняет
+ключ, а `delete object.field` удаляет изменяемое optional-поле. Наличие ключа
+проверяется через `"field" in object`.
 
-`@JsRecord`-тип не может иметь `init`, методы или наследование классов. Компилятор должен
-проверить, что каждое поле имеет допустимый external-тип.
+`external record` не может иметь `init`, методы или наследование классов. Компилятор
+проверяет тип каждого поля и структурную совместимость. `is ExternalRecord` запрещено;
+для runtime-проверки используется `@Checked external` или явный декодер.
 
 ### 3.3. Отсутствующие значения в external-объявлениях
 
-Для external-значений используются три generic enum:
+`null` и `undefined` являются непосредственными значениями Lynx:
 
 ```lynx
-enum NullOr<T> {
-    Null,
-    Value(T),
-}
-
-enum UndefOr<T> {
-    Undef,
-    Value(T),
-}
-
-enum Nullish<T> {
-    Undef,
-    Null,
-    Value(T),
-}
+String | Null
+String | Undefined
+String | Null | Undefined
 ```
 
-`NullOr<T>` представляет значение или JavaScript `null`, `UndefOr<T>` —
-значение или JavaScript `undefined`, а `Nullish<T>` — все три случая. На границе с
-JavaScript `Value(value)` передаёт само значение, `Null` преобразуется в `null`, а
-`Undef` — в `undefined`.
-
-Например, optional-аргумент описывается обязательным параметром
-`UndefOr<RequestInit>`:
+Они передаются на любой глубине external-типа без преобразования: в параметрах,
+результатах, полях, массивах, callbacks и Promise. Optional-аргумент описывается так же,
+как в обычной функции:
 
 ```lynx
-val empty: UndefOr<RequestInit> = Undef
-val init = UndefOr.Value(RequestInit {
-    method: "POST",
-    body: "data",
-})
+external fun fetch(input: String, init?: RequestInit): Promise<Response, JsError>
+
+fetch("https://example.com")
+fetch("https://example.com", undefined)
+fetch("https://example.com", RequestInit { method: "POST" })
 ```
 
-External-адаптер получает уже развёрнутое значение: либо `undefined`, либо содержимое
-`Value`. `undefined` сам по себе не является ошибкой и не требует `throws`. Проверяемые
-ошибки объявляются только для реальных исключений JavaScript, например недопустимого
-сочетания параметров конструктора `Request`.
+Пропущенный хвостовой аргумент сокращает арность JS-вызова. Явный `undefined`
+передаётся как значение. `undefined` сам по себе не является ошибкой и не требует
+`throws`. Проверяемые ошибки объявляются для ожидаемых исключений JavaScript и Promise
+rejection, например недопустимого сочетания параметров конструктора `Request`.
 
 ### 3.4. Promise и async/await
 
-`Promise<T>` является встроенным external-контрактом:
+`Promise<T, E = Nothing>` является встроенным external-контрактом:
 
 ```lynx
-external contract Promise<T> {}
+external contract Promise<T, E = Nothing> {}
 ```
 
-Низкоуровневые `then` и `catch` в первой версии безопасного API не требуются. Вместо них
-предлагается compiler-intrinsic `await`:
+Параметр `E` описывает ожидаемую ошибку rejection и сохраняется при передаче Promise
+как значения. Системный `Fault` возможен независимо от него. Низкоуровневые `then` и
+`catch` в первой версии безопасного API не требуются. Используется compiler-intrinsic
+`await` и префиксный `try`:
 
 ```lynx
 async fun load(): String throws { JsError } {
-    val response = await fetch("https://example.com", Undef)?
-    return await response.text()?
+    val response = try await fetch("https://example.com")
+    return try await response.text()
 }
+
+val loader: () -> Promise<String, JsError> = load
 ```
 
 Правила:
 
-- `await Promise<T>` возвращает `T`;
-- rejected Promise преобразуется в указанную проверяемую ошибку;
-- `?` распространяет её по обычным правилам Lynx;
-- `async fun`: `T` преобразуется в JavaScript `Promise<T>`;
+- `await Promise<T, E>` возвращает `T` и добавляет `E` к проверяемым ошибкам контекста;
+- rejected Promise преобразуется в указанную проверяемую ошибку либо сохраняет `Fault`;
+- `try await` распространяет пользовательскую ошибку по обычным правилам Lynx;
+- `async fun` с результатом `T` и `throws { E }` возвращает `Promise<T, E>`;
+- в `.d.ts` параметр `E` стирается;
 - `async`/`await` не реализуются как обычные функции стандартной библиотеки.
 
 До появления async/await первый этап библиотеки ограничивается синхронными API.
@@ -261,16 +253,18 @@ async fun load(): String throws { JsError } {
 | `number` | `Number` | Integer-ограничения указываются в документации функции |
 | `string` | `String` | UTF-16, как в JavaScript |
 | `boolean` | `Boolean` | Без неявных преобразований |
-| `null` | `NullOr<T>` | `Null` обозначает `null`, `Value(value)` передаёт значение |
-| `undefined` | `UndefOr<T>` | `Undef` обозначает `undefined`, `Value(value)` передаёт значение |
-| `null` или `undefined` | `Nullish<T>` | Сохраняются все три состояния |
-| optional argument | `UndefOr<T>` | Параметр обязателен; `Undef` становится `undefined` |
+| `null` | `T | Null` | Непосредственное значение `null` |
+| `undefined` | `T | Undefined` | Непосредственное значение `undefined` |
+| `null` или `undefined` | `T | Null | Undefined` | Сохраняются все три состояния |
+| optional argument | `param?: T` | Аргумент можно опустить; внутри `T | Undefined` |
 | `Array<T>` | `Array<T>` | Изменяемый JS-массив; копирование указывается отдельно |
-| plain object | `@JsRecord record` | Не Lynx-класс |
+| read-only Array | `ReadonlyArray<out T>` | Ковариантное чтение без записи |
+| plain object | `external record` | Структурный стираемый тип, не Lynx-класс |
 | object with methods | `external contract` | Без генерации класса |
 | `ArrayBuffer` | `ArrayBuffer` | Отдельный external-контракт |
 | `Uint8Array` | `Uint8Array` | Не `Array<Number>` |
-| `Promise<T>` | `Promise<T>` | Используется через `await` |
+| `Promise<T>` | `Promise<T, E>` | `await` сохраняет тип ошибки `E` |
+| функция без результата | `() -> Unit` | JavaScript `undefined`; `.d.ts` использует `void` |
 | arbitrary value | `Unknown` | Требует сужения перед использованием |
 | dynamic escape hatch | `Any` | Только когда статическое описание невозможно |
 
@@ -305,22 +299,28 @@ URLSearchParams.delete    → searchParams.remove(name)
 record JsErrorInfo {
     name: String
     message: String
+    stack: String | Undefined
     cause: Unknown
 }
 
-enum JsError {
+error JsError {
     Exception(JsErrorInfo),
 }
 ```
 
-External-функция с `throws` обязана иметь зарегистрированный преобразователь ошибок.
-Вызов, который может бросить JS-исключение, оборачивается адаптером. Нельзя неявно
-превращать все исключения в `Unknown` или `Any`.
+External-функция с `throws` или `Promise<T, E>` обязана иметь зарегистрированный
+преобразователь ожидаемых ошибок. Произвольные системные исключения остаются `Fault`
+и сохраняют исходное `cause`. Нельзя неявно превращать все исключения в `Unknown`,
+`Any` или предметную `JsError`.
+
+`@Checked external` отвечает за проверку значений, а `@MapErrors` — за преобразование
+ошибок. Это независимые аннотации.
 
 ### 5.2. Ошибки Promise
 
-`await` переводит rejection в `JsError` или в более конкретную ошибку, указанную
-сигнатурой external-функции. Преобразование не должно терять исходное значение `cause`.
+`await` переводит rejection в `E` из `Promise<T, E>` либо в системный `Fault`.
+Преобразование не должно терять исходное значение `cause` и не должно повторно
+оборачивать уже нормализованную ошибку.
 
 ### 5.3. HTTP-статусы
 
@@ -332,10 +332,8 @@ HTTP 404 и 500 не являются исключениями Fetch. Прове
 ```text
 std/
   core/
-    Error.lynx
-    NullOr.lynx
-    UndefOr.lynx
-    Nullish.lynx
+    Errors.lynx
+    Types.lynx
     Promise.lynx
     Bytes.lynx
     Text.lynx
@@ -368,7 +366,7 @@ import std.web.timers.{setTimeout, clearTimeout}
 ```lynx
 external contract ArrayBuffer {
     byteLength: Number
-    fun slice(start: Number, end: UndefOr<Number>): ArrayBuffer
+    fun slice(start: Number, end?: Number): ArrayBuffer
 }
 
 external contract Uint8Array {
@@ -377,9 +375,9 @@ external contract Uint8Array {
     byteOffset: Number
     length: Number
 
-    fun getAt(index: Number): UndefOr<Number>
+    fun getAt(index: Number): Number | Undefined
     fun setAt(index: Number, value: Number)
-    fun subarray(start: Number, end: UndefOr<Number>): Uint8Array
+    fun subarray(start: Number, end?: Number): Uint8Array
 }
 
 external fun newUint8Array(length: Number): Uint8Array throws { JsError }
@@ -387,7 +385,7 @@ external fun uint8ArrayFrom(values: Number...): Uint8Array
 ```
 
 Методы `getAt`/`setAt` используются вместо перегрузки оператора индексирования для
-external-контрактов. Выход за границы возвращает `UndefOr.Undef`.
+external-контрактов. Выход за границы возвращает `undefined`.
 
 ### 7.2. Текст
 
@@ -401,7 +399,7 @@ external contract TextDecoder {
 }
 
 external fun newTextEncoder(): TextEncoder
-external fun newTextDecoder(encoding: UndefOr<String>): TextDecoder throws { JsError }
+external fun newTextDecoder(encoding?: String): TextDecoder throws { JsError }
 ```
 
 ## 8. Fetch API
@@ -410,17 +408,16 @@ external fun newTextDecoder(encoding: UndefOr<String>): TextDecoder throws { JsE
 
 ```lynx
 external contract Headers {
-    fun append(name: String, value: String): Void
-    fun get(name: String): NullOr<String>
+    fun append(name: String, value: String): Unit
+    fun get(name: String): String | Null
     fun has(name: String): Boolean
-    fun set(name: String, value: String): Void
+    fun set(name: String, value: String): Unit
     @JsName("delete")
-    fun remove(name: String): Void
+    fun remove(name: String): Unit
     fun entries(): Array<HeaderEntry>
 }
 
-@JsRecord
-record HeaderEntry {
+external record HeaderEntry {
     name: String
     value: String
 }
@@ -434,8 +431,7 @@ external fun newHeaders(): Headers
 ### 8.2. Request и Response
 
 ```lynx
-@JsRecord
-record RequestInit {
+external record RequestInit {
     method: String = "GET"
     headers?: Headers
     body?: String
@@ -449,10 +445,10 @@ external contract Request {
     bodyUsed: Boolean
 
     fun clone(): Request
-    fun text(): Promise<String>
-    fun json(): Promise<Unknown>
-    fun arrayBuffer(): Promise<ArrayBuffer>
-    fun bytes(): Promise<Uint8Array>
+    fun text(): Promise<String, JsError>
+    fun json(): Promise<Unknown, JsError>
+    fun arrayBuffer(): Promise<ArrayBuffer, JsError>
+    fun bytes(): Promise<Uint8Array, JsError>
 }
 
 external contract Response {
@@ -464,10 +460,10 @@ external contract Response {
     bodyUsed: Boolean
 
     fun clone(): Response
-    fun text(): Promise<String>
-    fun json(): Promise<Unknown>
-    fun arrayBuffer(): Promise<ArrayBuffer>
-    fun bytes(): Promise<Uint8Array>
+    fun text(): Promise<String, JsError>
+    fun json(): Promise<Unknown, JsError>
+    fun arrayBuffer(): Promise<ArrayBuffer, JsError>
+    fun bytes(): Promise<Uint8Array, JsError>
 }
 ```
 
@@ -479,23 +475,23 @@ external contract Response {
 ```lynx
 external fun fetch(
     input: String,
-    init: UndefOr<RequestInit>
-): Promise<Response> throws { JsError }
+    init?: RequestInit
+): Promise<Response, JsError>
 
 external fun fetchRequest(
     request: Request
-): Promise<Response> throws { JsError }
+): Promise<Response, JsError>
 ```
 
 Пример:
 
 ```lynx
 async fun loadText(url: String): String throws { JsError } {
-    val response = await fetch(url, Undef)?
+    val response = try await fetch(url)
     if !response.ok {
         return "HTTP " + toString(response.status)
     }
-    return await response.text()?
+    return try await response.text()
 }
 ```
 
@@ -506,13 +502,13 @@ streaming-body добавляются отдельными типизирова�
 
 ```lynx
 external contract URLSearchParams {
-    fun append(name: String, value: String): Void
-    fun get(name: String): NullOr<String>
+    fun append(name: String, value: String): Unit
+    fun get(name: String): String | Null
     fun getAll(name: String): Array<String>
     fun has(name: String): Boolean
-    fun set(name: String, value: String): Void
+    fun set(name: String, value: String): Unit
     @JsName("delete")
-    fun remove(name: String): Void
+    fun remove(name: String): Unit
     fun toString(): String
 }
 
@@ -528,8 +524,8 @@ external contract URL {
     fun toString(): String
 }
 
-external fun newUrl(value: String, base: UndefOr<String>): URL throws { JsError }
-external fun newUrlSearchParams(value: UndefOr<String>): URLSearchParams
+external fun newUrl(value: String, base?: String): URL throws { JsError }
+external fun newUrlSearchParams(value?: String): URLSearchParams
 ```
 
 В первой версии свойства read-only. Изменение URL добавляется после отдельной фиксации
@@ -546,7 +542,7 @@ external contract AbortSignal : EventTarget {
 
 external contract AbortController {
     signal: AbortSignal
-    fun abort(reason: UndefOr<Unknown>): Void
+    fun abort(reason?: Unknown): Unit
 }
 
 external fun newAbortController(): AbortController
@@ -560,16 +556,16 @@ external fun newAbortController(): AbortController
 ```lynx
 external contract Event {
     type: String
-    target: NullOr<EventTarget>
+    target: EventTarget | Null
     defaultPrevented: Boolean
 
-    fun preventDefault(): Void
-    fun stopPropagation(): Void
+    fun preventDefault(): Unit
+    fun stopPropagation(): Unit
 }
 
 external contract EventTarget {
-    fun addEventListener(kind: String, listener: (Event) -> Void): Void
-    fun removeEventListener(kind: String, listener: (Event) -> Void): Void
+    fun addEventListener(kind: String, listener: (Event) -> Unit): Unit
+    fun removeEventListener(kind: String, listener: (Event) -> Unit): Unit
     fun dispatchEvent(event: Event): Boolean
 }
 ```
@@ -601,8 +597,8 @@ external contract KeyboardEvent : Event {
 ```lynx
 external contract Node : EventTarget {
     nodeName: String
-    textContent: NullOr<String>
-    parentNode: NullOr<Node>
+    textContent: String | Null
+    parentNode: Node | Null
 
     fun appendChild(child: Node): Node
     fun removeChild(child: Node): Node throws { JsError }
@@ -613,10 +609,10 @@ external contract Element : Node {
     id: String
     className: String
 
-    fun getAttribute(name: String): NullOr<String>
+    fun getAttribute(name: String): String | Null
     fun setAttribute(name: String, value: String) throws { JsError }
-    fun removeAttribute(name: String): Void
-    fun querySelector(selector: String): NullOr<Element>
+    fun removeAttribute(name: String): Unit
+    fun querySelector(selector: String): Element | Null
     fun querySelectorAll(selector: String): Array<Element>
 }
 
@@ -632,11 +628,11 @@ external contract HTMLElement : Element {
 external contract Document : Node {
     title: String
     documentElement: HTMLElement
-    body: NullOr<HTMLElement>
+    body: HTMLElement | Null
 
-    fun getElementById(id: String): NullOr<HTMLElement>
+    fun getElementById(id: String): HTMLElement | Null
     fun createElement(tagName: String): HTMLElement throws { JsError }
-    fun querySelector(selector: String): NullOr<Element>
+    fun querySelector(selector: String): Element | Null
     fun querySelectorAll(selector: String): Array<Element>
 }
 
@@ -667,10 +663,10 @@ external-контрактов не вводится: runtime-проверка д
 ## 13. Таймеры
 
 ```lynx
-external fun setTimeout(callback: () -> Void, delayMs: Number): Number
-external fun clearTimeout(id: Number): Void
-external fun setInterval(callback: () -> Void, delayMs: Number): Number
-external fun clearInterval(id: Number): Void
+external fun setTimeout(callback: () -> Unit, delayMs: Number): Number
+external fun clearTimeout(id: Number): Unit
+external fun setInterval(callback: () -> Unit, delayMs: Number): Number
+external fun clearInterval(id: Number): Unit
 ```
 
 Идентификаторы таймеров имеют тип `Number`, как в браузерном Web API. Время указывается в
@@ -681,30 +677,29 @@ external fun clearInterval(id: Number): Void
 Этот раздел входит в более поздний этап и не блокирует базовый Fetch API.
 
 ```lynx
-@JsRecord
-record StreamChunk {
+external record StreamChunk {
     done: Boolean
-    value: UndefOr<Uint8Array> = Undef
+    value: Uint8Array | Undefined = undefined
 }
 
 external contract ReadableStreamDefaultReader {
-    fun read(): Promise<StreamChunk> throws { JsError }
-    fun cancel(reason: UndefOr<Unknown>): Promise<Void> throws { JsError }
-    fun releaseLock(): Void
+    fun read(): Promise<StreamChunk, JsError>
+    fun cancel(reason?: Unknown): Promise<Unit, JsError>
+    fun releaseLock(): Unit
 }
 
 external contract ReadableStream {
     locked: Boolean
     fun getReader(): ReadableStreamDefaultReader
-    fun cancel(reason: UndefOr<Unknown>): Promise<Void> throws { JsError }
-    fun pipeTo(destination: WritableStream): Promise<Void> throws { JsError }
+    fun cancel(reason?: Unknown): Promise<Unit, JsError>
+    fun pipeTo(destination: WritableStream): Promise<Unit, JsError>
 }
 
 external contract WritableStreamDefaultWriter {
-    fun write(chunk: Uint8Array): Promise<Void> throws { JsError }
-    fun close(): Promise<Void> throws { JsError }
-    fun abort(reason: UndefOr<Unknown>): Promise<Void> throws { JsError }
-    fun releaseLock(): Void
+    fun write(chunk: Uint8Array): Promise<Unit, JsError>
+    fun close(): Promise<Unit, JsError>
+    fun abort(reason?: Unknown): Promise<Unit, JsError>
+    fun releaseLock(): Unit
 }
 
 external contract WritableStream {
@@ -724,8 +719,8 @@ external contract WritableStream {
 import std.web.fetch
 
 async fun load(url: String): String throws { JsError } {
-    val response = await fetch(url, Undef)?
-    return await response.text()?
+    val response = try await fetch(url)
+    return try await response.text()
 }
 ```
 
@@ -735,7 +730,7 @@ async fun load(url: String): String throws { JsError } {
 import { fetch as $std_fetch } from "std/web/fetch.js";
 
 async function load(url) {
-    const response = await $std_fetch(url, undefined);
+    const response = await $std_fetch(url);
     return await response.text();
 }
 ```
@@ -778,7 +773,7 @@ bindings не включаются.
 - проверка допустимых external-типов;
 - `null`/`undefined`, defaults и optional-поля;
 - отсутствие классов для external-контрактов;
-- plain objects для `@JsRecord`;
+- structural plain objects для `external record`;
 - отсутствие неиспользуемых bindings;
 - ошибки для недоступных API.
 
@@ -798,17 +793,17 @@ bindings не включаются.
 ### Этап 1. Минимальный interop
 
 - `external contract`, `external fun`, `external val`;
-- `@JsBuiltin`, `@JsName`, `@JsConstructor`, `@JsRecord`;
+- `@JsBuiltin`, `@JsName`, `@JsConstructor`;
 - runtime-ссылки и ES-импорты;
-- базовые ошибки JavaScript;
-- `NullOr<T>`, `UndefOr<T>`, `Nullish<T>` и их преобразование на
-  границе с JavaScript;
+- базовые ошибки JavaScript и `Fault`;
+- `null`, `undefined`, union-типы и optional external-параметры;
+- structural `external record` и `@Checked external`;
 - `ArrayBuffer`, `Uint8Array`, TextEncoder/TextDecoder;
 - URL и синхронная база DOM.
 
 ### Этап 2. Async и Fetch
 
-- `Promise<T>`, `async`/`await`;
+- `Promise<T, E>`, `async`/`await` и префиксный `try`;
 - optional-поля `field?: T` для JS-словарей;
 - преобразование rejection в проверяемые ошибки;
 - Headers, Request, Response и fetch;

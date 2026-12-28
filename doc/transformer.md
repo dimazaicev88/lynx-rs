@@ -95,7 +95,7 @@ transformer'у на каждый target.
 
 - имя, каноническое имя, видимость;
 - generic-параметры с ограничениями;
-- поля: имя, `TypeRef` (qualifiedName, аргументы, nullable), мутабельность,
+- поля: имя, `TypeRef` (qualifiedName, аргументы и компоненты union), мутабельность,
   `hasDefault` + константное значение default (defaults record — закрытые
   константы, `roadmap.md:558-560`), optional-признак;
 - metadata-значения.

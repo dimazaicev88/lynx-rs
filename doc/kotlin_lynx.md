@@ -185,7 +185,7 @@ Kotlin `suspend` и JavaScript Promise — разные абстракции. Д
 **Что учесть в Lynx:**
 
 - `async fun` должен непосредственно соответствовать JavaScript async function;
-- результат должен быть обычным `Promise<T>`;
+- результат должен быть обычным JavaScript Promise с внутренним типом `Promise<T, E>`;
 - `await` должен использовать нативную Promise-семантику;
 - не требуется отдельная корутинная модель для JS target;
 - async callback должен объявляться как `async`-функция или функция, возвращающая Promise;
@@ -240,7 +240,7 @@ external fun connect(
 
 В первую очередь стоит принять следующие решения:
 
-1. Единое нативное представление `Array<T>`, `Promise<T>` и plain object.
+1. Единое нативное представление `Array<T>`, `Promise<T, E>` и plain object.
 2. Раздельные типы `T | Null` и `T | Undefined`.
 3. Встроенные typed external records без отдельного плагина.
 4. Явный `@Checked external` для недоверенных данных.

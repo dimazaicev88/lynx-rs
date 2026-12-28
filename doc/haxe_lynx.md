@@ -139,7 +139,7 @@ external class Client
 external val client: ClientModule
 ```
 
-Dynamic import должен возвращать типизированный `Promise<Module>`, а не всегда `Promise<Any>`.
+Dynamic import должен возвращать типизированный `Promise<Module, Nothing>`, а не всегда `Promise<Any>`. Системный `Fault` при отказе загрузки сохраняется отдельно.
 
 ## 6. Сложные JS API требуют множества специальных аннотаций
 
