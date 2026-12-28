@@ -36,17 +36,17 @@ compile-time метаданными и полностью стираются.
 Предлагаются следующие схемы:
 
 ```lynx
-metadata Component targets(Contract) {}
+metadata Component targets[Contract] {}
 
-metadata Inject targets(Initializer) {}
+metadata Inject targets[Initializer] {}
 
-metadata Binds targets(ContractMethod) {}
+metadata Binds targets[ContractMethod] {}
 
-metadata Provides targets(ContractMethod) {}
+metadata Provides targets[ContractMethod] {}
 
-metadata Root targets(ContractMethod) {}
+metadata Root targets[ContractMethod] {}
 
-metadata Singleton targets(Type, ContractMethod) {}
+metadata Singleton targets[Type, ContractMethod] {}
 ```
 
 Для этого к общей системе метаданных необходимо добавить target `Initializer`.
@@ -344,7 +344,7 @@ AppComponent.service
 параметров:
 
 ```lynx
-metadata Named targets(Parameter, ContractMethod) {
+metadata Named targets[Parameter, ContractMethod] {
     value: String
 }
 ```

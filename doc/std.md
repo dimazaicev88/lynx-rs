@@ -253,10 +253,10 @@ val loader: () -> Promise<String, JsError> = load
 | `number` | `Number` | Integer-ограничения указываются в документации функции |
 | `string` | `String` | UTF-16, как в JavaScript |
 | `boolean` | `Boolean` | Без неявных преобразований |
-| `null` | `T | Null` | Непосредственное значение `null` |
-| `undefined` | `T | Undefined` | Непосредственное значение `undefined` |
-| `null` или `undefined` | `T | Null | Undefined` | Сохраняются все три состояния |
-| optional argument | `param?: T` | Аргумент можно опустить; внутри `T | Undefined` |
+| `null` | `T \| Null` | Непосредственное значение `null` |
+| `undefined` | `T \| Undefined` | Непосредственное значение `undefined` |
+| `null` или `undefined` | `T \| Null \| Undefined` | Сохраняются все три состояния |
+| optional argument | `param?: T` | Аргумент можно опустить; внутри `T \| Undefined` |
 | `Array<T>` | `Array<T>` | Изменяемый JS-массив; копирование указывается отдельно |
 | read-only Array | `ReadonlyArray<out T>` | Ковариантное чтение без записи |
 | plain object | `external record` | Структурный стираемый тип, не Lynx-класс |

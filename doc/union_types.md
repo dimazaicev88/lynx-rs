@@ -334,11 +334,11 @@ values.hasIndex(0)
 | Тип Lynx | Допустимые JavaScript-значения |
 |---|---|
 | `String` | строка |
-| `String | Null` | строка, `null` |
-| `String | Undefined` | строка, `undefined` |
-| `String | Null | Undefined` | строка, `null`, `undefined` |
-| `Array<String | Null>` | массив строк и `null` |
-| `Promise<User | Null>` | Promise с `User` или `null` |
+| `String \| Null` | строка, `null` |
+| `String \| Undefined` | строка, `undefined` |
+| `String \| Null \| Undefined` | строка, `null`, `undefined` |
+| `Array<String \| Null>` | массив строк и `null` |
+| `Promise<User \| Null, Nothing>` | Promise с `User` или `null`; системный `Fault` отделён |
 
 Пример внешнего API:
 
@@ -353,7 +353,7 @@ external record RequestOptions {
 external fun request(
   url: String,
   options?: RequestOptions
-): Promise<Response | Null>
+): Promise<Response | Null, Nothing>
 ```
 
 Аргументы, результаты, поля record, элементы массивов и callbacks используют одинаковые правила. Объекты `Value(...)`, `Null` и `Undef` на границе не создаются.
@@ -390,9 +390,9 @@ external fun findUser(id: String): User | Null
 
 | Текущая запись | Новая запись |
 |---|---|
-| `NullOr<T>` | `T | Null` |
-| `UndefOr<T>` | `T | Undefined` |
-| `Nullish<T>` | `T | Null | Undefined` |
+| `NullOr<T>` | `T \| Null` |
+| `UndefOr<T>` | `T \| Undefined` |
+| `Nullish<T>` | `T \| Null \| Undefined` |
 | `Value(value)` | `value` |
 | `Null` | `null` |
 | `Undef` | `undefined` |
