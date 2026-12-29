@@ -7,13 +7,18 @@ use super::ast::{
 use super::error::CompileError;
 use super::lexer::{Token, TokenKind};
 
+/// Рекурсивно-спусковой парсер программы Lynx по лексемам.
 pub(crate) struct Parser {
+    /// Лексемы исходного кода.
     tokens: Vec<Token>,
+    /// Индекс текущей лексемы.
     position: usize,
+    /// Видимость текущего объявления (наследуется вложенными объявлениями на время разбора).
     visibility: Visibility,
 }
 
 impl Parser {
+    /// Создаёт парсер по списку лексем.
     pub(crate) fn new(tokens: Vec<Token>) -> Self {
         Self {
             tokens,
@@ -22,18 +27,22 @@ impl Parser {
         }
     }
 
+    /// Возвращает текущую лексему.
     fn current(&self) -> &Token {
         &self.tokens[self.position]
     }
 
+    /// Возвращает `true`, если текущая лексема имеет указанный текст.
     fn at(&self, text: &str) -> bool {
         self.current().text == text
     }
 
+    /// Возвращает `true`, если текущая лексема имеет указанный вид.
     fn at_kind(&self, kind: TokenKind) -> bool {
         self.current().kind == kind
     }
 
+    /// Переходит к следующей лексеме и возвращает текущую; на конце файла не перемещается.
     fn advance(&mut self) -> &Token {
         let position = self.position;
         if !self.at_kind(TokenKind::Eof) {
@@ -42,6 +51,7 @@ impl Parser {
         &self.tokens[position]
     }
 
+    /// Поглощает текущую лексему, если её текст совпадает; возвращает `true`, если поглощена.
     fn consume(&mut self, text: &str) -> bool {
         if self.at(text) {
             self.advance();
@@ -51,10 +61,12 @@ impl Parser {
         }
     }
 
+    /// Создаёт ошибку в позиции текущей лексемы.
     fn error_current(&self, message: impl Into<String>) -> CompileError {
         CompileError::new(message, self.current().line, self.current().column)
     }
 
+    /// Требует лексему с указанным текстом, иначе возвращает ошибку.
     fn expect(&mut self, text: &str) -> Result<(), CompileError> {
         if self.consume(text) {
             Ok(())
@@ -63,6 +75,7 @@ impl Parser {
         }
     }
 
+    /// Требует лексему-идентификатор и возвращает её; иначе ошибка.
     fn expect_identifier(&mut self) -> Result<Token, CompileError> {
         if self.at_kind(TokenKind::Ident) {
             Ok(self.advance().clone())
@@ -71,6 +84,7 @@ impl Parser {
         }
     }
 
+    /// Разбирает программу целиком: последовательность операторов до конца файла.
     pub(crate) fn parse_program(&mut self) -> Result<Vec<Statement>, CompileError> {
         let mut statements = Vec::new();
         while self.consume(";") {}
@@ -81,6 +95,7 @@ impl Parser {
         Ok(statements)
     }
 
+    /// Разбирает один оператор верхнего уровня: метаданные, модификатор видимости и проверки их допустимости.
     fn parse_statement(&mut self) -> Result<Statement, CompileError> {
         let metadata = self.parse_metadata()?;
         let visibility = if self.consume("public") {
@@ -114,6 +129,7 @@ impl Parser {
         result
     }
 
+    /// Разбирает оператор по ключевому слову (без метаданных и видимости).
     fn parse_statement_inner(
         &mut self,
         metadata: Vec<MetadataUsage>,
@@ -188,6 +204,7 @@ impl Parser {
         }
     }
 
+    /// Разбирает объявление пакета.
     fn parse_package(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let path = self.parse_qualified_name()?;
@@ -199,6 +216,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает импорт: `import пакет`, `import пакет.Имя`, `import пакет.{A, B}` или `import пакет as Псевдоним`.
     fn parse_import(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let mut path = vec![self.expect_identifier()?.text];
@@ -253,6 +271,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает цепочку применений метаданных (`@Имя(...)`) перед объявлением.
     fn parse_metadata(&mut self) -> Result<Vec<MetadataUsage>, CompileError> {
         let mut metadata = Vec::new();
         while self.at("@") {
@@ -273,6 +292,7 @@ impl Parser {
         Ok(metadata)
     }
 
+    /// Разбирает объявление метаданных (`[runtime] metadata Имя targets[...] { параметры }`).
     fn parse_metadata_declaration(&mut self) -> Result<Statement, CompileError> {
         let retained_at_runtime = self.consume("runtime");
         let keyword = self.current().clone();
@@ -368,6 +388,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает квалифицированное имя через точку: `A.B.C`.
     fn parse_qualified_name(&mut self) -> Result<Vec<String>, CompileError> {
         let mut path = vec![self.expect_identifier()?.text];
         while self.consume(".") {
@@ -376,6 +397,7 @@ impl Parser {
         Ok(path)
     }
 
+    /// Разбирает простой оператор: выражение либо присваивание переменной или полю.
     fn parse_simple_statement(&mut self) -> Result<Statement, CompileError> {
         let target = self.parse_expression(0)?;
         if !self.consume("=") {
@@ -403,6 +425,7 @@ impl Parser {
         }
     }
 
+    /// Разбирает цикл `for` во всех формах: `for {}`, `for условие {}`, `for (init; условие; post) {}`.
     fn parse_for_statement(&mut self) -> Result<Statement, CompileError> {
         self.expect("for")?;
         if self.at("{") {
@@ -457,6 +480,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает тело цикла — блок операторов без обёртки `Statement::Block`.
     fn parse_for_body(&mut self) -> Result<Vec<Statement>, CompileError> {
         match self.parse_block()? {
             Statement::Block(statements) => Ok(statements),
@@ -464,6 +488,7 @@ impl Parser {
         }
     }
 
+    /// Разбирает параметры типа `<T: Контракт1 + Контракт2, R>`; пустой список, если `<` отсутствует.
     fn parse_type_parameters(&mut self) -> Result<Vec<TypeParameter>, CompileError> {
         let mut parameters = Vec::new();
         if !self.consume("<") {
@@ -499,6 +524,7 @@ impl Parser {
         Ok(parameters)
     }
 
+    /// Разбирает объявление контракта: имя, параметры типа, родители, свойства и методы.
     fn parse_contract(&mut self, metadata: Vec<MetadataUsage>) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let name = self.expect_identifier()?;
@@ -561,6 +587,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает расширение типа: контракты, единственный инициализатор `init` и методы (включая `static fun`).
     fn parse_extend_type(
         &mut self,
         metadata: Vec<MetadataUsage>,
@@ -629,6 +656,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает список типов ошибок `throws { A, B }`; пустой список, если `throws` отсутствует.
     fn parse_throws(&mut self) -> Result<Vec<Type>, CompileError> {
         if !self.consume("throws") {
             return Ok(Vec::new());
@@ -647,6 +675,7 @@ impl Parser {
         Ok(errors)
     }
 
+    /// Разбирает метод типа или расширения: параметры типа, параметры, возвращаемый тип, `throws` и тело (блок, выражение через `=` или абстрактное, если разрешено).
     fn parse_type_method(
         &mut self,
         metadata: Vec<MetadataUsage>,
@@ -692,6 +721,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает объявление типа: параметры типа и поля с метаданными и значениями по умолчанию; фигурные скобки могут отсутствовать (тип без полей).
     fn parse_type_declaration(
         &mut self,
         metadata: Vec<MetadataUsage>,
@@ -763,6 +793,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает объявление перечисления с вариантами: без полей, кортежными `(A, B)` или именованными `{ a: A }`.
     fn parse_enum(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let name = self.expect_identifier()?;
@@ -823,6 +854,7 @@ impl Parser {
         })
     }
 
+    /// Пробует разобрать тип получателя функции-расширения (`Тип.`); при неудаче откатывает позицию.
     fn parse_extension_receiver(&mut self) -> Result<Option<Type>, CompileError> {
         let checkpoint = self.position;
         let receiver = self.parse_type();
@@ -835,6 +867,7 @@ impl Parser {
         Ok(None)
     }
 
+    /// Определяет по превью, что `val`/`var` начинает расширяемое свойство (`Тип.имя`), а не объявление переменной.
     fn extension_property_ahead(&mut self) -> bool {
         let checkpoint = self.position;
         self.advance();
@@ -843,6 +876,7 @@ impl Parser {
         result
     }
 
+    /// Разбирает расширяемое свойство: тип получателя, геттер и опциональный сеттер с проверками `val`/`var`.
     fn parse_extension_property(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let mutable = keyword.text == "var";
@@ -908,6 +942,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает объявление функции, включая функции-расширения с типом получателя; имя не должно быть зарезервированным словом.
     fn parse_function(&mut self, metadata: Vec<MetadataUsage>) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let type_parameters = self.parse_type_parameters()?;
@@ -957,6 +992,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает список параметров функции: метаданные, типы, значения по умолчанию; вариативный параметр обязан быть последним.
     fn parse_parameters(&mut self) -> Result<Vec<Parameter>, CompileError> {
         self.expect("(")?;
         let mut parameters = Vec::new();
@@ -1008,6 +1044,7 @@ impl Parser {
         Ok(parameters)
     }
 
+    /// Разбирает блок `try` с одной или несколькими ветвями `catch` с привязками полей.
     fn parse_try(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let body = match self.parse_block()? {
@@ -1107,6 +1144,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает условный оператор `if` с вложенными `else if` и блоком `else`.
     fn parse_if_statement(&mut self) -> Result<Statement, CompileError> {
         self.expect("if")?;
         let condition = self.parse_expression(0)?;
@@ -1130,6 +1168,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает блок `{ ... }` операторов.
     fn parse_block(&mut self) -> Result<Statement, CompileError> {
         self.expect("{")?;
         let mut statements = Vec::new();
@@ -1142,12 +1181,14 @@ impl Parser {
         Ok(Statement::Block(statements))
     }
 
+    /// Разбирает объявление переменной/константы и завершающий разделитель оператора.
     fn parse_declaration(&mut self) -> Result<Statement, CompileError> {
         let declaration = self.parse_declaration_statement()?;
         self.finish_statement()?;
         Ok(declaration)
     }
 
+    /// Разбирает объявление переменной/константы без завершающего разделителя; проверяет обязательность инициализатора и аннотации типа.
     fn parse_declaration_statement(&mut self) -> Result<Statement, CompileError> {
         let keyword = self.advance().clone();
         let mutable = keyword.text == "var";
@@ -1202,6 +1243,7 @@ impl Parser {
         })
     }
 
+    /// Требует завершения оператора: `;`, `}`, конец файла или перенос строки.
     fn finish_statement(&mut self) -> Result<(), CompileError> {
         if self.consume(";")
             || self.at("}")
@@ -1214,6 +1256,7 @@ impl Parser {
         }
     }
 
+    /// Разбирает тип: примитивы, `Array<T>`, `[T]`, функциональные типы `(A) -> B throws {...}`, именованные с аргументами и `?` в конце.
     fn parse_type(&mut self) -> Result<Type, CompileError> {
         let type_parameters = self.parse_type_parameters()?;
         if !type_parameters.is_empty() && !self.at("(") {
@@ -1289,6 +1332,7 @@ impl Parser {
         Ok(ty)
     }
 
+    /// Разбирает выражение с Pratt-разбором: префикс и цепочка инфиксных операций с приоритетом не ниже `minimum_precedence`, включая `is`/`!is`.
     fn parse_expression(&mut self, minimum_precedence: u8) -> Result<Expr, CompileError> {
         let mut left = self.parse_prefix()?;
         loop {
@@ -1343,6 +1387,7 @@ impl Parser {
         Ok(left)
     }
 
+    /// Разбирает префиксную часть выражения: `match`, унарные операции или первичное выражение.
     fn parse_prefix(&mut self) -> Result<Expr, CompileError> {
         if self.at("match") {
             return self.parse_match();
@@ -1363,6 +1408,7 @@ impl Parser {
         self.parse_postfix()
     }
 
+    /// Разбирает выражение `match` с ветвями `образец -> выражение`.
     fn parse_match(&mut self) -> Result<Expr, CompileError> {
         let keyword = self.advance().clone();
         let target = self.parse_expression(0)?;
@@ -1389,6 +1435,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает образец `match`: `_`, выражение-значение или `Перечисление.Вариант` с кортежными/именованными привязками.
     fn parse_pattern(&mut self) -> Result<Pattern, CompileError> {
         if self.at("_") {
             self.advance();
@@ -1470,6 +1517,7 @@ impl Parser {
         })
     }
 
+    /// Определяет, начинается ли за текущей позицией литерал структуры: `{` сразу или за именем поля.
     fn at_struct_literal(&self, expression: &Expr) -> bool {
         let ExprKind::Variable(name) = &expression.kind else {
             return false;
@@ -1488,6 +1536,7 @@ impl Parser {
                     .is_some_and(|token| token.text == ":"))
     }
 
+    /// Разбирает литерал структуры `{ поле: значение, ... }`.
     fn parse_struct_literal(
         &mut self,
         name: String,
@@ -1523,6 +1572,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает постфиксную цепочку выражения: литералы структур, вызовы, индексацию, доступ к свойству (включая запросы отражения `get<...>()` и т.п.), оператор `?`.
     fn parse_postfix(&mut self) -> Result<Expr, CompileError> {
         let mut expression = self.parse_primary()?;
         loop {
@@ -1629,6 +1679,7 @@ impl Parser {
         Ok(expression)
     }
 
+    /// Разбирает список аргументов вызова с поддержкой именованных (`имя = значение`).
     fn parse_arguments(&mut self) -> Result<Vec<Argument>, CompileError> {
         let mut arguments = Vec::new();
         if self.consume(")") {
@@ -1666,6 +1717,7 @@ impl Parser {
         Ok(arguments)
     }
 
+    /// Разбирает лямбду `{ [параметры типа] параметры -> выражение }`.
     fn parse_lambda(&mut self) -> Result<Expr, CompileError> {
         let type_parameters = self.parse_type_parameters()?;
         let mut parameters = Vec::new();
@@ -1711,6 +1763,7 @@ impl Parser {
         })
     }
 
+    /// Разбирает первичное выражение: литералы, переменные, скобки, лямбды и массивы.
     fn parse_primary(&mut self) -> Result<Expr, CompileError> {
         let token = self.advance().clone();
         let kind = match token.kind {
@@ -1770,6 +1823,7 @@ impl Parser {
     }
 }
 
+/// Возвращает `true`, если имя является зарезервированным словом и не может использоваться как имя функции или переменной.
 fn is_reserved_word(name: &str) -> bool {
     matches!(
         name,
@@ -1834,6 +1888,7 @@ fn is_reserved_word(name: &str) -> bool {
     )
 }
 
+/// Возвращает приоритет бинарного оператора; `None` для неоператорных лексем.
 pub(crate) fn binary_precedence(operator: &str) -> Option<u8> {
     match operator {
         "||" => Some(1),

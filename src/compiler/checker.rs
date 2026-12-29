@@ -11,22 +11,32 @@ use super::error::CompileError;
 use super::metadata::{CheckedMetadata, MetadataNodeId, MetadataTable, MetadataValue};
 use super::reflection;
 
+/// Параметр вызываемой сущности во внутреннем представлении проверяющего.
 #[derive(Clone)]
 struct CallableParameter {
+    /// Имя параметра.
     name: String,
+    /// Тип параметра; вариативный параметр хранит тип элемента (массив образуется на уровень выше).
     ty: Type,
+    /// `true`, если у параметра есть значение по умолчанию.
     has_default: bool,
+    /// `true` для вариативного параметра (`...`).
     variadic: bool,
 }
 
+/// Вызываемая сущность (функция, метод, конструктор) во внутреннем представлении.
 #[derive(Clone)]
 struct Callable {
+    /// Параметры.
     parameters: Vec<CallableParameter>,
+    /// Возвращаемый тип.
     result: Type,
+    /// Типы ошибок в `throws`.
     throws: Vec<Type>,
 }
 
 impl Callable {
+    /// Возвращает функциональный тип, соответствующий вызываемой сущности.
     fn ty(&self) -> Type {
         Type::Function {
             type_parameters: Vec::new(),
@@ -41,106 +51,179 @@ impl Callable {
     }
 }
 
+/// Объявленная функция-расширение.
 #[derive(Clone)]
 struct ExtensionFunctionInfo {
+    /// Тип получателя.
     receiver: Type,
+    /// Параметры типа функции.
     type_parameters: Vec<TypeParameter>,
+    /// Сигнатура вызова.
     callable: Callable,
+    /// Уникальное имя JS-символа.
     symbol: String,
+    /// Индекс модуля объявления.
     module: usize,
+    /// Видимость объявления.
     visibility: Visibility,
 }
 
+/// Найденная функция-расширение с подставленными аргументами типа.
 struct ResolvedExtensionFunction {
+    /// Информация о расширении.
     extension: ExtensionFunctionInfo,
+    /// Выведенные аргументы типа по именам параметров.
     generic_arguments: HashMap<String, Type>,
 }
 
+/// Кандидат функции-расширения, подходящий под тип получателя.
 struct MatchedExtensionFunction {
+    /// Индекс кандидата в списке одноимённых расширений.
     index: usize,
+    /// Тип получателя после подстановки аргументов типа.
     resolved_receiver: Type,
+    /// Выведенные аргументы типа.
     generic_arguments: HashMap<String, Type>,
+    /// Специфичность получателя (0 — голый параметр типа, 1 — обобщённый тип, 2 — конкретный тип).
     specificity: u8,
 }
 
+/// Объявленное расширяемое свойство.
 #[derive(Clone)]
 struct ExtensionPropertyInfo {
+    /// Тип получателя.
     receiver: Type,
+    /// Тип значения свойства.
     ty: Type,
+    /// `true`, если свойство изменяемо (есть сеттер).
     mutable: bool,
+    /// Индекс модуля объявления.
     module: usize,
+    /// Видимость объявления.
     visibility: Visibility,
+    /// Уникальное имя JS-функции геттера.
     getter_symbol: String,
+    /// Уникальное имя JS-функции сеттера.
     setter_symbol: String,
 }
 
+/// Информация о контракте.
 #[derive(Clone)]
 struct ContractInfo {
+    /// Параметры типа контракта.
     type_parameters: Vec<TypeParameter>,
+    /// Родительские контракты.
     parents: Vec<Type>,
+    /// Свойства контракта.
     properties: Vec<TypeField>,
+    /// Методы контракта по имени.
     methods: HashMap<String, TypeMethod>,
 }
 
+/// Информация о типе (включая контракты, представленные как TypeInfo с наследованными членами).
 #[derive(Clone)]
 struct TypeInfo {
+    /// Параметры типа.
     type_parameters: Vec<TypeParameter>,
+    /// Поля типа.
     fields: Vec<TypeField>,
+    /// Инициализатор расширения.
     initializer: Option<TypeInitializer>,
+    /// `true`, если для типа объявлено расширение.
     has_extension: bool,
+    /// Методы типа по имени (включая методы реализуемых контрактов).
     methods: HashMap<String, TypeMethod>,
+    /// Имена методов, полученных из контрактов по умолчанию: имя метода → имя контракта.
     default_methods: HashMap<String, String>,
+    /// Реализуемые контракты.
     implemented_contracts: Vec<Type>,
 }
 
+/// Информация о перечислении.
 #[derive(Clone)]
 struct EnumInfo {
+    /// Параметры типа перечисления.
     type_parameters: Vec<TypeParameter>,
+    /// Варианты перечисления.
     variants: Vec<EnumVariant>,
 }
 
+/// Объявление метаданных.
 #[derive(Clone)]
 struct MetadataInfo {
+    /// Допустимые виды узлов.
     targets: Vec<MetadataTarget>,
+    /// Параметры объявления.
     parameters: Vec<Parameter>,
+    /// `true`, если метаданные сохраняются во время выполнения.
     retained_at_runtime: bool,
 }
 
+/// Переменная в области видимости.
 #[derive(Clone)]
 struct Variable {
+    /// Объявленный тип.
     ty: Type,
+    /// Тип после сужения в текущей ветви; `None`, если сужение не применялось.
     narrowed_ty: Option<Type>,
+    /// `true` для изменяемой переменной (`var`).
     mutable: bool,
+    /// `true`, если переменная инициализирована гарантированно.
     initialized: bool,
+    /// Сигнатура функции для вызова по имени; `None` для обычных переменных.
     callable: Option<Callable>,
 }
 
+/// Проверяющий типы: собирает объявления, проверяет типы выражений и операторов, заполняет таблицу метаданных и карты расширений.
 pub(crate) struct Checker {
+    /// Стек областей видимости переменных; элемент 0 — глобальная.
     scopes: Vec<HashMap<String, Variable>>,
+    /// Объявления метаданных по имени.
     metadata_schemas: HashMap<String, MetadataInfo>,
+    /// Типы по имени.
     types: HashMap<String, TypeInfo>,
+    /// Контракты по имени.
     contracts: HashMap<String, ContractInfo>,
+    /// Перечисления по имени.
     enums: HashMap<String, EnumInfo>,
+    /// Функции-расширения по имени (список кандидатов).
     extension_functions: HashMap<String, Vec<ExtensionFunctionInfo>>,
+    /// Расширяемые свойства по имени (список кандидатов).
     extension_properties: HashMap<String, Vec<ExtensionPropertyInfo>>,
+    /// Имена JS-функций вызовов расширений по позиции вызова (модуль, строка, столбец).
     pub(crate) extension_calls: HashMap<(usize, usize, usize), String>,
+    /// Имена JS-геттеров расширений по позиции чтения свойства.
     pub(crate) extension_getters: HashMap<(usize, usize, usize), String>,
+    /// Имена JS-сеттеров расширений по позиции присваивания.
     pub(crate) extension_setters: HashMap<(usize, usize, usize), String>,
+    /// Таблица проверенных метаданных.
     pub(crate) metadata_table: MetadataTable,
+    /// Метаданные, запрошенные запросами отражения (включаются в генерацию).
     pub(crate) runtime_metadata_queries: HashSet<String>,
+    /// Видимые расширения: (модуль-потребитель, модуль-владелец, имя расширения).
     visible_extensions: HashSet<(usize, usize, String)>,
+    /// Индекс текущего проверяемого модуля.
     current_module: usize,
+    /// Текущая глубина вложенности циклов (для `break`/`continue`).
     loop_depth: usize,
+    /// Ожидаемый возвращаемый тип текущей функции.
     return_type: Option<Type>,
+    /// Типы ошибок, объявленные в `throws` текущей функции.
     current_throws: Vec<Type>,
+    /// Стек ошибок, собираемых внутри проверяемых блоков `try`.
     try_errors: Vec<Vec<Type>>,
+    /// Стек ошибок, подавляемых оператором `?`.
     suppressed_errors: Vec<Vec<Type>>,
+    /// Ошибки, собираемые внутри лямбды вместо немедленной проверки `throws`.
     collected_errors: Option<Vec<Type>>,
+    /// `true`, пока проверяется тело инициализатора (разрешает запись в `self`).
     in_initializer: bool,
+    /// Действующие параметры типа: имя → ограничения.
     type_parameters: HashMap<String, Vec<Type>>,
 }
 
 impl Checker {
+    /// Создаёт проверяющий с встроенными схемами: `core.Env`, `EnvError`, дескрипторы отражения и функции `println`/`toString`.
     pub(crate) fn new() -> Self {
         let mut checker = Self {
             scopes: vec![HashMap::new()],
@@ -217,6 +300,7 @@ impl Checker {
         checker
     }
 
+    /// Устанавливает видимые расширения, собранные резолвером проекта.
     pub(crate) fn set_extension_visibility(
         &mut self,
         visible_extensions: HashSet<(usize, usize, String)>,
@@ -224,6 +308,7 @@ impl Checker {
         self.visible_extensions = visible_extensions;
     }
 
+    /// Проверяет программу; при ошибке привязывает её к текущему модулю.
     pub(crate) fn check_program(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         let mut result = self.check_program_inner(statements);
         if let Err(error) = &mut result {
@@ -232,6 +317,7 @@ impl Checker {
         result
     }
 
+    /// Проверяет программу в несколько проходов: регистрация метаданных, типов, контрактов, перечислений, расширений и функций, затем проверка тел.
     fn check_program_inner(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         for statement in statements {
             self.current_module = statement_module(statement);
@@ -715,6 +801,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Возвращает `true`, если имя занято объявлением на верхнем уровне.
     fn name_is_declared(&self, name: &str) -> bool {
         self.metadata_schemas.contains_key(name)
             || self.types.contains_key(name)
@@ -723,6 +810,7 @@ impl Checker {
             || self.scopes[0].contains_key(name)
     }
 
+    /// Устанавливает действующие параметры типа, возвращая предыдущее значение для восстановления.
     fn set_type_parameters(&mut self, parameters: &[TypeParameter]) -> HashMap<String, Vec<Type>> {
         let current = parameters
             .iter()
@@ -731,6 +819,7 @@ impl Checker {
         std::mem::replace(&mut self.type_parameters, current)
     }
 
+    /// Проверяет типы в объявлениях типа, контракта или перечисления: ограничения параметров типа и все вложенные типы.
     fn validate_declaration_types(&mut self, statement: &Statement) -> Result<(), CompileError> {
         let type_parameters = match statement {
             Statement::Type {
@@ -809,10 +898,12 @@ impl Checker {
         result
     }
 
+    /// Проверяет ограничения параметров типа в текущей области действующих параметров.
     fn validate_type_parameters(&self, parameters: &[TypeParameter]) -> Result<(), CompileError> {
         self.validate_type_parameters_in_scope(parameters, &self.type_parameters)
     }
 
+    /// Проверяет ограничения параметров типа в заданной области: ограничение должно быть известным контрактом без повторов.
     fn validate_type_parameters_in_scope(
         &self,
         parameters: &[TypeParameter],
@@ -853,6 +944,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет типы параметров, возвращаемый тип и типы ошибок вызываемой сущности.
     fn validate_callable_types(
         &self,
         parameters: &[Parameter],
@@ -871,10 +963,12 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет тип в текущей области действующих параметров типа.
     fn validate_type(&self, ty: &Type, line: usize, column: usize) -> Result<(), CompileError> {
         self.validate_type_in_scope(ty, line, column, &self.type_parameters)
     }
 
+    /// Рекурсивно проверяет тип в заданной области: именованные типы существуют, аргументы совпадают по количеству и удовлетворяют ограничениям.
     fn validate_type_in_scope(
         &self,
         ty: &Type,
@@ -946,6 +1040,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет аргументы типа объявления в текущей области.
     fn validate_generic_arguments(
         &self,
         kind: &str,
@@ -966,6 +1061,7 @@ impl Checker {
         )
     }
 
+    /// Проверяет количество аргументов типа и их соответствие ограничениям параметров.
     #[allow(clippy::too_many_arguments)]
     fn validate_generic_arguments_in_scope(
         &self,
@@ -1007,6 +1103,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет тип получателя расширения: тип корректен, не `Void` и все имена типов известны.
     fn validate_receiver(
         &self,
         receiver: &Type,
@@ -1024,6 +1121,7 @@ impl Checker {
         self.validate_receiver_type_names(receiver, line, column)
     }
 
+    /// Проверяет имена типов в получателе расширения в текущей области.
     fn validate_receiver_type_names(
         &self,
         receiver: &Type,
@@ -1033,6 +1131,7 @@ impl Checker {
         self.validate_receiver_type_names_in_scope(receiver, line, column, &self.type_parameters)
     }
 
+    /// Проверяет имена типов в получателе расширения в заданной области; каждое имя должно быть типом, контрактом, перечислением или параметром типа.
     fn validate_receiver_type_names_in_scope(
         &self,
         receiver: &Type,
@@ -1082,6 +1181,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет применения метаданных на всех допустимых узлах объявления.
     fn check_metadata_statement(&mut self, statement: &Statement) -> Result<(), CompileError> {
         match statement {
             Statement::Type {
@@ -1198,6 +1298,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет метаданные параметров функции, метода или инициализатора.
     fn check_metadata_parameters(
         &mut self,
         module: usize,
@@ -1213,6 +1314,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет цепочку применений метаданных к узлу: схема существует, узел допустим для неё, аргументы нормализуются и заносятся в таблицу.
     fn check_metadata_usages(
         &mut self,
         usages: &[MetadataUsage],
@@ -1257,6 +1359,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Нормализует аргументы применения метаданных: ставит именованные на позиции параметров, подставляет значения по умолчанию, проверяет константность.
     fn normalize_metadata_arguments(
         &self,
         usage: &MetadataUsage,
@@ -1343,6 +1446,7 @@ impl Checker {
         ))
     }
 
+    /// Регистрирует метод `fromEnv` для типов с полями, помеченными `@Env`; проверяет допустимость типов полей и возможность генерации метода.
     fn register_env_methods(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         for statement in statements {
             self.current_module = statement_module(statement);
@@ -1481,6 +1585,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет объявление контракта: собирает члены с учётом родителей и проверяет тела методов по умолчанию.
     fn check_contract(&mut self, statement: &Statement) -> Result<(), CompileError> {
         let Statement::Contract {
             name,
@@ -1551,6 +1656,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Собирает свойства и методы контракта с учётом родительских контрактов и подстановки аргументов типа.
     fn collect_contract_members(
         &self,
         contract: &Type,
@@ -1560,6 +1666,7 @@ impl Checker {
         self.collect_contract_members_inner(contract, line, column, &mut Vec::new())
     }
 
+    /// Рекурсивно собирает члены контракта; обнаруживает циклическое наследование, члены потомка переопределяют одноимённые родительские.
     fn collect_contract_members_inner(
         &self,
         contract: &Type,
@@ -1627,6 +1734,7 @@ impl Checker {
         Ok((properties, methods))
     }
 
+    /// Проверяет реализацию контракта типом: свойства и методы присутствуют и совместимы по сигнатуре; реализации по умолчанию из контрактов подставляются.
     fn implement_contract(
         &mut self,
         type_name: &str,
@@ -1726,6 +1834,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет расширение типа: инициализатор и методы.
     fn check_extend_type(&mut self, statement: &Statement) -> Result<(), CompileError> {
         let Statement::ExtendType {
             name,
@@ -1773,6 +1882,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет вызываемую сущность типа (метод, инициализатор, метод контракта) в изолированной области видимости.
     #[allow(clippy::too_many_arguments)]
     fn check_type_callable(
         &mut self,
@@ -1908,6 +2018,7 @@ impl Checker {
         result
     }
 
+    /// Проверяет объявление типа: типы полей и их значения по умолчанию.
     fn check_type_declaration(&mut self, statement: &Statement) -> Result<(), CompileError> {
         let Statement::Type {
             type_parameters,
@@ -1947,6 +2058,7 @@ impl Checker {
         result
     }
 
+    /// Проверяет `throws`: каждый тип ошибки — перечисление без повторов.
     fn validate_throws(
         &self,
         throws: &[Type],
@@ -1979,6 +2091,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет объявление функции или функции-расширения: сигнатуру, параметры и тело с анализом возвратов.
     fn check_function(&mut self, statement: &Statement) -> Result<(), CompileError> {
         let Statement::Function {
             name,
@@ -2108,6 +2221,7 @@ impl Checker {
         result
     }
 
+    /// Проверяет расширяемое свойство, сводя геттер и сеттер к проверке функций-расширений.
     fn check_extension_property(&mut self, statement: &Statement) -> Result<(), CompileError> {
         let Statement::ExtensionProperty {
             receiver,
@@ -2164,6 +2278,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет последовательность операторов.
     fn check_statements(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         for statement in statements {
             self.current_module = statement_module(statement);
@@ -2172,6 +2287,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет оператор: объявления только на верхнем уровне, присваивания, ветвления с сужением типов, циклы, `raise`/`try`.
     fn check_statement(&mut self, statement: &Statement) -> Result<(), CompileError> {
         match statement {
             Statement::Package { .. } | Statement::Import { .. } => Ok(()),
@@ -2528,6 +2644,7 @@ impl Checker {
         }
     }
 
+    /// Проверяет цикл `for` в отдельной области видимости: инициализатор, условие, тело с учётом сужений и пост-итерацию.
     fn check_for(
         &mut self,
         initializer: Option<&Statement>,
@@ -2589,6 +2706,7 @@ impl Checker {
         result
     }
 
+    /// Проверяет блок операторов в новой области видимости.
     fn check_block(&mut self, statements: &[Statement]) -> Result<(), CompileError> {
         self.scopes.push(HashMap::new());
         let result = self.check_statements(statements);
@@ -2596,6 +2714,7 @@ impl Checker {
         result
     }
 
+    /// Выбирает единственный наиболее специфичный кандидат из списка (тип получателя, индекс); при нескольких несравнимых — ошибка неоднозначности.
     fn select_extension_candidate(
         &self,
         candidates: Vec<(&Type, usize)>,
@@ -2628,6 +2747,7 @@ impl Checker {
         }
     }
 
+    /// Выбирает единственный наиболее специфичный кандидат функции-расширения с учётом выведенных аргументов типа.
     fn select_generic_extension_candidate(
         &self,
         candidates: &[MatchedExtensionFunction],
@@ -2675,6 +2795,7 @@ impl Checker {
         }
     }
 
+    /// Определяет видимость расширения из модуля-кандидата в текущий модуль.
     fn extension_is_visible(
         &self,
         candidate_module: usize,
@@ -2696,6 +2817,7 @@ impl Checker {
             ))
     }
 
+    /// Ищет подходящую функцию-расширение по имени и типу получателя, выводя аргументы типа; ошибка при неоднозначности.
     fn find_extension_function(
         &self,
         receiver: &Type,
@@ -2751,6 +2873,7 @@ impl Checker {
         }))
     }
 
+    /// Ищет подходящее расширяемое свойство по имени и типу получателя; ошибка при неоднозначности.
     fn find_extension_property(
         &self,
         receiver: &Type,
@@ -2783,10 +2906,12 @@ impl Checker {
         Ok(Some(candidates[index].clone()))
     }
 
+    /// Проверяет присваиваемость типов в текущей области действующих параметров типа.
     fn is_assignable(&self, target: &Type, source: &Type) -> bool {
         self.is_assignable_in_scope(target, source, &self.type_parameters)
     }
 
+    /// Проверяет присваиваемость функциональных типов с выводом аргументов типа; возвращает `None`, если хотя бы один из типов не функциональный.
     fn function_types_assignable(
         &self,
         target: &Type,
@@ -2910,6 +3035,7 @@ impl Checker {
         )
     }
 
+    /// Полная проверка присваиваемости с учётом контрактов: тип реализует контракт цели, если он или его контракты наследуют целевой.
     fn is_assignable_in_scope(
         &self,
         target: &Type,
@@ -2983,6 +3109,7 @@ impl Checker {
         }
     }
 
+    /// Определяет, совпадает ли тип с контрактом (по имени и аргументам) или наследует его через родителей.
     fn contract_matches(
         &self,
         source: &Type,
@@ -3017,10 +3144,12 @@ impl Checker {
         result
     }
 
+    /// Возвращает `true`, если тип — именованное перечисление.
     fn is_enum_type(&self, ty: &Type) -> bool {
         matches!(ty, Type::Named { name, .. } if self.enums.contains_key(name))
     }
 
+    /// Регистрирует ошибки из `raise` внутри `try` либо проверяет их объявление в `throws`.
     fn record_or_require_errors(
         &mut self,
         errors: Vec<Type>,
@@ -3039,6 +3168,7 @@ impl Checker {
         }
     }
 
+    /// Требует объявления ошибок в `throws` текущей функции (или собирает их, если идёт проверка лямбды).
     fn require_errors(
         &mut self,
         errors: Vec<Type>,
@@ -3061,6 +3191,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Обрабатывает ошибки вызова: регистрирует их в `try` или подавляет их (`?`), иначе требует проброса.
     fn handle_call_result(
         &mut self,
         result: Type,
@@ -3093,6 +3224,7 @@ impl Checker {
         ))
     }
 
+    /// Проверяет выражение с оператором `?`: собирает ошибки вызова и регистрирует их в объемлющем `try` или `throws`.
     fn check_propagate(&mut self, value: &Expr, expression: &Expr) -> Result<Type, CompileError> {
         self.suppressed_errors.push(Vec::new());
         let result = self.check_expression(value, None);
@@ -3102,6 +3234,7 @@ impl Checker {
         Ok(ty)
     }
 
+    /// Проверяет блок `try`: собирает ошибки тела, проверяет ветви `catch` с привязками и требует покрытия всех ошибок.
     fn check_try(
         &mut self,
         body: &[Statement],
@@ -3249,10 +3382,12 @@ impl Checker {
         self.require_errors(uncovered, line, column)
     }
 
+    /// Ищет переменную от внутренней области к внешним.
     fn lookup(&self, name: &str) -> Option<&Variable> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
 
+    /// Ищет изменяемую ссылку на переменную от внутренней области к внешним.
     fn lookup_mut(&mut self, name: &str) -> Option<&mut Variable> {
         self.scopes
             .iter_mut()
@@ -3260,6 +3395,7 @@ impl Checker {
             .find_map(|scope| scope.get_mut(name))
     }
 
+    /// Возвращает тип переменной, суженный до целевого; `None` для изменяемых переменных.
     fn narrowed_to(&self, name: &str, target: &Type) -> Option<Type> {
         let variable = self.lookup(name)?;
         if variable.mutable {
@@ -3269,6 +3405,7 @@ impl Checker {
         self.intersect_types(current, target)
     }
 
+    /// Возвращает тип переменной без `Null`; `None` для изменяемых переменных.
     fn narrowed_non_null(&self, name: &str) -> Option<Type> {
         let variable = self.lookup(name)?;
         if variable.mutable {
@@ -3278,6 +3415,7 @@ impl Checker {
         Some(without_null(current))
     }
 
+    /// Пересекает текущий тип переменной с целевым для сужения.
     fn intersect_types(&self, current: &Type, target: &Type) -> Option<Type> {
         if matches!(current, Type::Any | Type::Unknown) {
             return Some(target.clone());
@@ -3300,6 +3438,7 @@ impl Checker {
         None
     }
 
+    /// Проверяет, что тип поддерживает проверку `is` во время выполнения.
     fn validate_runtime_type_check(
         &self,
         checked_type: &Type,
@@ -3329,6 +3468,7 @@ impl Checker {
         }
     }
 
+    /// Вычисляет сужения типов переменных для условия: `is`/`!is`, сравнения с `null`, `&&`/`||`, `!`.
     fn condition_narrowings(&self, condition: &Expr, when_true: bool) -> HashMap<String, Type> {
         let mut narrowings = HashMap::new();
         match &condition.kind {
@@ -3397,6 +3537,7 @@ impl Checker {
         narrowings
     }
 
+    /// Применяет сужения типов к переменным.
     fn apply_narrowings(&mut self, narrowings: &HashMap<String, Type>) {
         for (name, narrowed) in narrowings {
             if let Some(variable) = self.lookup_mut(name) {
@@ -3409,6 +3550,7 @@ impl Checker {
         }
     }
 
+    /// Объединяет состояния областей видимости после ветвей `if`: инициализация только если в обеих ветвях, типы — общий супертип.
     fn merge_branch_states(
         &mut self,
         initial: Vec<HashMap<String, Variable>>,
@@ -3447,6 +3589,7 @@ impl Checker {
         }
     }
 
+    /// Проверяет литерал структуры: поля по именам, вывод аргументов типа из ожидаемого типа и значений.
     fn check_struct_literal(
         &mut self,
         type_name: &str,
@@ -3557,6 +3700,7 @@ impl Checker {
         })
     }
 
+    /// Проверяет доступ к единичному варианту перечисления (`Перечисление.Вариант`).
     fn check_enum_unit(
         &self,
         enum_name: &str,
@@ -3586,6 +3730,7 @@ impl Checker {
         self.enum_result_type(info, enum_name, expected, expression)
     }
 
+    /// Формирует тип результата обращения к варианту перечисления: из ожидаемого типа либо без аргументов типа для негенерических перечислений.
     fn enum_result_type(
         &self,
         info: &EnumInfo,
@@ -3622,6 +3767,7 @@ impl Checker {
         ))
     }
 
+    /// Проверяет вызов конструктора варианта перечисления: количество и имена аргументов, вывод аргументов типа.
     fn check_enum_constructor(
         &mut self,
         enum_name: &str,
@@ -3768,6 +3914,7 @@ impl Checker {
         })
     }
 
+    /// Проверяет один аргумент варианта/конструктора с выводом аргументов типа по шаблону.
     fn check_enum_argument(
         &mut self,
         argument: &Argument,
@@ -3799,6 +3946,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет `match` по значениям: типы образцов совместимы с целевым, требуется завершающий wildcard-образец.
     fn check_value_match(
         &mut self,
         target: &Expr,
@@ -3857,6 +4005,7 @@ impl Checker {
         Ok(result_type.unwrap_or(Type::Unknown))
     }
 
+    /// Проверяет `match`: по значениям либо по вариантам перечисления с привязками и обязательной исчерпываемостью.
     fn check_match(
         &mut self,
         target: &Expr,
@@ -4050,6 +4199,7 @@ impl Checker {
         Ok(result_type.unwrap_or(Type::Unknown))
     }
 
+    /// Вводит переменную образца в текущую область видимости.
     fn bind_pattern_variable(
         &mut self,
         name: &str,
@@ -4087,6 +4237,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет `metadataOf(Имя)`: аргумент — имя типа или контракта; возвращает соответствующий дескриптор отражения.
     fn check_metadata_of(
         &mut self,
         arguments: &[Argument],
@@ -4125,6 +4276,7 @@ impl Checker {
         }
     }
 
+    /// Проверяет запрос отражения `get/all/has<Схема>()`: цель — дескриптор, схема сохраняется во время выполнения; тип результата зависит от операции.
     fn check_reflection_query(
         &mut self,
         target: &Expr,
@@ -4203,6 +4355,7 @@ impl Checker {
         })
     }
 
+    /// Проверяет вызов: методы типа и контрактов, конструкторы типов и вариантов перечислений, функции-расширения, обычные функции и значения-функции.
     fn check_call(
         &mut self,
         callee: &Expr,
@@ -4497,6 +4650,7 @@ impl Checker {
         }
     }
 
+    /// Проверяет вызов функции-расширения: выбор кандидата, вывод аргументов типа, регистрация символа вызова.
     fn check_extension_function_call(
         &mut self,
         receiver: &Type,
@@ -4553,6 +4707,7 @@ impl Checker {
         Ok(result)
     }
 
+    /// Проверяет вызов конструктора типа через инициализатор расширения.
     fn check_type_constructor(
         &mut self,
         type_name: &str,
@@ -4605,6 +4760,7 @@ impl Checker {
         Ok(result)
     }
 
+    /// Проверяет вызов метода контракта.
     fn check_contract_method_call(
         &mut self,
         receiver: &Type,
@@ -4635,6 +4791,7 @@ impl Checker {
         )
     }
 
+    /// Проверяет вызов метода типа (статического или экземплярного) с выводом аргументов типа.
     fn check_type_method_call(
         &mut self,
         type_name: &str,
@@ -4723,6 +4880,7 @@ impl Checker {
         Ok(result)
     }
 
+    /// Проверяет аргументы обобщённой вызываемой сущности: позиционные и именованные аргументы, вывод всех аргументов типа, обработка ошибок.
     fn check_generic_callable(
         &mut self,
         name: &str,
@@ -4820,6 +4978,7 @@ impl Checker {
         self.handle_call_result(result, errors, call)
     }
 
+    /// Проверяет один аргумент вызова на соответствие ожидаемому типу.
     fn check_argument(
         &mut self,
         argument: &Argument,
@@ -4841,6 +5000,7 @@ impl Checker {
         Ok(())
     }
 
+    /// Проверяет выражение и возвращает его тип; `expected` подсказывает ожидаемый тип для вывода.
     fn check_expression(
         &mut self,
         expression: &Expr,
@@ -5130,6 +5290,7 @@ impl Checker {
     }
 }
 
+/// Возвращает индекс модуля оператора.
 fn statement_module(statement: &Statement) -> usize {
     match statement {
         Statement::Type { module, .. }
@@ -5155,6 +5316,7 @@ fn statement_module(statement: &Statement) -> usize {
     }
 }
 
+/// Подставляет аргументы типа в сигнатуру метода: ограничения параметров типа, типы параметров, возвращаемый тип и `throws`.
 fn resolve_method_generics(method: &TypeMethod, arguments: &HashMap<String, Type>) -> TypeMethod {
     let mut method = method.clone();
     for parameter in &mut method.type_parameters {
@@ -5174,6 +5336,7 @@ fn resolve_method_generics(method: &TypeMethod, arguments: &HashMap<String, Type
     method
 }
 
+/// Проверяет, что реализация метода совместима по сигнатуре с требованием контракта (имена, типы, вариативность, значения по умолчанию).
 fn check_method_signature(
     type_name: &str,
     actual: &TypeMethod,
@@ -5205,6 +5368,7 @@ fn check_method_signature(
     ))
 }
 
+/// Строит вызываемую сущность из списка параметров AST.
 fn callable_from_parameters(parameters: &[Parameter], result: Type, throws: Vec<Type>) -> Callable {
     Callable {
         parameters: parameters
@@ -5221,6 +5385,7 @@ fn callable_from_parameters(parameters: &[Parameter], result: Type, throws: Vec<
     }
 }
 
+/// Расширяет область действующих параметров типа новыми параметрами; ошибка при повторе имени.
 fn extended_type_parameters(
     outer: &HashMap<String, Vec<Type>>,
     parameters: &[TypeParameter],
@@ -5243,6 +5408,7 @@ fn extended_type_parameters(
     Ok(extended)
 }
 
+/// Проверяет уникальность имён параметров типа.
 fn check_unique_names(
     parameters: &[TypeParameter],
     kind: &str,
@@ -5264,6 +5430,7 @@ fn check_unique_names(
     Ok(())
 }
 
+/// Сравнивает списки параметров типа по именам и ограничениям.
 fn type_parameters_match(left: &[TypeParameter], right: &[TypeParameter]) -> bool {
     left.len() == right.len()
         && left
@@ -5272,6 +5439,7 @@ fn type_parameters_match(left: &[TypeParameter], right: &[TypeParameter]) -> boo
             .all(|(left, right)| left.name == right.name && left.constraints == right.constraints)
 }
 
+/// Вычисляет специфичность получателя расширения: 2 — конкретный тип, 1 — обобщённый тип, 0 — голый параметр типа.
 fn extension_receiver_specificity(candidate: &ExtensionFunctionInfo) -> u8 {
     if !contains_generic_parameter(&candidate.receiver, &candidate.type_parameters) {
         return 2;
@@ -5288,6 +5456,7 @@ fn extension_receiver_specificity(candidate: &ExtensionFunctionInfo) -> u8 {
     1
 }
 
+/// Сопоставляет шаблон получателя с фактическим типом, выводя аргументы типа по параметрам шаблона.
 fn match_receiver_template(
     template: &Type,
     actual: &Type,
@@ -5381,6 +5550,7 @@ fn match_receiver_template(
     }
 }
 
+/// Определяет эквивалентность двух типов получателей расширений для проверки дубликатов: учитывает позиции параметров типа.
 fn extension_receivers_equivalent(
     left: &Type,
     right: &Type,
@@ -5460,6 +5630,7 @@ fn extension_receivers_equivalent(
     }
 }
 
+/// Определяет, использует ли метод внешние параметры типа типа (в сигнатуре или ограничениях).
 fn method_uses_outer_type_parameters(info: &TypeInfo, method: &TypeMethod) -> bool {
     info.type_parameters.iter().any(|parameter| {
         let parameters = std::slice::from_ref(parameter);
@@ -5481,6 +5652,7 @@ fn method_uses_outer_type_parameters(info: &TypeInfo, method: &TypeMethod) -> bo
     })
 }
 
+/// Определяет, упоминает ли тип какой-либо из параметров типа.
 fn contains_generic_parameter(ty: &Type, parameters: &[TypeParameter]) -> bool {
     match ty {
         Type::Named { name, arguments } => {
@@ -5513,6 +5685,7 @@ fn contains_generic_parameter(ty: &Type, parameters: &[TypeParameter]) -> bool {
     }
 }
 
+/// Подставляет аргументы типа в тип рекурсивно: голые параметры типа заменяются соответствующими аргументами.
 fn resolve_generics(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
     match ty {
         Type::Named {
@@ -5562,6 +5735,7 @@ fn resolve_generics(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
     }
 }
 
+/// Выводит аргументы типа по сопоставлению шаблона с фактическим типом (первое найденное значение сохраняется).
 fn infer_generics(
     template: &Type,
     actual: &Type,
@@ -5622,10 +5796,12 @@ fn infer_generics(
     }
 }
 
+/// Определяет, гарантирует ли последовательность операторов возврат значения.
 fn guarantees_return(statements: &[Statement]) -> bool {
     statements.iter().any(statement_guarantees_return)
 }
 
+/// Определяет, завершает ли оператор выполнение функции: возврат, выброс, гарантированные блок и ветви, бесконечный цикл без `break`, `try` со всеми завершающими ветвями.
 fn statement_guarantees_return(statement: &Statement) -> bool {
     match statement {
         Statement::Return { .. } | Statement::Raise { .. } => true,
@@ -5647,6 +5823,7 @@ fn statement_guarantees_return(statement: &Statement) -> bool {
     }
 }
 
+/// Определяет, содержит ли тело цикла `break` (тогда цикл может завершиться и не гарантирует возврат).
 fn loop_contains_break(statements: &[Statement]) -> bool {
     statements.iter().any(|statement| match statement {
         Statement::Break { .. } => true,
@@ -5667,6 +5844,7 @@ fn loop_contains_break(statements: &[Statement]) -> bool {
     })
 }
 
+/// Строит TypeInfo дескриптора отражения (TypeInfo, ContractInfo и т.д.) с его полями и методами.
 fn reflection_descriptor(name: &str) -> TypeInfo {
     fn named(name: &str) -> Type {
         Type::Named {
@@ -5749,6 +5927,7 @@ fn reflection_descriptor(name: &str) -> TypeInfo {
     }
 }
 
+/// Проверяет тип параметра объявления метаданных: допустимы только примитивы, массивы и опциональные типы.
 fn validate_metadata_parameter_type(parameter: &Parameter) -> Result<(), CompileError> {
     fn supported(ty: &Type) -> bool {
         match ty {
@@ -5777,6 +5956,7 @@ fn validate_metadata_parameter_type(parameter: &Parameter) -> Result<(), Compile
     }
 }
 
+/// Преобразует константное выражение AST в значение метаданных.
 fn normalize_metadata_value(expression: &Expr) -> MetadataValue {
     match &expression.kind {
         ExprKind::Number(value) => MetadataValue::Number(value.clone()),
@@ -5796,6 +5976,7 @@ fn normalize_metadata_value(expression: &Expr) -> MetadataValue {
     }
 }
 
+/// Проверяет, что выражение — константа, присваиваемая ожидаемому типу (числа, строки, булевы, `null`, массивы).
 fn validate_metadata_constant(expression: &Expr, expected: &Type) -> Result<(), CompileError> {
     let actual = match &expression.kind {
         ExprKind::Number(_) => Type::Number,
@@ -5838,6 +6019,7 @@ fn validate_metadata_constant(expression: &Expr, expected: &Type) -> Result<(), 
     }
 }
 
+/// Формирует ошибку несоответствия типов в позиции выражения.
 fn type_mismatch(expected: &Type, actual: &Type, expression: &Expr) -> CompileError {
     CompileError::new(
         format!("cannot assign a value of type {actual} to a location of type {expected}"),
@@ -5846,6 +6028,7 @@ fn type_mismatch(expected: &Type, actual: &Type, expression: &Expr) -> CompileEr
     )
 }
 
+/// Формирует ошибку применения оператора к операнду неожидаемого типа.
 fn operator_type_error(operator: &str, expected: &str, actual: &Type, expr: &Expr) -> CompileError {
     CompileError::new(
         format!("operator `{operator}` expects {expected}, found {actual}"),
@@ -5854,6 +6037,7 @@ fn operator_type_error(operator: &str, expected: &str, actual: &Type, expr: &Exp
     )
 }
 
+/// Простая структурная присваиваемость без учёта контрактов: `Any`/`Unknown`, `Null` в опциональные, ковариантность массивов.
 fn is_assignable(target: &Type, source: &Type) -> bool {
     if target == source {
         return true;
@@ -5875,6 +6059,7 @@ fn is_assignable(target: &Type, source: &Type) -> bool {
     }
 }
 
+/// Убирает `Null` из опционального типа.
 fn without_null(ty: &Type) -> Type {
     match ty {
         Type::Nullable(inner) => inner.as_ref().clone(),
@@ -5882,6 +6067,7 @@ fn without_null(ty: &Type) -> Type {
     }
 }
 
+/// Вычисляет общий тип двух типов: для `Null` — опциональный тип, для массивов — по элементам, иначе `Unknown`.
 fn common_type(left: &Type, right: &Type) -> Type {
     if left == right {
         return left.clone();
@@ -5913,6 +6099,7 @@ fn common_type(left: &Type, right: &Type) -> Type {
     }
 }
 
+/// Проверяет бинарную операцию и возвращает тип результата: сравнения, конкатенация строк, арифметика, логические операции.
 fn check_binary(
     operator: &str,
     left: &Type,
@@ -5970,6 +6157,7 @@ fn check_binary(
     }
 }
 
+/// Определяет, допустим ли тип как операнд конкатенации строк.
 fn is_string_operand(ty: &Type) -> bool {
     matches!(ty, Type::String | Type::Number | Type::Boolean | Type::Null)
 }

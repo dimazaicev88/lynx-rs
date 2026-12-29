@@ -10,6 +10,7 @@ use super::env;
 use super::metadata::{MetadataNodeId, MetadataTable, MetadataValue};
 use super::parser::binary_precedence;
 
+/// Заменяет символы, недопустимые в JS-идентификаторе, на `$`, оставляя буквы, цифры, `_` и `$`.
 pub(crate) fn js_symbol(name: &str) -> String {
     name.chars()
         .map(|character| {
@@ -22,80 +23,131 @@ pub(crate) fn js_symbol(name: &str) -> String {
         .collect()
 }
 
+/// JS-хелпер `$withError`: оборачивает ошибку, добавляя контекст (`rootCause`, `context`).
 const ERROR_HELPER: &str = "function $withError(action, message) {\n    try {\n        return action();\n    } catch (error) {\n        const wrapped = Object.assign(Object.create(Object.getPrototypeOf(error)), error);\n        wrapped.rootCause = error.rootCause ?? error;\n        wrapped.context = error.context === undefined ? [message] : [...error.context, message];\n        throw wrapped;\n    }\n}\n";
 
+/// JS-классы вариантов ошибки чтения переменных окружения (`EnvError$*`).
 const ENV_ERROR_HELPER: &str = "class EnvError$Missing {\n    constructor(variable, field) {\n        this.$tag = 0;\n        this.$envError = 0;\n        this._0 = variable;\n        this._1 = field;\n    }\n}\nclass EnvError$InvalidNumber {\n    constructor(variable, field, value) {\n        this.$tag = 1;\n        this.$envError = 1;\n        this._0 = variable;\n        this._1 = field;\n        this._2 = value;\n    }\n}\nclass EnvError$InvalidBoolean {\n    constructor(variable, field, value) {\n        this.$tag = 2;\n        this.$envError = 2;\n        this._0 = variable;\n        this._1 = field;\n        this._2 = value;\n    }\n}\n";
 
+/// JS-хелпер `$descriptor`: объект отражения с доступом к полям, методам и метаданным.
 const REFLECTION_HELPER: &str = "function $descriptor(name, fields, extensions, methods, metadata) {\n    return {\n        name,\n        fields,\n        extensions,\n        methods,\n        metadata,\n        field(name) {\n            return this.fields.find((field) => field.name === name) ?? null;\n        },\n        method(name) {\n            return this.methods.find((method) => method.name === name) ?? null;\n        },\n        get(schema) {\n            const entry = this.metadata.find((entry) => entry[0] === schema);\n            return entry === undefined ? null : entry[1];\n        },\n        all(schema) {\n            return this.metadata.filter((entry) => entry[0] === schema).map((entry) => entry[1]);\n        },\n        has(schema) {\n            return this.metadata.some((entry) => entry[0] === schema);\n        },\n    };\n}\n";
 
+/// Определение контракта, собранное генератором из всех операторов программы.
 #[derive(Clone)]
 struct ContractDefinition {
+    /// Параметры типа контракта.
     type_parameters: Vec<TypeParameter>,
+    /// Родительские контракты.
     parents: Vec<Type>,
+    /// Методы контракта.
     methods: Vec<TypeMethod>,
 }
 
+/// Расширение типа: инициализатор и методы, включая реализации методов контрактов.
 #[derive(Clone, Default)]
 struct TypeExtension {
+    /// Инициализатор расширения.
     initializer: Option<TypeInitializer>,
+    /// Методы расширения.
     methods: Vec<TypeMethod>,
 }
 
+/// Данные типа для генерации отражения.
 #[derive(Clone)]
 struct ReflectionType {
+    /// Индекс модуля объявления.
     module: usize,
+    /// Номер строки объявления.
     line: usize,
+    /// Номер столбца объявления.
     column: usize,
+    /// Поля типа.
     fields: Vec<TypeField>,
 }
 
+/// Данные контракта для генерации отражения.
 #[derive(Clone)]
 struct ReflectionContract {
+    /// Индекс модуля объявления.
     module: usize,
+    /// Номер строки объявления.
     line: usize,
+    /// Номер столбца объявления.
     column: usize,
+    /// Методы контракта.
     methods: Vec<TypeMethod>,
 }
 
+/// Данные одного расширения типа для генерации отражения.
 #[derive(Clone)]
 struct ReflectionExtension {
+    /// Индекс модуля объявления.
     module: usize,
+    /// Номер строки объявления.
     line: usize,
+    /// Номер столбца объявления.
     column: usize,
+    /// Методы расширения.
     methods: Vec<TypeMethod>,
 }
 
+/// Контекст генерации: собранные из программы объявления и состояние генерации.
 #[derive(Default)]
 struct Context {
+    /// Параметры обычных функций по имени.
     functions: HashMap<String, Vec<Parameter>>,
+    /// Поля типов по имени.
     types: HashMap<String, Vec<TypeField>>,
+    /// Расширения типов по имени.
     extensions: HashMap<String, TypeExtension>,
+    /// Определения контрактов по имени.
     contracts: HashMap<String, ContractDefinition>,
+    /// Параметры методов по имени метода или `Тип.метод`.
     method_parameters: HashMap<String, Vec<Parameter>>,
+    /// Варианты перечислений по имени.
     enums: HashMap<String, Vec<EnumVariant>>,
+    /// Имена JS-функций вызовов расширений по позиции вызова.
     extension_calls: HashMap<(usize, usize, usize), String>,
+    /// Имена JS-геттеров расширений по позиции чтения свойства.
     extension_getters: HashMap<(usize, usize, usize), String>,
+    /// Имена JS-сеттеров расширений по позиции присваивания.
     extension_setters: HashMap<(usize, usize, usize), String>,
+    /// Таблица проверенных метаданных.
     metadata_table: MetadataTable,
+    /// Метаданные, запрошенные во время выполнения (включаются в отражение).
     runtime_metadata_queries: HashSet<String>,
+    /// Данные типов для отражения по имени.
     reflection_types: HashMap<String, ReflectionType>,
+    /// Данные контрактов для отражения по имени.
     reflection_contracts: HashMap<String, ReflectionContract>,
+    /// Данные расширений для отражения по имени типа.
     reflection_extensions: HashMap<String, Vec<ReflectionExtension>>,
+    /// `true`, если в коде используется отражение (нужен хелпер `$descriptor`).
     reflection_used: Cell<bool>,
+    /// Параметры функций-расширений по их уникальному символу.
     extension_parameters: HashMap<String, Vec<Parameter>>,
+    /// `true`, пока генерируется тело функции-расширения (`self` не заменяется на `this`).
     extension_self: Cell<bool>,
+    /// `true`, когда генерируется модуль — публичные объявления экспортируются.
     export_public: bool,
+    /// `true`, если используется хелпер `$withError`.
     error_helper_used: Cell<bool>,
+    /// `true`, если используются классы `EnvError$*`.
     env_error_used: Cell<bool>,
 }
 
+/// Генератор JS-кода по AST программы Lynx.
 pub(crate) struct Generator {
+    /// Накапливаемый вывод.
     output: String,
+    /// Текущий уровень отступа.
     indent: usize,
+    /// Контекст генерации.
     context: Context,
 }
 
 impl Generator {
+    /// Создаёт генератор с данными, собранными проверяющим (вызовы/геттеры/сеттеры расширений, метаданные, запросы отражения).
     pub(crate) fn new(
         extension_calls: HashMap<(usize, usize, usize), String>,
         extension_getters: HashMap<(usize, usize, usize), String>,
@@ -117,10 +169,12 @@ impl Generator {
         }
     }
 
+    /// Генерирует JS-код для однофайловой программы.
     pub(crate) fn generate(self, statements: &[Statement]) -> String {
         self.generate_selected(statements, statements, false)
     }
 
+    /// Генерирует JS-код модуля: все операторы программы участвуют в контексте, выводятся только `selected`, публичное экспортируется.
     pub(crate) fn generate_module(
         self,
         statements: &[Statement],
@@ -129,6 +183,7 @@ impl Generator {
         self.generate_selected(statements, selected, true)
     }
 
+    /// Собирает контекст из всех операторов и генерирует код для `selected`, добавляя используемые JS-хелперы в начало вывода.
     fn generate_selected(
         mut self,
         statements: &[Statement],
@@ -316,12 +371,14 @@ impl Generator {
         }
     }
 
+    /// Генерирует код для последовательности операторов.
     fn statements(&mut self, statements: &[Statement]) {
         for statement in statements {
             self.statement(statement);
         }
     }
 
+    /// Генерирует код для одного оператора.
     fn statement(&mut self, statement: &Statement) {
         let padding = "    ".repeat(self.indent);
         match statement {
@@ -502,6 +559,7 @@ impl Generator {
         }
     }
 
+    /// Генерирует JS-класс типа: конструктор из полей или инициализатора расширения, метод `fromEnv` при наличии метаданных `core.Env`, методы расширений.
     fn type_declaration(
         &mut self,
         name: &str,
@@ -589,6 +647,7 @@ impl Generator {
         self.output.push_str(&format!("{padding}}}\n"));
     }
 
+    /// Генерирует статический метод `fromEnv`: читает переменные окружения для полей с метаданными `core.Env`, валидирует и приводит их к типам полей, бросая `EnvError*`.
     fn generate_from_env_method(
         &mut self,
         name: &str,
@@ -729,6 +788,7 @@ impl Generator {
         self.output.push_str(&format!("{padding}}}\n"));
     }
 
+    /// Генерирует JS-метод класса из метода типа или расширения.
     fn type_method(&mut self, method: &TypeMethod) {
         let padding = "    ".repeat(self.indent);
         let parameters = js_parameters(&method.parameters, &self.context);
@@ -753,6 +813,7 @@ impl Generator {
         self.output.push_str(&format!("{padding}}}\n"));
     }
 
+    /// Генерирует варианты перечисления: единичный вариант как замороженный объект с `$tag`, варианты с полями — как классы.
     fn enum_declaration(
         &mut self,
         enum_name: &str,
@@ -788,6 +849,7 @@ impl Generator {
         }
     }
 
+    /// Генерирует JS-класс одного варианта перечисления с присваиванием `$tag` и полей в конструкторе.
     fn enum_class(
         &mut self,
         name: &str,
@@ -812,6 +874,7 @@ impl Generator {
             .push_str(&format!("{padding}    }}\n{padding}}}\n\n"));
     }
 
+    /// Генерирует JS-функцию из объявления функции; функции-расширения получают первым параметром `self`.
     fn function(
         &mut self,
         name: &str,
@@ -867,6 +930,7 @@ impl Generator {
         self.context.extension_self.set(previous_self);
     }
 
+    /// Генерирует блок `try` с цепочкой `if/else if` по типам ошибок и повторным выбросом непойманной ошибки.
     fn try_statement(&mut self, body: &[Statement], catches: &[CatchClause]) {
         let padding = "    ".repeat(self.indent);
         self.output.push_str(&format!("{padding}try {{\n"));
@@ -926,6 +990,7 @@ impl Generator {
             .push_str(&format!("{}}}\n", "    ".repeat(self.indent)));
     }
 
+    /// Генерирует цикл: `while` без инициализации и пост-итерации, иначе классический `for`.
     fn for_statement(
         &mut self,
         initializer: Option<&Statement>,
@@ -959,6 +1024,7 @@ impl Generator {
         self.output.push_str(&format!("{padding}}}\n"));
     }
 
+    /// Генерирует условный оператор; вложенный `if` в ветви `else` выводится в одну строку (`else if`).
     fn if_statement(
         &mut self,
         condition: &Expr,
@@ -1006,6 +1072,7 @@ impl Generator {
     }
 }
 
+/// Возвращает методы контракта с учётом родительских контрактов и подстановки аргументов типа; методы наследника переопределяют одноимённые родительские.
 fn contract_methods(contract: &Type, context: &Context) -> Vec<TypeMethod> {
     let Type::Named { name, arguments } = contract else {
         unreachable!();
@@ -1030,6 +1097,7 @@ fn contract_methods(contract: &Type, context: &Context) -> Vec<TypeMethod> {
     methods
 }
 
+/// Подставляет аргументы типа в сигнатуру метода: ограничения параметров типа, типы параметров, возвращаемый тип и `throws`.
 fn resolve_method(method: &TypeMethod, arguments: &HashMap<String, Type>) -> TypeMethod {
     let mut method = method.clone();
     for parameter in &mut method.type_parameters {
@@ -1049,6 +1117,7 @@ fn resolve_method(method: &TypeMethod, arguments: &HashMap<String, Type>) -> Typ
     method
 }
 
+/// Подставляет аргументы типа в тип: имена параметров типа заменяются соответствующими аргументами рекурсивно.
 fn resolve_type(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
     match ty {
         Type::Named {
@@ -1098,6 +1167,7 @@ fn resolve_type(ty: &Type, arguments: &HashMap<String, Type>) -> Type {
     }
 }
 
+/// Формирует JS-условие для ветви `catch`: по `$envError`-тегу для `EnvError`, иначе по `$tag`/классу вариантов перечисления.
 fn catch_condition(catch: &CatchClause, context: &Context) -> String {
     if catch.error_type == env::ENV_ERROR {
         return match &catch.variant {
@@ -1126,6 +1196,7 @@ fn catch_condition(catch: &CatchClause, context: &Context) -> String {
         .join(" || ")
 }
 
+/// Формирует JS-условие проверки одного варианта перечисления; учитывает обёрнутые `$withError` ошибки через `rootCause`.
 fn variant_catch_condition(enum_name: &str, variant: &EnumVariant) -> String {
     let name = format!("{}${}", js_symbol(enum_name), variant.name);
     if matches!(variant.fields, EnumVariantFields::Unit) {
@@ -1135,10 +1206,12 @@ fn variant_catch_condition(enum_name: &str, variant: &EnumVariant) -> String {
     }
 }
 
+/// Формирует JS-строковый литерал с экранированием.
 fn js_string_literal(value: &str) -> String {
     format!("{value:?}")
 }
 
+/// Формирует список параметров JS-функции: вариативные через `...`, значения по умолчанию через `=`.
 fn js_parameters(parameters: &[Parameter], context: &Context) -> String {
     parameters
         .iter()
@@ -1158,6 +1231,7 @@ fn js_parameters(parameters: &[Parameter], context: &Context) -> String {
         .join(", ")
 }
 
+/// Генерирует компонент заголовка цикла `for` (объявление, присваивание или выражение) без завершающей точки с запятой.
 fn for_component(statement: &Statement, context: &Context) -> String {
     match statement {
         Statement::Declaration {
@@ -1206,6 +1280,7 @@ fn for_component(statement: &Statement, context: &Context) -> String {
     }
 }
 
+/// Генерирует JS-код выражения; `parent_precedence` — приоритет внешней операции, при меньшем приоритете выражение оборачивается в скобки.
 fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
     match &expr.kind {
         ExprKind::Number(value) | ExprKind::String(value) => value.clone(),
@@ -1445,6 +1520,7 @@ fn expression(expr: &Expr, parent_precedence: u8, context: &Context) -> String {
     }
 }
 
+/// Генерирует выражение `metadataof(Имя)` — дескриптор отражения типа или контракта.
 fn reflection_metadata_of(arguments: &[Argument], context: &Context) -> String {
     context.reflection_used.set(true);
     let ExprKind::Variable(name) = &arguments[0].value.kind else {
@@ -1502,6 +1578,7 @@ fn reflection_metadata_of(arguments: &[Argument], context: &Context) -> String {
     }
 }
 
+/// Генерирует дескриптор отражения поля.
 fn reflection_member(field: &TypeField, module: usize, context: &Context) -> String {
     format!(
         "$descriptor({}, [], [], [], {})",
@@ -1510,6 +1587,7 @@ fn reflection_member(field: &TypeField, module: usize, context: &Context) -> Str
     )
 }
 
+/// Генерирует дескриптор отражения метода.
 fn reflection_method(method: &TypeMethod, module: usize, context: &Context) -> String {
     format!(
         "$descriptor({}, [], [], [], {})",
@@ -1518,6 +1596,7 @@ fn reflection_method(method: &TypeMethod, module: usize, context: &Context) -> S
     )
 }
 
+/// Генерирует массив метаданных узла, включая только метаданные, запрошенные во время выполнения.
 fn reflection_metadata(node: MetadataNodeId, context: &Context) -> String {
     let values = context
         .metadata_table
@@ -1546,6 +1625,7 @@ fn reflection_metadata(node: MetadataNodeId, context: &Context) -> String {
     format!("[{values}]")
 }
 
+/// Генерирует JS-представление значения метаданных.
 fn reflection_value(value: &MetadataValue) -> String {
     match value {
         MetadataValue::String(value) => js_string_literal(value),
@@ -1563,6 +1643,7 @@ fn reflection_value(value: &MetadataValue) -> String {
     }
 }
 
+/// Формирует список аргументов вызова: именованные аргументы ставятся на позиции параметров, пропуски заполняются `undefined`, вариативные аргументы идут последними.
 fn call_arguments(
     arguments: &[Argument],
     parameters: Option<&Vec<Parameter>>,
@@ -1619,6 +1700,7 @@ fn call_arguments(
     output.join(", ")
 }
 
+/// Формирует аргументы конструктора из литерала структуры: по именам полей типа, пропуски — `undefined`.
 fn type_literal_arguments(
     arguments: &[Argument],
     fields: &[TypeField],
@@ -1646,6 +1728,7 @@ fn type_literal_arguments(
         .join(", ")
 }
 
+/// Формирует аргументы конструктора варианта перечисления: позиционно для кортежных, по именам полей для структурных.
 fn enum_arguments(arguments: &[Argument], fields: &EnumVariantFields, context: &Context) -> String {
     match fields {
         EnumVariantFields::Tuple(_) => arguments
@@ -1676,6 +1759,7 @@ fn enum_arguments(arguments: &[Argument], fields: &EnumVariantFields, context: &
     }
 }
 
+/// Генерирует выражение `match`: цепочку сравнений для образцов-значений либо `switch` по `$tag` для образцов-вариантов.
 fn match_expression(
     expression_node: &Expr,
     target: &Expr,
@@ -1737,6 +1821,7 @@ fn match_expression(
     output
 }
 
+/// Генерирует `match` по образцам-значениям: немедленно вызываемая функция с цепочкой `if/else` и обязательной ветвью по умолчанию.
 fn value_match_expression(
     expression_node: &Expr,
     target: &Expr,

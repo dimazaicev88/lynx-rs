@@ -1,5 +1,6 @@
 use super::error::CompileError;
 
+/// Вид лексемы: идентификатор, число, строка, символ или конец файла.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum TokenKind {
     Ident,
@@ -9,24 +10,37 @@ pub(crate) enum TokenKind {
     Eof,
 }
 
+/// Лексема исходного кода с текстом и позицией.
 #[derive(Clone, Debug)]
 pub(crate) struct Token {
+    /// Вид лексемы.
     pub(crate) kind: TokenKind,
+    /// Исходный текст лексемы.
     pub(crate) text: String,
+    /// Номер строки начала лексемы (начиная с 1).
     pub(crate) line: usize,
+    /// Номер столбца начала лексемы (начиная с 1).
     pub(crate) column: usize,
+    /// `true`, если перед лексемой есть перенос строки (для ограничения точки с запятой).
     pub(crate) newline_before: bool,
 }
 
+/// Лексический анализатор, разбивающий исходный текст на лексемы.
 pub(crate) struct Lexer<'a> {
+    /// Исходный текст.
     source: &'a str,
+    /// Итератор символов с их смещениями.
     chars: std::str::CharIndices<'a>,
+    /// Текущий символ (смещение + символ).
     current: Option<(usize, char)>,
+    /// Текущая строка (начиная с 1).
     line: usize,
+    /// Текущий столбец (начиная с 1).
     column: usize,
 }
 
 impl<'a> Lexer<'a> {
+    /// Создаёт лексер для исходного текста, позиция — начало файла.
     pub(crate) fn new(source: &'a str) -> Self {
         let mut chars = source.char_indices();
         let current = chars.next();
@@ -38,6 +52,7 @@ impl<'a> Lexer<'a> {
             column: 1,
         }
     }
+    /// Переходит к следующему символу, обновляя строку и столбец; возвращает пройденный символ.
     fn advance(&mut self) -> Option<(usize, char)> {
         let old = self.current.take()?;
         self.current = self.chars.next();
@@ -49,17 +64,21 @@ impl<'a> Lexer<'a> {
         }
         Some(old)
     }
+    /// Возвращает текущий символ, не перемещаясь.
     fn peek(&self) -> Option<char> {
         self.current.map(|(_, ch)| ch)
     }
+    /// Возвращает символ, следующий за текущим, не перемещаясь.
     fn peek_next(&self) -> Option<char> {
         let mut chars = self.source[self.current?.0..].chars();
         chars.next()?;
         chars.next()
     }
+    /// Создаёт ошибку компиляции в текущей позиции.
     fn error(&self, message: impl Into<String>) -> CompileError {
         CompileError::new(message, self.line, self.column)
     }
+    /// Разбивает весь исходный текст на лексемы; возвращает ошибку при недопустимом символе или незакрытом литерале/комментарии.
     pub(crate) fn tokenize(mut self) -> Result<Vec<Token>, CompileError> {
         let mut tokens = Vec::new();
         let mut newline_before = false;

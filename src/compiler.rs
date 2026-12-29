@@ -21,6 +21,7 @@ use lexer::Lexer;
 use parser::Parser;
 use project::{DeclarationKind, load_project};
 
+/// Транспилирует однофайловую программу Lynx в JavaScript; `package`/`import` запрещены (нужна компиляция проекта).
 pub fn transpile(source: &str) -> Result<String, CompileError> {
     let tokens = Lexer::new(source).tokenize()?;
     let mut parser = Parser::new(tokens);
@@ -55,17 +56,23 @@ pub fn transpile(source: &str) -> Result<String, CompileError> {
     .generate(&program))
 }
 
+/// Сгенерированный JS-модуль проекта.
 #[derive(Debug)]
 pub struct ProjectModuleOutput {
+    /// Путь выходного JS-файла.
     pub path: PathBuf,
+    /// Содержимое модуля: импорты и сгенерированный код.
     pub javascript: String,
 }
 
+/// Результат транспиляции проекта.
 #[derive(Debug)]
 pub struct ProjectOutput {
+    /// Модули проекта в порядке загрузки.
     pub modules: Vec<ProjectModuleOutput>,
 }
 
+/// Транспилирует проект, начиная с входного файла: загружает модули, проверяет типы и генерирует JS для каждого модуля с импортами.
 pub fn transpile_project(entry: &Path) -> Result<ProjectOutput, String> {
     let mut project = load_project(entry)?;
     let mut checker = Checker::new();
@@ -134,6 +141,7 @@ pub fn transpile_project(entry: &Path) -> Result<ProjectOutput, String> {
     Ok(ProjectOutput { modules: output })
 }
 
+/// Формирует строки импортов ES-модулей для модуля: публичные объявления из других модулей и функции расширений из других файлов.
 fn module_imports(
     project: &project::ResolvedProject,
     module: usize,
@@ -199,6 +207,7 @@ fn module_imports(
         .collect()
 }
 
+/// Вычисляет относительный путь от выходного файла одного модуля к выходному файлу другого.
 fn relative_module_path(from: &Path, to: &Path) -> String {
     let from = from.parent().unwrap_or_else(|| Path::new(""));
     let from = from.components().collect::<Vec<_>>();

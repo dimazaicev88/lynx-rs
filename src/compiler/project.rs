@@ -10,6 +10,7 @@ use super::error::CompileError;
 use super::lexer::Lexer;
 use super::parser::Parser;
 
+/// Вид объявления верхнего уровня модуля.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum DeclarationKind {
     Type,
@@ -20,50 +21,82 @@ pub(crate) enum DeclarationKind {
     Extension,
 }
 
+/// Объявление верхнего уровня с каноническим именем.
 #[derive(Clone, Debug)]
 pub(crate) struct Declaration {
+    /// Имя в исходном коде.
     pub(crate) name: String,
+    /// Каноническое имя с учётом пакета (и модуля для приватных).
     pub(crate) canonical: String,
+    /// Вид объявления.
     pub(crate) kind: DeclarationKind,
+    /// Индекс модуля, в котором объявлено.
     pub(crate) module: usize,
+    /// Видимость объявления.
     pub(crate) visibility: Visibility,
+    /// Номер строки в исходном коде.
     line: usize,
+    /// Номер столбца в исходном коде.
     column: usize,
 }
 
+/// Импорт из другого пакета.
 #[derive(Clone, Debug)]
 pub(crate) struct ImportDeclaration {
+    /// Путь пакета.
     pub(crate) package: String,
+    /// Импортируемые имена; пустой список — весь пакет.
     pub(crate) names: Vec<String>,
+    /// Псевдоним пакета.
     pub(crate) alias: Option<String>,
+    /// Номер строки в исходном коде.
     line: usize,
+    /// Номер столбца в исходном коде.
     column: usize,
 }
 
+/// Загруженный модуль проекта.
 #[derive(Clone, Debug)]
 pub(crate) struct Module {
+    /// Индекс модуля в проекте.
     pub(crate) id: usize,
+    /// Отображаемое имя исходного файла.
     pub(crate) source_name: String,
+    /// Исходный код модуля.
     pub(crate) source: String,
+    /// Путь выходного JS-файла.
     pub(crate) output: PathBuf,
+    /// Имя пакета модуля.
     pub(crate) package: String,
+    /// Операторы модуля.
     pub(crate) statements: Vec<Statement>,
+    /// Импорты модуля.
     imports: Vec<ImportDeclaration>,
 }
 
+/// Проект после загрузки и разрешения имён: модули, плоский список операторов и данные резолвера.
 pub(crate) struct ResolvedProject {
+    /// Модули проекта в порядке загрузки.
     pub(crate) modules: Vec<Module>,
+    /// Операторы всех модулей в порядке загрузки.
     pub(crate) statements: Vec<Statement>,
+    /// Все объявления верхнего уровня.
     pub(crate) declarations: Vec<Declaration>,
+    /// Видимые расширения: (модуль-потребитель, модуль-владелец, имя расширения).
     pub(crate) visible_extensions: HashSet<(usize, usize, String)>,
+    /// Ссылки, нужные во время выполнения: (модуль-потребитель, каноническое имя).
     pub(crate) runtime_references: HashSet<(usize, String)>,
 }
 
+/// Ошибка резолвера с привязкой к модулю.
 struct Failure {
+    /// Индекс модуля, в котором возникла ошибка.
     module: usize,
+    /// Ошибка компиляции.
     error: CompileError,
 }
 
+/// Загружает проект, начиная с входного файла: разбирает модули, подгружает пакеты импортов, проверяет циклы и разрешает имена.
 pub(crate) fn load_project(entry: &Path) -> Result<ResolvedProject, String> {
     let entry = fs::canonicalize(entry).map_err(|error| format!("{}: {error}", entry.display()))?;
     let (entry_source, entry_statements) = parse_file(&entry)?;
@@ -96,18 +129,23 @@ pub(crate) fn load_project(entry: &Path) -> Result<ResolvedProject, String> {
     Resolver::new(&loader.modules).resolve()
 }
 
+/// Читает и разбирает файл: лексический анализ и парсинг с отрисовкой ошибок с указанием позиции.
 fn parse_file(path: &Path) -> Result<(String, Vec<Statement>), String> {
     let source =
         fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
+
     let tokens = Lexer::new(&source)
         .tokenize()
         .map_err(|error| error.render(&path.display().to_string(), &source))?;
+
     let statements = Parser::new(tokens)
         .parse_program()
         .map_err(|error| error.render(&path.display().to_string(), &source))?;
+
     Ok((source, statements))
 }
 
+/// Извлекает имя пакета модуля и проверяет порядок объявлений: `package` первым и единственным, импорты — до объявлений.
 fn package_name(path: &Path, source: &str, statements: &[Statement]) -> Result<String, String> {
     let mut package = None;
     for (index, statement) in statements.iter().enumerate() {
@@ -146,6 +184,7 @@ fn package_name(path: &Path, source: &str, statements: &[Statement]) -> Result<S
     Ok(package.unwrap_or_default())
 }
 
+/// Определяет корень исходников по пути входного файла и его пакету; проверяет, что конец пути файла совпадает с пакетом.
 fn source_root(
     entry: &Path,
     package: &str,
@@ -180,13 +219,19 @@ fn source_root(
     Ok(root)
 }
 
+/// Загрузчик модулей проекта: читает файлы, дедуплицирует по пути, подгружает пакеты.
 struct Loader {
+    /// Корень исходников проекта.
     source_root: PathBuf,
+    /// Загруженные модули в порядке загрузки.
     modules: Vec<Module>,
+    /// Индексы модулей по каноническому пути файла.
     files: HashMap<PathBuf, usize>,
 }
 
 impl Loader {
+
+    /// Загружает модуль по пути: разбирает файл, проверяет пакет, регистрирует модуль; при повторном обращении возвращает существующий индекс.
     fn load_module(&mut self, path: &Path, package: Option<&str>) -> Result<usize, String> {
         let path =
             fs::canonicalize(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -242,6 +287,7 @@ impl Loader {
         Ok(id)
     }
 
+    /// Загружает все `.lynx`-файлы пакета из соответствующего каталога корня исходников в лексикографическом порядке.
     fn load_package(&mut self, package: &str) -> Result<(), String> {
         if package.is_empty() {
             return Ok(());
@@ -270,6 +316,7 @@ impl Loader {
         Ok(())
     }
 
+    /// Проверяет отсутствие циклов в графе импортов между пакетами.
     fn check_import_cycles(&self) -> Result<(), String> {
         let mut graph = vec![Vec::new(); self.modules.len()];
         for module in &self.modules {
@@ -315,12 +362,14 @@ impl Loader {
         Ok(())
     }
 
+    /// Форматирует ошибку с привязкой к исходнику модуля.
     fn render_error(&self, module: usize, error: CompileError) -> String {
         let module = &self.modules[module];
         error.render(&module.source_name, &module.source)
     }
 }
 
+/// Доступ к позиции оператора в исходном коде для вариантов без полей `line`/`column` в структурном виде.
 trait StatementPosition {
     fn line(&self) -> usize;
     fn column(&self) -> usize;
@@ -376,21 +425,31 @@ impl StatementPosition for Statement {
     }
 }
 
+/// Метаинформация модуля для резолвера (пакет и импорты).
 #[derive(Clone)]
 struct ModuleMeta {
+    /// Имя пакета модуля.
     package: String,
+    /// Импорты модуля.
     imports: Vec<ImportDeclaration>,
 }
 
+/// Резолвер имён проекта: собирает объявления, проверяет импорты и переписывает имена в канонические.
 struct Resolver {
+    /// Модули проекта.
     modules: Vec<Module>,
+    /// Объявления верхнего уровня.
     declarations: Vec<Declaration>,
+    /// Метаинформация модулей.
     metas: Vec<ModuleMeta>,
+    /// Ссылки, нужные во время выполнения.
     runtime_references: HashSet<(usize, String)>,
+    /// Видимые расширения.
     visible_extensions: HashSet<(usize, usize, String)>,
 }
 
 impl Resolver {
+    /// Создаёт резолвер по загруженным модулям.
     fn new(modules: &[Module]) -> Self {
         Self {
             modules: modules.to_vec(),
@@ -407,6 +466,7 @@ impl Resolver {
         }
     }
 
+    /// Выполняет весь резолвинг и возвращает разрешённый проект; ошибки форматируются с привязкой к модулю.
     fn resolve(mut self) -> Result<ResolvedProject, String> {
         if let Err(failure) = self
             .collect_declarations()
@@ -429,11 +489,13 @@ impl Resolver {
         })
     }
 
+    /// Форматирует ошибку резолвера с привязкой к исходнику модуля.
     fn render_failure(&self, failure: Failure) -> String {
         let module = &self.modules[failure.module];
         failure.error.render(&module.source_name, &module.source)
     }
 
+    /// Собирает объявления верхнего уровня всех модулей и формирует канонические имена; проверяет дубли публичных имён в пакете.
     fn collect_declarations(&mut self) -> Result<(), Failure> {
         let mut public = HashMap::new();
         for module in &self.modules {
@@ -562,6 +624,7 @@ impl Resolver {
         Ok(())
     }
 
+    /// Проверяет, что все импортированные имена существуют и публичны; заполняет видимые расширения для модулей пакета и импортёров.
     fn validate_imports(&mut self) -> Result<(), Failure> {
         for meta in &self.metas {
             for import in &meta.imports {
@@ -626,6 +689,7 @@ impl Resolver {
         Ok(())
     }
 
+    /// Разрешает имена во всех операторах всех модулей.
     fn resolve_statements(&mut self) -> Result<(), Failure> {
         for id in 0..self.modules.len() {
             let mut statements = std::mem::take(&mut self.modules[id].statements);
@@ -637,16 +701,19 @@ impl Resolver {
         Ok(())
     }
 
+    /// Ищет объявление по имени в текущем модуле, затем публичные объявления пакета, затем импортированные по имени.
     fn declaration(&self, module: usize, name: &str) -> Option<Declaration> {
         self.declaration_where(module, name, |_| true)
     }
 
+    /// Ищет объявление метаданных по имени (с учётом модуля, пакета и импортов).
     fn metadata_declaration(&self, module: usize, name: &str) -> Option<Declaration> {
         self.declaration_where(module, name, |declaration| {
             declaration.kind == DeclarationKind::Metadata
         })
     }
 
+    /// Общий поиск объявления по имени с фильтром; порядок: текущий модуль → публичные пакета → импортированные.
     fn declaration_where(
         &self,
         module: usize,
@@ -681,6 +748,7 @@ impl Resolver {
             .cloned()
     }
 
+    /// Ищет объявление по псевдониму пакета (`import пакет as Псевдоним`).
     fn imported_alias(&self, module: usize, alias: &str, name: &str) -> Option<Declaration> {
         self.declarations
             .iter()
@@ -695,6 +763,7 @@ impl Resolver {
             .cloned()
     }
 
+    /// Переписывает имена в типе на канонические; имена из `parameters` (параметры типа) не трогает.
     fn resolve_type(&self, module: usize, ty: &mut Type, parameters: &[String]) {
         match ty {
             Type::Named { name, arguments } => {
@@ -744,6 +813,7 @@ impl Resolver {
         }
     }
 
+    /// Возвращает имена параметров типа.
     fn parameter_names(parameters: &[TypeParameter]) -> Vec<String> {
         parameters
             .iter()
@@ -751,6 +821,7 @@ impl Resolver {
             .collect()
     }
 
+    /// Разрешает метаданные, типы и значения по умолчанию параметров.
     fn resolve_parameters(
         &mut self,
         module: usize,
@@ -766,6 +837,7 @@ impl Resolver {
         }
     }
 
+    /// Разрешает использования метаданных: имя объявления на каноническое (или `Env` на `core.Env`) и аргументы.
     fn resolve_metadata(
         &mut self,
         module: usize,
@@ -782,6 +854,7 @@ impl Resolver {
         }
     }
 
+    /// Разрешает метод: метаданные, ограничения параметров типа, параметры, возвращаемый тип, `throws` и тело.
     fn resolve_method(
         &mut self,
         module: usize,
@@ -804,6 +877,7 @@ impl Resolver {
         self.resolve_body(module, &mut method.body, &generics)
     }
 
+    /// Разрешает тело функции: операторы блока или выражение.
     fn resolve_body(
         &mut self,
         module: usize,
@@ -824,6 +898,7 @@ impl Resolver {
         Ok(())
     }
 
+    /// Разрешает оператор: присваивает индекс модуля владельцу объявления и рекурсивно разрешает все имена внутри.
     fn resolve_statement(
         &mut self,
         module: usize,
@@ -1103,6 +1178,7 @@ impl Resolver {
         Ok(())
     }
 
+    /// Заменяет имя объявления на каноническое по совпадению модуля, вида и позиции.
     fn rename_declaration(
         &self,
         module: usize,
@@ -1122,6 +1198,7 @@ impl Resolver {
         }
     }
 
+    /// Разрешает поля: метаданные, типы и значения по умолчанию.
     fn resolve_fields(&mut self, module: usize, fields: &mut [TypeField], generics: &[String]) {
         for field in fields {
             self.resolve_metadata(module, &mut field.metadata, generics);
@@ -1132,6 +1209,7 @@ impl Resolver {
         }
     }
 
+    /// Разрешает выражение: присваивает индекс модуля и переписывает переменные на канонические имена с записью ссылок.
     fn resolve_expression(&mut self, module: usize, generics: &[String], expression: &mut Expr) {
         expression.module = module;
         match &mut expression.kind {
@@ -1254,6 +1332,7 @@ impl Resolver {
         }
     }
 
+    /// Разрешает значения аргументов вызова.
     fn resolve_arguments(
         &mut self,
         module: usize,
@@ -1265,6 +1344,7 @@ impl Resolver {
         }
     }
 
+    /// Записывает ссылку на объявление как ссылку времени выполнения (контракты и метаданные не записываются).
     fn record_reference(&mut self, module: usize, declaration: &Declaration) {
         if !matches!(
             declaration.kind,
@@ -1276,6 +1356,7 @@ impl Resolver {
     }
 }
 
+/// Возвращает индекс метаописания модуля в списке по указателю.
 fn meta_id(metas: &[ModuleMeta], meta: &ModuleMeta) -> usize {
     metas
         .iter()

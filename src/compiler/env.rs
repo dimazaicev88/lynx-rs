@@ -1,9 +1,13 @@
 use super::ast::{EnumVariant, EnumVariantFields, Parameter, Type};
 
+/// Имя схемы переменных окружения в std (core.Env).
 pub(crate) const ENV_SCHEMA: &str = "core.Env";
+/// Имя типа ошибки доступа к переменным окружения.
 pub(crate) const ENV_ERROR: &str = "EnvError";
+/// Имя встроенной функции чтения переменной окружения.
 pub(crate) const FROM_ENV: &str = "fromEnv";
 
+/// Возвращает параметры встроенной функции `fromEnv`: `name` и `required` (по умолчанию `true`).
 pub(crate) fn parameters() -> Vec<Parameter> {
     vec![
         Parameter {
@@ -32,6 +36,7 @@ pub(crate) fn parameters() -> Vec<Parameter> {
     ]
 }
 
+/// Возвращает именованный тип ошибки `EnvError`.
 pub(crate) fn error_type() -> Type {
     Type::Named {
         name: ENV_ERROR.to_string(),
@@ -39,6 +44,7 @@ pub(crate) fn error_type() -> Type {
     }
 }
 
+/// Возвращает варианты перечисления `EnvError`: `Missing` (2 поля), `InvalidNumber` и `InvalidBoolean` (по 3 поля).
 pub(crate) fn error_variants() -> Vec<EnumVariant> {
     ["Missing", "InvalidNumber", "InvalidBoolean"]
         .into_iter()
@@ -55,6 +61,7 @@ pub(crate) fn error_variants() -> Vec<EnumVariant> {
         .collect()
 }
 
+/// Возвращает тег (индекс) варианта `EnvError` по имени; `None` для неизвестного имени.
 pub(crate) fn error_variant_tag(name: &str) -> Option<usize> {
     match name {
         "Missing" => Some(0),

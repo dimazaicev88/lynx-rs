@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
+/// Идентификатор узла AST в таблице метаданных: (индекс модуля, строка, столбец).
 pub(crate) type MetadataNodeId = (usize, usize, usize);
 
+/// Значение аргумента метаданных после проверки типов.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum MetadataValue {
     String(String),
@@ -11,15 +13,20 @@ pub(crate) enum MetadataValue {
     Array(Vec<MetadataValue>),
 }
 
+/// Экземпляр метаданных, привязанный к узлу AST: каноническое имя и значения аргументов в порядке объявления параметров.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CheckedMetadata {
+    /// Каноническое (полное) имя объявления метаданных.
     canonical_name: String,
+    /// Имена параметров в порядке объявления в `metadata`-блоке.
     parameter_names: Vec<String>,
+    /// Значения аргументов, соответствующие `parameter_names` позиционно.
     values: Vec<MetadataValue>,
 }
 
 #[allow(dead_code)]
 impl CheckedMetadata {
+    /// Создаёт экземпляр метаданных; количество имён параметров должно совпадать с количеством значений.
     pub(crate) fn new(
         canonical_name: String,
         parameter_names: Vec<String>,
@@ -33,14 +40,17 @@ impl CheckedMetadata {
         }
     }
 
+    /// Возвращает каноническое имя объявления метаданных.
     pub(crate) fn canonical_name(&self) -> &str {
         &self.canonical_name
     }
 
+    /// Возвращает все значения аргументов в порядке объявления параметров.
     pub(crate) fn values(&self) -> &[MetadataValue] {
         &self.values
     }
 
+    /// Возвращает итератор пар (имя параметра, значение).
     pub(crate) fn entries(&self) -> impl Iterator<Item = (&str, &MetadataValue)> {
         self.parameter_names
             .iter()
@@ -48,6 +58,7 @@ impl CheckedMetadata {
             .zip(self.values.iter())
     }
 
+    /// Возвращает значение аргумента по имени параметра.
     pub(crate) fn value(&self, name: &str) -> Option<&MetadataValue> {
         self.parameter_names
             .iter()
@@ -55,6 +66,7 @@ impl CheckedMetadata {
             .map(|index| &self.values[index])
     }
 
+    /// Возвращает строковое значение аргумента; паникует, если аргумент отсутствует или не строка.
     pub(crate) fn string(&self, name: &str) -> &str {
         match self.value(name) {
             Some(MetadataValue::String(value)) => value,
@@ -62,6 +74,7 @@ impl CheckedMetadata {
         }
     }
 
+    /// Возвращает числовое значение аргумента; паникует, если аргумент отсутствует или не число.
     pub(crate) fn number(&self, name: &str) -> f64 {
         match self.value(name) {
             Some(MetadataValue::Number(value)) => value
@@ -71,6 +84,7 @@ impl CheckedMetadata {
         }
     }
 
+    /// Возвращает логическое значение аргумента; паникует, если аргумент отсутствует или не логическое.
     pub(crate) fn boolean(&self, name: &str) -> bool {
         match self.value(name) {
             Some(MetadataValue::Boolean(value)) => *value,
@@ -78,10 +92,12 @@ impl CheckedMetadata {
         }
     }
 
+    /// Возвращает `true`, если аргумент присутствует и равен `null`.
     pub(crate) fn is_null(&self, name: &str) -> bool {
         matches!(self.value(name), Some(MetadataValue::Null))
     }
 
+    /// Возвращает массив значений аргумента; паникует, если аргумент отсутствует или не массив.
     pub(crate) fn array(&self, name: &str) -> &[MetadataValue] {
         match self.value(name) {
             Some(MetadataValue::Array(values)) => values,
@@ -90,17 +106,21 @@ impl CheckedMetadata {
     }
 }
 
+/// Таблица проверенных метаданных, индексированная по узлам AST.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MetadataTable {
+    /// Экземпляры метаданных по идентификатору узла AST.
     values: HashMap<MetadataNodeId, Vec<CheckedMetadata>>,
 }
 
 #[allow(dead_code)]
 impl MetadataTable {
+    /// Добавляет экземпляр метаданных к узлу AST.
     pub(crate) fn insert(&mut self, node: MetadataNodeId, metadata: CheckedMetadata) {
         self.values.entry(node).or_default().push(metadata);
     }
 
+    /// Возвращает метаданные с указанным каноническим именем для узла AST.
     pub(crate) fn get(
         &self,
         node: MetadataNodeId,
@@ -112,6 +132,7 @@ impl MetadataTable {
             .find(|metadata| metadata.canonical_name == canonical_name)
     }
 
+    /// Возвращает все метаданные узла AST (пустой срез, если их нет).
     pub(crate) fn all(&self, node: MetadataNodeId) -> &[CheckedMetadata] {
         self.values.get(&node).map_or(&[], Vec::as_slice)
     }

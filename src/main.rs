@@ -5,20 +5,29 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
+/// Параметры запуска компилятора.
 struct Options {
+    /// Входной файл `.lynx` или `-` для чтения исходника из stdin.
     input: String,
+    /// Выходной файл или каталог; `None` — вывод в stdout.
     output: Option<String>,
+    /// `true` — только проверка без генерации вывода.
     check_only: bool,
 }
 
+/// Действие, выбранное по аргументам командной строки.
 enum Action {
+    /// Запуск компиляции с параметрами.
     Run(Options),
+    /// Вывод версии.
     Version,
+    /// Вывод справки.
     Help,
 }
 
 const USAGE: &str = "Usage: lynxc [-check] [-o <file>] [-version] <file.lynx|->";
 
+/// Разбирает аргументы командной строки; возвращает ошибку с описанием при некорректных опциях.
 fn parse_arguments() -> Result<Action, String> {
     let mut arguments = env::args().skip(1);
     let mut input = None;
@@ -62,6 +71,7 @@ fn parse_arguments() -> Result<Action, String> {
     }))
 }
 
+/// Читает исходник из файла или stdin (путь `-`).
 fn read_source(path: &str) -> io::Result<String> {
     if path == "-" {
         let mut source = String::new();
@@ -72,6 +82,7 @@ fn read_source(path: &str) -> io::Result<String> {
     }
 }
 
+/// Выполняет компиляцию: вход из stdin — однофайловая транспиляция, иначе — компиляция проекта.
 fn run(options: Options) -> Result<(), ExitCode> {
     if options.input != "-" {
         return run_project(options);
@@ -103,6 +114,7 @@ fn run(options: Options) -> Result<(), ExitCode> {
     Ok(())
 }
 
+/// Компилирует проект и записывает модули: в один файл при единственном модуле и `.js`-выводе, иначе в каталог.
 fn run_project(options: Options) -> Result<(), ExitCode> {
     let project =
         compiler::transpile_project(std::path::Path::new(&options.input)).map_err(|error| {
@@ -151,6 +163,7 @@ fn run_project(options: Options) -> Result<(), ExitCode> {
     Ok(())
 }
 
+/// Точка входа CLI: разбор аргументов и выполнение выбранного действия.
 fn main() -> ExitCode {
     match parse_arguments() {
         Ok(Action::Version) => {
