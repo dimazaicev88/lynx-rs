@@ -34,7 +34,7 @@ external fun connect(url: String): Connection
 external class Client
 external contract ClientModule { fun request(url: String): Response }
 external const version: String
-external record RequestOptions { timeout?: Number }
+external record RequestOptions { const timeout?: Number }
 external choice EventType {
   @JsValue("click") Click,
   @JsValue("mouseover") MouseOver,
@@ -120,7 +120,7 @@ const currentVersion = version;
 Форма 5 стирает record и создаёт plain object:
 
 ```lynx
-external record RequestOptions { timeout?: Number }
+external record RequestOptions { const timeout?: Number }
 const options = RequestOptions {}
 ```
 

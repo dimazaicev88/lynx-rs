@@ -6,14 +6,16 @@
 
 Полный набор форм:
 
-1. обязательное неизменяемое поле `field: T`;
+1. обязательное неизменяемое поле `const field: T`;
 2. изменяемое поле `let field: T`;
-3. поле с закрытым константным default `field: T = value`;
-4. optional-поле `field?: T`;
+3. поле с закрытым константным default `const field: T = value` или `let field: T = value`;
+4. optional-поле `const field?: T` или `let field?: T`;
 5. generic `record Name<T>`;
 6. литерал `Name { field: value }`;
 7. вычисление явных полей в порядке записи и defaults в порядке объявления;
 8. structural `external record`.
+
+Каждое поле `record`, включая поля `external record`, обязано начинаться с `const` или `let`. Форма `field: T` без одного из этих модификаторов запрещена.
 
 Вызов `Name(...)` запрещён. `init`, методы, static-методы и реализации контрактов запрещены. Обычный record номинален, external structural. Оба не имеют runtime-метки и используют ссылочное равенство.
 
@@ -23,12 +25,12 @@
 
 ```lynx
 record DbConfig {
-  login: String
+  const login: String
   let retries: Number
-  password: String = ""
-  token?: String
+  const password: String = ""
+  const token?: String
 }
-record Box<T> { value: T }
+record Box<T> { const value: T }
 const config = DbConfig { login: "admin", retries: 3 }
 config.retries = 4
 const box: Box<Number> = Box { value: 42 }
@@ -48,9 +50,9 @@ const config = DbConfig {
 
 ```lynx
 external record RequestOptions {
-  method: String = "GET"
-  token: String | Null
-  timeout?: Number
+  const method: String = "GET"
+  const token: String | Null
+  const timeout?: Number
 }
 const options = RequestOptions { token: null }
 ```
@@ -61,10 +63,10 @@ const options = RequestOptions { token: null }
 
 ```lynx
 record DbConfig {
-  login: String
+  const login: String
   let retries: Number
-  password: String = ""
-  token?: String
+  const password: String = ""
+  const token?: String
 }
 const config = DbConfig { login: "admin", retries: 3 }
 ```
@@ -76,7 +78,7 @@ const config = {login: "admin", retries: 3, password: ""};
 Форма 5 стирает generic-аргументы:
 
 ```lynx
-record Box<T> { value: T }
+record Box<T> { const value: T }
 const box: Box<Number> = Box { value: 42 }
 ```
 
@@ -119,9 +121,9 @@ const config = {
 
 ```lynx
 external record RequestOptions {
-  method: String = "GET"
-  token: String | Null
-  timeout?: Number
+  const method: String = "GET"
+  const token: String | Null
+  const timeout?: Number
 }
 const options = RequestOptions { token: null }
 ```

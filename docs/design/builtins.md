@@ -131,12 +131,12 @@ const message = "Answer: " + String(42);
 
 ```lynx
 external record PropertyDescriptor {
-  value?: Any
-  writable?: Boolean
-  enumerable?: Boolean
-  configurable?: Boolean
-  get?: () -> Any
-  set?: (value: Any) -> Unit
+  const value?: Any
+  const writable?: Boolean
+  const enumerable?: Boolean
+  const configurable?: Boolean
+  const get?: () -> Any
+  const set?: (value: Any) -> Unit
 }
 ```
 

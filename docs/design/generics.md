@@ -24,7 +24,7 @@
 
 ```lynx
 class Box<T> { const value: T }
-record Pair<T> { first: T, second: T }
+record Pair<T> { const first: T, const second: T }
 contract Producer<T> { fun get(): T }
 choice Either<L, R> { Left(L), Right(R) }
 

@@ -10,8 +10,8 @@
 2. `T?` как сокращение `T | Null`;
 3. явный `T | Undefined` и комбинированный `T | Null | Undefined`;
 4. optional-параметр `param?: T`;
-5. optional-поле `field?: T`;
-6. обязательное поле `field: T | Undefined`, которое нужно указать явно;
+5. optional-поле `const field?: T` или `let field?: T`;
+6. обязательное поле `const field: T | Undefined` или `let field: T | Undefined`, которое нужно указать явно;
 7. проверка наличия ключа или индекса через `in`;
 8. `delete object.field` для изменяемого optional-поля;
 9. `??` для значения по умолчанию;
@@ -48,7 +48,7 @@ configure(null)
 ```lynx
 record Options {
   let timeout?: Number
-  required: String | Undefined
+  const required: String | Undefined
 }
 const options = Options { required: undefined }
 options.timeout = undefined

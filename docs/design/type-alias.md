@@ -43,8 +43,8 @@ const nextId: UserId = "next"
 
 ```lynx
 record Node<T> {
-  value: T
-  next: NodeLink<T>
+  const value: T
+  const next: NodeLink<T>
 }
 type NodeLink<T> = Node<T> | Null
 const node: Node<Number> = Node { value: 1, next: null }
