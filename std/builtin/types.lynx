@@ -1359,6 +1359,170 @@ external contract Float64Array {
 }
 
 
+@JsBuiltin("BigInt64Array")
+external contract BigInt64Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
+
+    fun copyWithin(
+        target: Number,
+        start: Number,
+        end?: Number
+    ): BigInt64Array
+
+    fun every(
+        predicate: (value: BigInt, index: Number, array: BigInt64Array) -> Boolean,
+        thisArg?: Any
+    ): Boolean
+
+    fun fill(
+        value: BigInt,
+        start?: Number,
+        end?: Number
+    ): BigInt64Array
+
+    fun filter(
+        predicate: (value: BigInt, index: Number, array: BigInt64Array) -> Any,
+        thisArg?: Any
+    ): BigInt64Array
+
+    fun find(
+        predicate: (value: BigInt, index: Number, obj: BigInt64Array) -> Boolean,
+        thisArg?: Any
+    ): BigInt | Undefined
+
+    fun findIndex(
+        predicate: (value: BigInt, index: Number, obj: BigInt64Array) -> Boolean,
+        thisArg?: Any
+    ): Number
+
+    fun forEach(
+        callback: (value: BigInt, index: Number, array: BigInt64Array) -> Unit,
+        thisArg?: Any
+    ): Unit
+
+    fun indexOf(searchElement: BigInt, fromIndex?: Number): Number
+    fun includes(searchElement: BigInt, fromIndex?: Number): Boolean
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: BigInt, fromIndex?: Number): Number
+
+    fun map(
+        callback: (value: BigInt, index: Number, array: BigInt64Array) -> BigInt,
+        thisArg?: Any
+    ): BigInt64Array
+
+    fun <U> reduce(
+        callback: (previousValue: U, currentValue: BigInt, currentIndex: Number, array: BigInt64Array) -> U,
+        initialValue: U
+    ): U
+
+    fun <U> reduceRight(
+        callback: (previousValue: U, currentValue: BigInt, currentIndex: Number, array: BigInt64Array) -> U,
+        initialValue: U
+    ): U
+
+    fun reverse(): BigInt64Array
+    fun set(array: ArrayLike<BigInt>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): BigInt64Array
+
+    fun some(
+        predicate: (value: BigInt, index: Number, array: BigInt64Array) -> Boolean,
+        thisArg?: Any
+    ): Boolean
+
+    fun sort(compare?: (a: BigInt, b: BigInt) -> Number | BigInt): BigInt64Array
+    fun subarray(begin?: Number, end?: Number): BigInt64Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): BigInt64Array
+}
+
+
+@JsBuiltin("BigUint64Array")
+external contract BigUint64Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
+
+    fun copyWithin(
+        target: Number,
+        start: Number,
+        end?: Number
+    ): BigUint64Array
+
+    fun every(
+        predicate: (value: BigInt, index: Number, array: BigUint64Array) -> Boolean,
+        thisArg?: Any
+    ): Boolean
+
+    fun fill(
+        value: BigInt,
+        start?: Number,
+        end?: Number
+    ): BigUint64Array
+
+    fun filter(
+        predicate: (value: BigInt, index: Number, array: BigUint64Array) -> Any,
+        thisArg?: Any
+    ): BigUint64Array
+
+    fun find(
+        predicate: (value: BigInt, index: Number, obj: BigUint64Array) -> Boolean,
+        thisArg?: Any
+    ): BigInt | Undefined
+
+    fun findIndex(
+        predicate: (value: BigInt, index: Number, obj: BigUint64Array) -> Boolean,
+        thisArg?: Any
+    ): Number
+
+    fun forEach(
+        callback: (value: BigInt, index: Number, array: BigUint64Array) -> Unit,
+        thisArg?: Any
+    ): Unit
+
+    fun indexOf(searchElement: BigInt, fromIndex?: Number): Number
+    fun includes(searchElement: BigInt, fromIndex?: Number): Boolean
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: BigInt, fromIndex?: Number): Number
+
+    fun map(
+        callback: (value: BigInt, index: Number, array: BigUint64Array) -> BigInt,
+        thisArg?: Any
+    ): BigUint64Array
+
+    fun <U> reduce(
+        callback: (previousValue: U, currentValue: BigInt, currentIndex: Number, array: BigUint64Array) -> U,
+        initialValue: U
+    ): U
+
+    fun <U> reduceRight(
+        callback: (previousValue: U, currentValue: BigInt, currentIndex: Number, array: BigUint64Array) -> U,
+        initialValue: U
+    ): U
+
+    fun reverse(): BigUint64Array
+    fun set(array: ArrayLike<BigInt>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): BigUint64Array
+
+    fun some(
+        predicate: (value: BigInt, index: Number, array: BigUint64Array) -> Boolean,
+        thisArg?: Any
+    ): Boolean
+
+    fun sort(compare?: (a: BigInt, b: BigInt) -> Number | BigInt): BigUint64Array
+    fun subarray(begin?: Number, end?: Number): BigUint64Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): BigUint64Array
+}
+
+
 external contract ArrayBufferView {
     let buffer: ArrayBuffer
     let byteLength: Number
@@ -1575,6 +1739,24 @@ external contract WeakMap<K, V> {
 }
 
 
+@JsBuiltin("WeakRef")
+external contract WeakRef<T> {
+    fun deref(): T | Undefined
+}
+
+
+@JsBuiltin("FinalizationRegistry")
+external contract FinalizationRegistry<T> {
+    fun register(
+        target: Object | Symbol,
+        heldValue: T,
+        unregisterToken?: Object | Symbol
+    ): Unit
+
+    fun unregister(unregisterToken: Object | Symbol): Unit
+}
+
+
 external contract PromiseLike<T> {
 
     fun <R, F> then(
@@ -1696,6 +1878,642 @@ external record DateTimeFormatOptions {
     let hourCycle?: String
     let fractionalSecondDigits?: Number
 }
+
+external record ResolvedCollatorOptions {
+    const locale: String
+    const usage: String
+    const sensitivity: String
+    const ignorePunctuation: Boolean
+    const collation: String
+    const caseFirst: String
+    const numeric: Boolean
+}
+
+@JsBuiltin("Intl.Collator")
+external contract Collator {
+    fun compare(x: String, y: String): Number
+    fun resolvedOptions(): ResolvedCollatorOptions
+}
+
+external record ResolvedNumberFormatOptions {
+    const locale: String
+    const numberingSystem: String
+    const style: String
+    const currency?: String
+    const minimumIntegerDigits: Number
+    const minimumFractionDigits: Number
+    const maximumFractionDigits: Number
+    const minimumSignificantDigits?: Number
+    const maximumSignificantDigits?: Number
+    const useGrouping: Boolean
+}
+
+external record NumberFormatPart {
+    const type: String
+    const value: String
+}
+
+@JsBuiltin("Intl.NumberFormat")
+external contract NumberFormat {
+    fun format(value: Number | BigInt): String
+    fun formatToParts(value?: Number | BigInt): [NumberFormatPart]
+    fun resolvedOptions(): ResolvedNumberFormatOptions
+}
+
+external record ResolvedDateTimeFormatOptions {
+    const locale: String
+    const calendar: String
+    const numberingSystem: String
+    const timeZone: String
+    const hour12?: Boolean
+    const weekday?: String
+    const era?: String
+    const year?: String
+    const month?: String
+    const day?: String
+    const hour?: String
+    const minute?: String
+    const second?: String
+    const timeZoneName?: String
+}
+
+external record DateTimeFormatPart {
+    const type: String
+    const value: String
+}
+
+@JsBuiltin("Intl.DateTimeFormat")
+external contract DateTimeFormat {
+    fun format(date?: Date | Number): String
+    fun formatToParts(date?: Date | Number): [DateTimeFormatPart]
+    fun resolvedOptions(): ResolvedDateTimeFormatOptions
+}
+
+
+external record LocaleOptions {
+    let baseName?: String
+    let calendar?: String
+    let caseFirst?: String
+    let collation?: String
+    let hourCycle?: String
+    let language?: String
+    let numberingSystem?: String
+    let numeric?: Boolean
+    let region?: String
+    let script?: String
+}
+
+@JsBuiltin("Intl.Locale")
+external contract Locale {
+    const baseName: String
+    const language: String
+    const calendar?: String
+    const caseFirst?: String
+    const collation?: String
+    const hourCycle?: String
+    const numberingSystem?: String
+    const numeric?: Boolean
+    const region?: String
+    const script?: String
+
+    fun maximize(): Locale
+    fun minimize(): Locale
+    fun toString(): String
+}
+
+external record RelativeTimeFormatOptions {
+    let localeMatcher?: String
+    let numeric?: String
+    let style?: String
+}
+
+external record ResolvedRelativeTimeFormatOptions {
+    const locale: String
+    const style: String
+    const numeric: String
+    const numberingSystem: String
+}
+
+external record RelativeTimeFormatPart {
+    const type: String
+    const value: String
+    const unit?: String
+}
+
+@JsBuiltin("Intl.RelativeTimeFormat")
+external contract RelativeTimeFormat {
+    fun format(value: Number, unit: String): String
+    fun formatToParts(value: Number, unit: String): [RelativeTimeFormatPart]
+    fun resolvedOptions(): ResolvedRelativeTimeFormatOptions
+}
+
+external record PluralRulesOptions {
+    let localeMatcher?: String
+    let type?: String
+    let minimumIntegerDigits?: Number
+    let minimumFractionDigits?: Number
+    let maximumFractionDigits?: Number
+    let minimumSignificantDigits?: Number
+    let maximumSignificantDigits?: Number
+}
+
+external record ResolvedPluralRulesOptions {
+    const locale: String
+    const pluralCategories: [String]
+    const type: String
+    const minimumIntegerDigits: Number
+    const minimumFractionDigits: Number
+    const maximumFractionDigits: Number
+    const minimumSignificantDigits?: Number
+    const maximumSignificantDigits?: Number
+}
+
+@JsBuiltin("Intl.PluralRules")
+external contract PluralRules {
+    fun select(n: Number): String
+    fun resolvedOptions(): ResolvedPluralRulesOptions
+}
+
+external record ListFormatOptions {
+    let localeMatcher?: String
+    let type?: String
+    let style?: String
+}
+
+external record ResolvedListFormatOptions {
+    const locale: String
+    const style: String
+    const type: String
+}
+
+external record ListFormatPart {
+    const type: String
+    const value: String
+}
+
+@JsBuiltin("Intl.ListFormat")
+external contract ListFormat {
+    fun format(list: ReadonlyArray<String>): String
+    fun formatToParts(list: ReadonlyArray<String>): [ListFormatPart]
+    fun resolvedOptions(): ResolvedListFormatOptions
+}
+
+
+external record SegmenterOptions {
+    let localeMatcher?: String
+    let granularity?: String
+}
+
+external record ResolvedSegmenterOptions {
+    const locale: String
+    const granularity: String
+}
+
+@JsBuiltin("Intl.Segmenter")
+external contract Segmenter {
+    fun segment(input: String): Segments
+    fun resolvedOptions(): ResolvedSegmenterOptions
+}
+
+external contract Segments {
+    fun containing(codeUnitIndex?: Number): SegmentData
+}
+
+external record SegmentData {
+    let segment: String
+    let index: Number
+    let input: String
+    let isWordLike?: Boolean
+}
+
+external record DisplayNamesOptions {
+    let localeMatcher?: String
+    let style?: String
+    let type: String
+    let languageDisplay?: String
+    let fallback?: String
+}
+
+external record ResolvedDisplayNamesOptions {
+    const locale: String
+    const style: String
+    const type: String
+    const fallback: String
+    const languageDisplay?: String
+}
+
+@JsBuiltin("Intl.DisplayNames")
+external contract DisplayNames {
+    fun of(code: String): String | Undefined
+    fun resolvedOptions(): ResolvedDisplayNamesOptions
+}
+
+
+external record TextEncoderEncodeIntoResult {
+    const read: Number
+    const written: Number
+}
+
+@JsBuiltin("TextEncoder")
+external contract TextEncoder {
+    const encoding: String
+
+    fun encode(input?: String): Uint8Array
+    fun encodeInto(source: String, destination: Uint8Array): TextEncoderEncodeIntoResult
+}
+
+external record TextDecoderOptions {
+    let fatal?: Boolean
+    let ignoreBOM?: Boolean
+}
+
+external record TextDecodeOptions {
+    let stream?: Boolean
+}
+
+@JsBuiltin("TextDecoder")
+external contract TextDecoder {
+    const encoding: String
+    const fatal: Boolean
+    const ignoreBOM: Boolean
+
+    fun decode(
+        input?: ArrayBufferView | ArrayBuffer,
+        options?: TextDecodeOptions
+    ): String
+}
+
+
+@JsBuiltin("URL")
+external contract URL {
+    let hash: String
+    let host: String
+    let hostname: String
+    let href: String
+    const origin: String
+    let password: String
+    let pathname: String
+    let port: String
+    let protocol: String
+    let search: String
+    const searchParams: URLSearchParams
+    let username: String
+
+    fun toString(): String
+    fun toJSON(): String
+}
+
+@JsBuiltin("URLSearchParams")
+external contract URLSearchParams {
+    const size: Number
+
+    fun append(name: String, value: String): Unit
+    fun delete(name: String, value?: String): Unit
+    fun get(name: String): String?
+    fun getAll(name: String): [String]
+    fun has(name: String, value?: String): Boolean
+    fun set(name: String, value: String): Unit
+    fun sort(): Unit
+    fun toString(): String
+
+    fun forEach(
+        callback: (value: String, key: String, parent: URLSearchParams) -> Unit,
+        thisArg?: Any
+    ): Unit
+}
+
+
+external record EventListenerOptions {
+    let capture?: Boolean
+}
+
+external record AddEventListenerOptions {
+    let capture?: Boolean
+    let once?: Boolean
+    let passive?: Boolean
+    let signal?: AbortSignal
+}
+
+external contract EventListenerObject {
+    fun handleEvent(object: Event): Unit
+}
+
+@JsBuiltin("EventTarget")
+external contract EventTarget {
+    fun addEventListener(
+        type: String,
+        callback: (((event: Event) -> Unit) | EventListenerObject)?,
+        options?: Boolean | AddEventListenerOptions
+    ): Unit
+
+    fun removeEventListener(
+        type: String,
+        callback: (((event: Event) -> Unit) | EventListenerObject)?,
+        options?: Boolean | EventListenerOptions
+    ): Unit
+
+    fun dispatchEvent(event: Event): Boolean
+}
+
+@JsBuiltin("Event")
+external contract Event {
+    const bubbles: Boolean
+    let cancelBubble: Boolean
+    const cancelable: Boolean
+    const composed: Boolean
+    const currentTarget: EventTarget?
+    const defaultPrevented: Boolean
+    const eventPhase: Number
+    const isTrusted: Boolean
+    let returnValue: Boolean
+    const srcElement: EventTarget?
+    const target: EventTarget?
+    const timeStamp: Number
+    const type: String
+
+    fun composedPath(): [EventTarget]
+    fun initEvent(type: String, bubbles?: Boolean, cancelable?: Boolean): Unit
+    fun preventDefault(): Unit
+    fun stopImmediatePropagation(): Unit
+    fun stopPropagation(): Unit
+
+    const NONE: Number
+    const CAPTURING_PHASE: Number
+    const AT_TARGET: Number
+    const BUBBLING_PHASE: Number
+}
+
+external record EventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+}
+
+@JsBuiltin("CustomEvent")
+external contract CustomEvent<T> : Event {
+    const detail: T
+
+    fun initCustomEvent(
+        type: String,
+        bubbles?: Boolean,
+        cancelable?: Boolean,
+        detail?: T
+    ): Unit
+}
+
+external record CustomEventInit<T> {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let detail?: T
+}
+
+@JsBuiltin("AbortSignal")
+external contract AbortSignal : EventTarget {
+    const aborted: Boolean
+    let onabort: ((event: Event) -> Any)?
+    const reason: Any
+
+    fun throwIfAborted(): Unit
+}
+
+@JsBuiltin("AbortController")
+external contract AbortController {
+    const signal: AbortSignal
+
+    fun abort(reason?: Any): Unit
+}
+
+@JsBuiltin("ErrorEvent")
+external contract ErrorEvent : Event {
+    const colno: Number
+    const error: Any
+    const filename: String
+    const lineno: Number
+    const message: String
+}
+
+external record ErrorEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let colno?: Number
+    let error?: Any
+    let filename?: String
+    let lineno?: Number
+    let message?: String
+}
+
+@JsBuiltin("ProgressEvent")
+external contract ProgressEvent<T> : Event {
+    const lengthComputable: Boolean
+    const loaded: Number
+    const target: T?
+    const total: Number
+}
+
+external record ProgressEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let lengthComputable?: Boolean
+    let loaded?: Number
+    let total?: Number
+}
+
+@JsBuiltin("MessageEvent")
+external contract MessageEvent<T> : Event {
+    const data: T
+    const lastEventId: String
+    const origin: String
+    const ports: ReadonlyArray<Any>
+    const source: Any
+
+    fun initMessageEvent(
+        type: String,
+        bubbles?: Boolean,
+        cancelable?: Boolean,
+        data?: Any,
+        origin?: String,
+        lastEventId?: String,
+        source?: Any,
+        ports?: ReadonlyArray<Any>
+    ): Unit
+}
+
+external record MessageEventInit<T> {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let data?: T
+    let lastEventId?: String
+    let origin?: String
+    let ports?: ReadonlyArray<Any>
+    let source?: Any
+}
+
+@JsBuiltin("AnimationEvent")
+external contract AnimationEvent : Event {
+    const animationName: String
+    const elapsedTime: Number
+    const pseudoElement: String
+}
+
+external record AnimationEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let animationName?: String
+    let elapsedTime?: Number
+    let pseudoElement?: String
+}
+
+@JsBuiltin("TransitionEvent")
+external contract TransitionEvent : Event {
+    const elapsedTime: Number
+    const propertyName: String
+    const pseudoElement: String
+}
+
+external record TransitionEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let elapsedTime?: Number
+    let propertyName?: String
+    let pseudoElement?: String
+}
+
+
+@JsBuiltin("EventTarget")
+@JsConstructor
+external fun newEventTarget(): EventTarget
+
+@JsBuiltin("Event")
+@JsConstructor
+external fun newEvent(type: String, eventInit?: EventInit): Event
+
+@JsBuiltin("CustomEvent")
+@JsConstructor
+external fun <T> newCustomEvent(
+    type: String,
+    eventInit?: CustomEventInit<T>
+): CustomEvent<T>
+
+@JsBuiltin("AbortController")
+@JsConstructor
+external fun newAbortController(): AbortController
+
+@JsBuiltin("ErrorEvent")
+@JsConstructor
+external fun newErrorEvent(type: String, eventInit?: ErrorEventInit): ErrorEvent
+
+@JsBuiltin("ProgressEvent")
+@JsConstructor
+external fun <T> newProgressEvent(
+    type: String,
+    eventInit?: ProgressEventInit
+): ProgressEvent<T>
+
+@JsBuiltin("MessageEvent")
+@JsConstructor
+external fun <T> newMessageEvent(
+    type: String,
+    eventInit?: MessageEventInit<T>
+): MessageEvent<T>
+
+@JsBuiltin("AnimationEvent")
+@JsConstructor
+external fun newAnimationEvent(
+    type: String,
+    eventInit?: AnimationEventInit
+): AnimationEvent
+
+@JsBuiltin("TransitionEvent")
+@JsConstructor
+external fun newTransitionEvent(
+    type: String,
+    eventInit?: TransitionEventInit
+): TransitionEvent
+
+
+@JsBuiltin("Intl.Locale")
+@JsConstructor
+external fun newLocale(tag: String, options?: LocaleOptions): Locale
+
+@JsBuiltin("Intl.RelativeTimeFormat")
+@JsConstructor
+external fun newRelativeTimeFormat(
+    locales?: String | [String],
+    options?: RelativeTimeFormatOptions
+): RelativeTimeFormat
+
+@JsBuiltin("Intl.PluralRules")
+@JsConstructor
+external fun newPluralRules(
+    locales?: String | [String],
+    options?: PluralRulesOptions
+): PluralRules
+
+@JsBuiltin("Intl.ListFormat")
+@JsConstructor
+external fun newListFormat(
+    locales?: String | [String],
+    options?: ListFormatOptions
+): ListFormat
+
+@JsBuiltin("Intl.Segmenter")
+@JsConstructor
+external fun newSegmenter(
+    locales?: String | [String],
+    options?: SegmenterOptions
+): Segmenter
+
+@JsBuiltin("Intl.DisplayNames")
+@JsConstructor
+external fun newDisplayNames(
+    locales: String | [String],
+    options: DisplayNamesOptions
+): DisplayNames
+
+@JsBuiltin("TextEncoder")
+@JsConstructor
+external fun newTextEncoder(): TextEncoder
+
+@JsBuiltin("TextDecoder")
+@JsConstructor
+external fun newTextDecoder(label?: String, options?: TextDecoderOptions): TextDecoder
+
+@JsBuiltin("URL")
+@JsConstructor
+external fun newUrl(url: String, base?: String | URL): URL
+
+@JsBuiltin("URLSearchParams")
+@JsConstructor
+external fun newUrlSearchParams(init?: String): URLSearchParams
+
+
+@JsBuiltin("Intl.Collator")
+@JsConstructor
+external fun newCollator(
+    locales?: String | [String],
+    options?: CollatorOptions
+): Collator
+
+@JsBuiltin("Intl.NumberFormat")
+@JsConstructor
+external fun newNumberFormat(
+    locales?: String | [String],
+    options?: NumberFormatOptions
+): NumberFormat
+
+@JsBuiltin("Intl.DateTimeFormat")
+@JsConstructor
+external fun newDateTimeFormat(
+    locales?: String | [String],
+    options?: DateTimeFormatOptions
+): DateTimeFormat
+
 
 @JsBuiltin("Object")
 @JsConstructor
@@ -1827,6 +2645,16 @@ external fun <T> newWeakSet(values?: ReadonlyArray<T>?): WeakSet<T>
 @JsBuiltin("WeakMap")
 @JsConstructor
 external fun <K, V> newWeakMap(): WeakMap<K, V>
+
+@JsBuiltin("WeakRef")
+@JsConstructor
+external fun <T> newWeakRef(target: T): WeakRef<T>
+
+@JsBuiltin("FinalizationRegistry")
+@JsConstructor
+external fun <T> newFinalizationRegistry(
+    cleanupCallback: (heldValue: T) -> Unit
+): FinalizationRegistry<T>
 
 @JsBuiltin("Promise")
 @JsConstructor
@@ -1999,3 +2827,35 @@ external fun newFloat64ArrayFromBuffer(
     byteOffset?: Number,
     length?: Number
 ): Float64Array
+
+@JsBuiltin("BigInt64Array")
+@JsConstructor
+external fun newBigInt64Array(length?: Number): BigInt64Array
+
+@JsBuiltin("BigInt64Array")
+@JsConstructor
+external fun newBigInt64ArrayFromArray(array: ArrayLike<BigInt>): BigInt64Array
+
+@JsBuiltin("BigInt64Array")
+@JsConstructor
+external fun newBigInt64ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset?: Number,
+    length?: Number
+): BigInt64Array
+
+@JsBuiltin("BigUint64Array")
+@JsConstructor
+external fun newBigUint64Array(length?: Number): BigUint64Array
+
+@JsBuiltin("BigUint64Array")
+@JsConstructor
+external fun newBigUint64ArrayFromArray(array: ArrayLike<BigInt>): BigUint64Array
+
+@JsBuiltin("BigUint64Array")
+@JsConstructor
+external fun newBigUint64ArrayFromBuffer(
+    buffer: ArrayBuffer,
+    byteOffset?: Number,
+    length?: Number
+): BigUint64Array
