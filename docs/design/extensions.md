@@ -10,9 +10,9 @@
 2. `self` как получатель;
 3. defaults, optional, variadic и `throws` в функции расширения;
 4. generic `fun <T, R> Type<T>.name(...)`;
-5. `val Type.property: T get() = expression`;
-6. `val <T> Type<T>.property: T { ... }` с блочным геттером;
-7. `var Type.property: T` с `get` и `set(value)`;
+5. `const Type.property: T get() = expression`;
+6. `const <T> Type<T>.property: T { ... }` с блочным геттером;
+7. `let Type.property: T` с `get` и `set(value)`;
 8. статический выбор приоритетного расширения и приоритет обычного члена;
 9. импорт расширения из другого пакета.
 
@@ -33,11 +33,11 @@ fun <T, R> Box<T>.map(transform: (T) -> R): Box<R> =
 Формы 5–7:
 
 ```lynx
-val User.isActive: Boolean get() = self.score > 0
-val <T> Box<T>.description: String {
+const User.isActive: Boolean get() = self.score > 0
+const <T> Box<T>.description: String {
   return toString(self.value)
 }
-var User.doubleScore: Number
+let User.doubleScore: Number
   get() = self.score * 2
   set(value) {
     self.score = value / 2
@@ -48,7 +48,7 @@ var User.doubleScore: Number
 
 ```lynx
 import app.text.display
-val text = user.display()
+const text = user.display()
 // Если у User есть метод display, вызывается он, а не расширение.
 ```
 
@@ -58,7 +58,7 @@ val text = user.display()
 
 ```lynx
 fun User.display(prefix: String = "User"): String = prefix + self.name
-val text = user.display()
+const text = user.display()
 ```
 
 ```js
@@ -96,8 +96,8 @@ function Box$map(self, transform) {
 Формы 5–6 создают функцию геттера:
 
 ```lynx
-val User.isActive: Boolean get() = self.score > 0
-val active = user.isActive
+const User.isActive: Boolean get() = self.score > 0
+const active = user.isActive
 ```
 
 ```js
@@ -110,7 +110,7 @@ const active = User$isActive$get(user);
 Форма 7 создаёт геттер и сеттер:
 
 ```lynx
-var User.doubleScore: Number
+let User.doubleScore: Number
   get() = self.score * 2
   set(value) { self.score = value / 2 }
 user.doubleScore = 10
@@ -129,7 +129,7 @@ User$doubleScore$set(user, 10);
 Форма 8 выбирает функцию при компиляции:
 
 ```lynx
-val text = user.display()
+const text = user.display()
 ```
 
 ```js
@@ -140,7 +140,7 @@ const text = User$display(user);
 
 ```lynx
 import app.text.display
-val text = user.display()
+const text = user.display()
 ```
 
 ```js

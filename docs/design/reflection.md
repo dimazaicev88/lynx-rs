@@ -25,32 +25,32 @@ Metadata не наследуются и не объединяются между
 Формы 1–3:
 
 ```lynx
-val typeInfo: TypeInfo = metadataOf(Config)
-val contractInfo: ContractInfo = metadataOf(Named)
-val declaration: TypeInfo = metadataOf(Box)
+const typeInfo: TypeInfo = metadataOf(Config)
+const contractInfo: ContractInfo = metadataOf(Named)
+const declaration: TypeInfo = metadataOf(Box)
 ```
 
 Формы 4–7:
 
 ```lynx
-val fields = typeInfo.fields
-val extensions = typeInfo.extensions
-val host = typeInfo.field("host")
-val methods = contractInfo.methods
-val method = contractInfo.method("describe")
-val extensionMethod = extensions[0]?.method("display")
-val fieldName = host?.name
-val methodName = method?.name
+const fields = typeInfo.fields
+const extensions = typeInfo.extensions
+const host = typeInfo.field("host")
+const methods = contractInfo.methods
+const method = contractInfo.method("describe")
+const extensionMethod = extensions[0]?.method("display")
+const fieldName = host?.name
+const methodName = method?.name
 ```
 
 Формы 8–11:
 
 ```lynx
-val route = typeInfo.get<Route>()
-val routes = typeInfo.all<Route>()
-val present = host?.has<Route>() ?? false
-val missing = typeInfo.field("unknown") // null
-// val invalid = typeInfo.get<CompileTimeOnly>() // Ошибка компиляции.
+const route = typeInfo.get<Route>()
+const routes = typeInfo.all<Route>()
+const present = host?.has<Route>() ?? false
+const missing = typeInfo.field("unknown") // null
+// const invalid = typeInfo.get<CompileTimeOnly>() // Ошибка компиляции.
 ```
 
 ## Транспиляция в JavaScript
@@ -58,7 +58,7 @@ val missing = typeInfo.field("unknown") // null
 Форма 1 заменяет `metadataOf` ссылкой на дескриптор:
 
 ```lynx
-val typeInfo = metadataOf(Config)
+const typeInfo = metadataOf(Config)
 ```
 
 ```js
@@ -68,7 +68,7 @@ const typeInfo = Config$info;
 Форма 2 создаёт объект дескриптора без класса контракта:
 
 ```lynx
-val contractInfo = metadataOf(Named)
+const contractInfo = metadataOf(Named)
 ```
 
 ```js
@@ -78,7 +78,7 @@ const contractInfo = Named$info;
 Форма 3 ссылается на общий дескриптор generic-объявления:
 
 ```lynx
-val declaration = metadataOf(Box)
+const declaration = metadataOf(Box)
 ```
 
 ```js
@@ -88,9 +88,9 @@ const declaration = Box$info;
 Форма 4 использует массивы и метод `field`:
 
 ```lynx
-val fields = typeInfo.fields
-val extensions = typeInfo.extensions
-val host = typeInfo.field("host")
+const fields = typeInfo.fields
+const extensions = typeInfo.extensions
+const host = typeInfo.field("host")
 ```
 
 ```js
@@ -102,9 +102,9 @@ const host = typeInfo.field("host");
 Формы 5–6 используют `methods` и `method` дескриптора:
 
 ```lynx
-val methods = contractInfo.methods
-val method = contractInfo.method("describe")
-val extensionMethod = extensions[0]?.method("display")
+const methods = contractInfo.methods
+const method = contractInfo.method("describe")
+const extensionMethod = extensions[0]?.method("display")
 ```
 
 ```js
@@ -116,8 +116,8 @@ const extensionMethod = extensions[0]?.method("display");
 Форма 7 читает обычное свойство `name`:
 
 ```lynx
-val fieldName = host?.name
-val methodName = method?.name
+const fieldName = host?.name
+const methodName = method?.name
 ```
 
 ```js
@@ -128,7 +128,7 @@ const methodName = method?.name;
 Форма 8 преобразует generic-аргумент в идентичность схемы:
 
 ```lynx
-val route = typeInfo.get<Route>()
+const route = typeInfo.get<Route>()
 ```
 
 ```js
@@ -138,7 +138,7 @@ const route = typeInfo.get(Route);
 Форма 9 вызывает `all` с той же схемой:
 
 ```lynx
-val routes = typeInfo.all<Route>()
+const routes = typeInfo.all<Route>()
 ```
 
 ```js
@@ -148,7 +148,7 @@ const routes = typeInfo.all(Route);
 Форма 10 вызывает `has`:
 
 ```lynx
-val present = host?.has<Route>() ?? false
+const present = host?.has<Route>() ?? false
 ```
 
 ```js
@@ -158,7 +158,7 @@ const present = host?.has(Route) ?? false;
 Форма 11 возвращает непосредственный `null` для неизвестного члена; compile-time схема не попадает в JS:
 
 ```lynx
-val missing = typeInfo.field("unknown")
+const missing = typeInfo.field("unknown")
 ```
 
 ```js

@@ -25,7 +25,7 @@ println(42)
 Форма 2:
 
 ```lynx
-val text = toString(42)
+const text = toString(42)
 ```
 
 Форма 3:
@@ -37,7 +37,7 @@ fun log(value: String): Unit = println(value)
 Форма 4:
 
 ```lynx
-val message = "Answer: " + toString(42)
+const message = "Answer: " + toString(42)
 ```
 
 ## Транспиляция в JavaScript
@@ -57,7 +57,7 @@ console.log(42);
 Форма 2 преобразуется в `String`:
 
 ```lynx
-val text = toString(42)
+const text = toString(42)
 ```
 
 ```js
@@ -79,7 +79,7 @@ function log(value) {
 Форма 4 сохраняет конкатенацию с явным `String`:
 
 ```lynx
-val message = "Answer: " + toString(42)
+const message = "Answer: " + toString(42)
 ```
 
 ```js

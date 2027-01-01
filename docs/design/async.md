@@ -23,8 +23,8 @@
 Формы 1–3:
 
 ```lynx
-val plain: Promise<Config> = loadPlain()
-val checked: Promise<Config, ConfigError> = loadChecked()
+const plain: Promise<Config> = loadPlain()
+const checked: Promise<Config, ConfigError> = loadChecked()
 async fun simple(): Config = fetchConfig()
 async fun load(): Config throws { ConfigError } {
   return try parseConfig(try await fetchConfig())
@@ -35,13 +35,13 @@ async fun load(): Config throws { ConfigError } {
 
 ```lynx
 async fun use(): Unit throws { ConfigError } {
-  val direct = await loadPlain()
-  val checked = try await loadChecked()
+  const direct = await loadPlain()
+  const checked = try await loadChecked()
   println(toString(direct))
 }
-val loader: () -> Promise<Config, ConfigError> = loadChecked
-val pending: Array<Promise<Config, ConfigError>> = [loadChecked()]
-val callback: (Promise<Config, ConfigError>) -> Unit = report
+const loader: () -> Promise<Config, ConfigError> = loadChecked
+const pending: Array<Promise<Config, ConfigError>> = [loadChecked()]
+const callback: (Promise<Config, ConfigError>) -> Unit = report
 ```
 
 Формы 8–9:
@@ -63,8 +63,8 @@ error RequestError {
 Формы 1–2 используют один обычный Promise без параметра `E`:
 
 ```lynx
-val plain: Promise<Config> = loadPlain()
-val checked: Promise<Config, ConfigError> = loadChecked()
+const plain: Promise<Config> = loadPlain()
+const checked: Promise<Config, ConfigError> = loadChecked()
 ```
 
 ```js
@@ -91,8 +91,8 @@ async function load() {
 Формы 4–5 преобразуются в `await`:
 
 ```lynx
-val direct = await loadPlain()
-val checked = try await loadChecked()
+const direct = await loadPlain()
+const checked = try await loadChecked()
 ```
 
 ```js
@@ -103,9 +103,9 @@ const checked = await loadChecked();
 Формы 6–7 сохраняют функцию, Promise и контейнеры без обёрток:
 
 ```lynx
-val loader: () -> Promise<Config, ConfigError> = loadChecked
-val pending: Array<Promise<Config, ConfigError>> = [loadChecked()]
-val callback: (Promise<Config, ConfigError>) -> Unit = report
+const loader: () -> Promise<Config, ConfigError> = loadChecked
+const pending: Array<Promise<Config, ConfigError>> = [loadChecked()]
+const callback: (Promise<Config, ConfigError>) -> Unit = report
 ```
 
 ```js
@@ -120,7 +120,7 @@ const callback = report;
 @Checked
 @JsImport(module = "client", name = "load")
 external fun loadExternal(): Promise<Config, ConfigError>
-val pending = loadExternal()
+const pending = loadExternal()
 ```
 
 ```js

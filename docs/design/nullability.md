@@ -25,11 +25,11 @@ Optional-параметр или поле имеет тип `T | Undefined` пр
 Формы 1–3:
 
 ```lynx
-val empty: Null = null
-val missing: Undefined = undefined
-val nickname: String? = null
-val port: Number | Undefined = undefined
-val input: String | Null | Undefined = null
+const empty: Null = null
+const missing: Undefined = undefined
+const nickname: String? = null
+const port: Number | Undefined = undefined
+const input: String | Null | Undefined = null
 ```
 
 Форма 4:
@@ -47,10 +47,10 @@ configure(null)
 
 ```lynx
 record Options {
-  var timeout?: Number
+  let timeout?: Number
   required: String | Undefined
 }
-val options = Options { required: undefined }
+const options = Options { required: undefined }
 options.timeout = undefined
 if "timeout" in options {
   println("key exists")
@@ -61,8 +61,8 @@ delete options.timeout
 Формы 9–11:
 
 ```lynx
-val timeout = options.timeout ?? 1000
-val city = user.address?.city
+const timeout = options.timeout ?? 1000
+const city = user.address?.city
 fun length(value: String | Null | Undefined): Number {
   if value == null || value == undefined {
     return 0
@@ -76,9 +76,9 @@ fun length(value: String | Null | Undefined): Number {
 Формы 1–3 сохраняют непосредственные JS-значения:
 
 ```lynx
-val empty: Null = null
-val missing: Undefined = undefined
-val nickname: String? = null
+const empty: Null = null
+const missing: Undefined = undefined
+const nickname: String? = null
 ```
 
 ```js
@@ -104,8 +104,8 @@ configure(null);
 Формы 5–6 формируют объект с пропущенным или явным ключом:
 
 ```lynx
-val empty = Options { required: undefined }
-val explicit = Options { required: undefined, timeout: undefined }
+const empty = Options { required: undefined }
+const explicit = Options { required: undefined, timeout: undefined }
 ```
 
 ```js
@@ -130,8 +130,8 @@ if ("timeout" in options) {
 Формы 9–10 используют одноимённые JS-операторы:
 
 ```lynx
-val timeout = options.timeout ?? 1000
-val city = user.address?.city
+const timeout = options.timeout ?? 1000
+const city = user.address?.city
 ```
 
 ```js
@@ -167,4 +167,4 @@ return value.length;
 
 - `T?`, `T | Undefined` и `name?: T` выражают разные состояния похожим синтаксисом.
 - Optional и обязательный `undefined` усложняют генерацию объектов.
-- Сужение изменяемых значений консервативно и иногда требует локальной `val`.
+- Сужение изменяемых значений консервативно и иногда требует локальной `const`.

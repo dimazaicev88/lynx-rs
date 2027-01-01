@@ -21,22 +21,22 @@
 ```lynx
 type Identifier = String | Number
 type Nullable<T> = T | Null
-val id: Identifier = 42
-val name: Nullable<String> = null
+const id: Identifier = 42
+const name: Nullable<String> = null
 ```
 
 Форма 3:
 
 ```lynx
 type Callback<T> = (T) -> Unit
-val callback: Callback<String> = { value: String -> println(value) }
+const callback: Callback<String> = { value: String -> println(value) }
 ```
 
 Форма 4:
 
 ```lynx
 type UserId = Identifier
-val nextId: UserId = "next"
+const nextId: UserId = "next"
 ```
 
 Форма 5:
@@ -47,7 +47,7 @@ record Node<T> {
   next: NodeLink<T>
 }
 type NodeLink<T> = Node<T> | Null
-val node: Node<Number> = Node { value: 1, next: null }
+const node: Node<Number> = Node { value: 1, next: null }
 ```
 
 ## Транспиляция в JavaScript
@@ -56,7 +56,7 @@ val node: Node<Number> = Node { value: 1, next: null }
 
 ```lynx
 type Identifier = String | Number
-val id: Identifier = 42
+const id: Identifier = 42
 ```
 
 ```js
@@ -67,7 +67,7 @@ const id = 42;
 
 ```lynx
 type Nullable<T> = T | Null
-val name: Nullable<String> = null
+const name: Nullable<String> = null
 ```
 
 ```js
@@ -78,7 +78,7 @@ const name = null;
 
 ```lynx
 type Callback<T> = (T) -> Unit
-val callback: Callback<String> = { value: String -> println(value) }
+const callback: Callback<String> = { value: String -> println(value) }
 ```
 
 ```js
@@ -89,7 +89,7 @@ const callback = (value) => console.log(value);
 
 ```lynx
 type UserId = Identifier
-val nextId: UserId = "next"
+const nextId: UserId = "next"
 ```
 
 ```js
@@ -100,7 +100,7 @@ const nextId = "next";
 
 ```lynx
 type NodeLink<T> = Node<T> | Null
-val node: Node<Number> = Node { value: 1, next: null }
+const node: Node<Number> = Node { value: 1, next: null }
 ```
 
 ```js

@@ -8,13 +8,12 @@
 
 1. обязательное свойство `name: T`;
 2. абстрактный метод без тела;
-3. default-метод с блочным телом или телом-выражением;
-4. наследование `contract Child : Parent`;
-5. реализация одного или нескольких контрактов `class Name : A, B`;
-6. обязательная собственная реализация при конфликте defaults;
-7. generic `contract Name<T>`;
-8. вариантность `contract Producer<out T>` и `contract Consumer<in T>`;
-9. использование конкретного типа как контракта или его родителя.
+3. наследование `contract Child : Parent`;
+4. реализация одного или нескольких контрактов `class Name : A, B`;
+5. обязательная собственная реализация при конфликте defaults;
+6. generic `contract Name<T>`;
+7. вариантность `contract Producer<out T>` и `contract Consumer<in T>`;
+8. использование конкретного типа как контракта или его родителя.
 
 Контракт не хранит состояние и не имеет runtime-представления. `override` не используется. `is Contract` не поддерживается.
 
@@ -34,7 +33,7 @@ contract Printable {
   fun print(): Unit { println(self.describe()) }
 }
 class User : Serializable, Printable {
-  val name: String
+  const name: String
   fun describe(): String = self.name
 }
 ```
@@ -55,7 +54,7 @@ class Both : A, B {
 contract Producer<out T> { fun get(): T }
 contract Consumer<in T> { fun accept(value: T): Unit }
 contract Boxed<T> { value: T }
-class Box<T> : Boxed<T> { val value: T }
+class Box<T> : Boxed<T> { const value: T }
 fun render(value: Named): String = value.describe()
 ```
 
@@ -103,7 +102,7 @@ contract Serializable : Named { ... }
 
 ```lynx
 class User : Serializable, Printable {
-  val name: String
+  const name: String
   fun describe(): String = self.name
 }
 ```

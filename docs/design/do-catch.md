@@ -62,7 +62,7 @@ do {
 Форма 8:
 
 ```lynx
-val callback = { ->
+const callback = { ->
   do {
     parseNumber("wrong")
   } catch (error: ParseError.InvalidNumber(value)) {
@@ -177,7 +177,7 @@ if ($isDomainVariant($thrown, LoadError$Failed)) {
 Форма 8 оставляет `do` внутри стрелочной функции: внешний обработчик места создания не переносится.
 
 ```lynx
-val callback = { -> parseNumber("wrong") }
+const callback = { -> parseNumber("wrong") }
 ```
 
 ```js

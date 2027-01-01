@@ -29,7 +29,7 @@ package core
 package app.main
 
 import app.user.User
-val user = User(name = "Lynx")
+const user = User(name = "Lynx")
 println(user.name)
 ```
 
@@ -47,7 +47,7 @@ src/app/user/User.lynx  -> package app.user -> app/user/User.js
 
 ```lynx
 package core
-val answer = 42
+const answer = 42
 ```
 
 ```js
@@ -59,7 +59,7 @@ const answer = 42;
 ```lynx
 package app.main
 import app.user.User
-val user = User(name = "Lynx")
+const user = User(name = "Lynx")
 ```
 
 ```js
@@ -72,7 +72,7 @@ const user = new app$user$User({name: "Lynx"});
 
 ```lynx
 package app.user
-public class User { val name: String }
+public class User { const name: String }
 ```
 
 ```js

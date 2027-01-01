@@ -26,9 +26,9 @@ import app.user.User
 import app.user.{UserDto, UserModel}
 import app.user as user
 import app.text.display
-val model = UserModel(name = "Lynx")
-val other = user.User(name = "Lynx")
-val text = model.display()
+const model = UserModel(name = "Lynx")
+const other = user.User(name = "Lynx")
+const text = model.display()
 ```
 
 Форма 5:
@@ -41,8 +41,8 @@ fun accept(value: User): Unit = println(value.name)
 Формы 6–8:
 
 ```lynx
-public class UserModel { val name: String }
-class InternalModel { val name: String }
+public class UserModel { const name: String }
+class InternalModel { const name: String }
 private fun validate(value: String): Boolean = value.length > 0
 @JsExport(name = "parse")
 public fun parse(text: String): Number | Null = ...
@@ -54,7 +54,7 @@ public fun parse(text: String): Number | Null = ...
 
 ```lynx
 import app.user.User
-val user = User(name = "Lynx")
+const user = User(name = "Lynx")
 ```
 
 ```js
@@ -66,7 +66,7 @@ const user = new app$user$User({name: "Lynx"});
 
 ```lynx
 import app.user.{UserDto, UserModel}
-val model = UserModel(name = "Lynx")
+const model = UserModel(name = "Lynx")
 ```
 
 ```js
@@ -78,7 +78,7 @@ const model = new app$user$UserModel({name: "Lynx"});
 
 ```lynx
 import app.user as user
-val other = user.User(name = "Lynx")
+const other = user.User(name = "Lynx")
 ```
 
 ```js
@@ -90,7 +90,7 @@ const other = new app$user$User({name: "Lynx"});
 
 ```lynx
 import app.text.display
-val text = model.display()
+const text = model.display()
 ```
 
 ```js
@@ -114,7 +114,7 @@ function accept(value) {
 Формы 6–7 управляют внутренним ES export:
 
 ```lynx
-public class UserModel { val name: String }
+public class UserModel { const name: String }
 private fun validate(value: String): Boolean = value.length > 0
 ```
 

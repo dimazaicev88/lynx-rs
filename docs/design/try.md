@@ -20,8 +20,8 @@
 
 ```lynx
 fun sum(first: String, second: String): Number throws { ParseError } {
-  val a = try parseNumber(first)
-  val b = try parseNumber(second)
+  const a = try parseNumber(first)
+  const b = try parseNumber(second)
   return a + b
 }
 ```
@@ -29,13 +29,13 @@ fun sum(first: String, second: String): Number throws { ParseError } {
 Форма 3:
 
 ```lynx
-val total = try (parseNumber(first) + parseNumber(second))
+const total = try (parseNumber(first) + parseNumber(second))
 ```
 
 Форма 4:
 
 ```lynx
-val config = try await loadConfig()
+const config = try await loadConfig()
 ```
 
 Форма 5:
@@ -51,7 +51,7 @@ fun read(): Config {
 Форма 1 стирается: JS `throw` естественно прерывает функцию.
 
 ```lynx
-val number = try parseNumber(text)
+const number = try parseNumber(text)
 return number
 ```
 
@@ -63,8 +63,8 @@ return number;
 Форма 2 также не создаёт обёрток:
 
 ```lynx
-val a = try parseNumber(first)
-val b = try parseNumber(second)
+const a = try parseNumber(first)
+const b = try parseNumber(second)
 return a + b
 ```
 
@@ -77,7 +77,7 @@ return a + b;
 Форма 3 сохраняет скобки и порядок вычисления:
 
 ```lynx
-val total = try (parseNumber(first) + parseNumber(second))
+const total = try (parseNumber(first) + parseNumber(second))
 ```
 
 ```js
@@ -87,7 +87,7 @@ const total = parseNumber(first) + parseNumber(second);
 Форма 4 преобразуется в обычный `await`:
 
 ```lynx
-val config = try await loadConfig()
+const config = try await loadConfig()
 ```
 
 ```js

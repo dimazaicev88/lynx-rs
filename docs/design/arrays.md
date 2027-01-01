@@ -24,29 +24,29 @@
 Формы 1–5:
 
 ```lynx
-val numbers: Array<Number> = [1, 2, 3]
-val empty: [String] = []
-val mixed = [1, "two"]
-val open: Array = [1, "two"]
-val readonly: ReadonlyArray<Number> = numbers
+const numbers: Array<Number> = [1, 2, 3]
+const empty: [String] = []
+const mixed = [1, "two"]
+const open: Array = [1, "two"]
+const readonly: ReadonlyArray<Number> = numbers
 ```
 
 Формы 6–8:
 
 ```lynx
-val first: Number | Undefined = numbers[0]
-val character: String | Undefined = "Lynx"[0]
+const first: Number | Undefined = numbers[0]
+const character: String | Undefined = "Lynx"[0]
 numbers[0] = 10
-val size = numbers.length
-val stringSize = "Lynx".length
+const size = numbers.length
+const stringSize = "Lynx".length
 ```
 
 Формы 9–10:
 
 ```lynx
-val present = 0 in numbers
-val alsoPresent = numbers.hasIndex(0)
-val readonlyAgain: ReadonlyArray<Number> = numbers
+const present = 0 in numbers
+const alsoPresent = numbers.hasIndex(0)
+const readonlyAgain: ReadonlyArray<Number> = numbers
 ```
 
 ## Транспиляция в JavaScript
@@ -54,10 +54,10 @@ val readonlyAgain: ReadonlyArray<Number> = numbers
 Формы 1–4 создают обычный Array:
 
 ```lynx
-val numbers: Array<Number> = [1, 2, 3]
-val empty: [String] = []
-val mixed = [1, "two"]
-val open: Array = [1, "two"]
+const numbers: Array<Number> = [1, 2, 3]
+const empty: [String] = []
+const mixed = [1, "two"]
+const open: Array = [1, "two"]
 ```
 
 ```js
@@ -70,7 +70,7 @@ const open = [1, "two"];
 Формы 5 и 10 не копируют массив:
 
 ```lynx
-val readonly: ReadonlyArray<Number> = numbers
+const readonly: ReadonlyArray<Number> = numbers
 ```
 
 ```js
@@ -80,8 +80,8 @@ const readonly = numbers;
 Форма 6 использует прямую индексацию:
 
 ```lynx
-val first = numbers[0]
-val character = "Lynx"[0]
+const first = numbers[0]
+const character = "Lynx"[0]
 ```
 
 ```js
@@ -93,8 +93,8 @@ const character = "Lynx"[0];
 
 ```lynx
 numbers[0] = 10
-val size = numbers.length
-val stringSize = "Lynx".length
+const size = numbers.length
+const stringSize = "Lynx".length
 ```
 
 ```js
@@ -106,8 +106,8 @@ const stringSize = "Lynx".length;
 Форма 9 использует семантику JS `in` для обеих записей:
 
 ```lynx
-val present = 0 in numbers
-val alsoPresent = numbers.hasIndex(0)
+const present = 0 in numbers
+const alsoPresent = numbers.hasIndex(0)
 ```
 
 ```js
@@ -129,4 +129,4 @@ const alsoPresent = 0 in numbers;
 
 - Индексация требует обработки `Undefined`.
 - Инвариантность изменяемого массива менее удобна и требует readonly-типа.
-- Сохраняются алиасинг, разреженные массивы и изменяемость содержимого через `val`.
+- Сохраняются алиасинг, разреженные массивы и изменяемость содержимого через `const`.

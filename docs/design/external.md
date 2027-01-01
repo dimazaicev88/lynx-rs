@@ -9,7 +9,7 @@
 1. `external fun` — внешняя функция;
 2. `external class` — внешний класс;
 3. `external contract` — внешний контракт;
-4. `external val name: T` — внешнее значение;
+4. `external const name: T` — внешнее значение;
 5. `external record` — structural plain object;
 6. `external enum` с `@JsValue` — строковые константы;
 7. `@JsImport` — named import;
@@ -33,7 +33,7 @@ External без `@Checked` доверяет сигнатуре. Значения
 external fun connect(url: String): Connection
 external class Client
 external contract ClientModule { fun request(url: String): Response }
-external val version: String
+external const version: String
 external record RequestOptions { timeout?: Number }
 external enum EventType {
   @JsValue("click") Click,
@@ -49,7 +49,7 @@ external fun connect(url: String): Connection
 @JsDefaultImport(module = "client")
 external class Client
 @JsNamespaceImport(module = "client")
-external val client: ClientModule
+external const client: ClientModule
 @JsCommonJS
 @JsImport(module = "legacy", name = "run")
 external fun run(): Unit
@@ -60,7 +60,7 @@ external class GlobalClient
 Формы 12–13:
 
 ```lynx
-val module = try await jsImport<ClientModule>("client")
+const module = try await jsImport<ClientModule>("client")
 @JsExport(name = "parse")
 public fun parse(text: String): Number | Null = ...
 ```
@@ -97,7 +97,7 @@ request("url", undefined, callback)
 ```lynx
 @JsImport(module = "net", name = "connect")
 external fun connect(url: String): Connection
-val connection = connect("localhost")
+const connection = connect("localhost")
 ```
 
 ```js
@@ -105,11 +105,11 @@ import {connect} from "net";
 const connection = connect("localhost");
 ```
 
-`external class` используется через `new Client(...)`, `external contract` стирается, `external val` остаётся прямой ссылкой:
+`external class` используется через `new Client(...)`, `external contract` стирается, `external const` остаётся прямой ссылкой:
 
 ```lynx
-val client = Client()
-val currentVersion = version
+const client = Client()
+const currentVersion = version
 ```
 
 ```js
@@ -121,7 +121,7 @@ const currentVersion = version;
 
 ```lynx
 external record RequestOptions { timeout?: Number }
-val options = RequestOptions {}
+const options = RequestOptions {}
 ```
 
 ```js
@@ -131,7 +131,7 @@ const options = {};
 Форма 6 стирает enum в строки:
 
 ```lynx
-val event = EventType.Click
+const event = EventType.Click
 ```
 
 ```js
@@ -159,7 +159,7 @@ import Client from "client";
 
 ```lynx
 @JsNamespaceImport(module = "client")
-external val client: ClientModule
+external const client: ClientModule
 ```
 
 ```js
@@ -184,7 +184,7 @@ const run = legacy.run;
 ```lynx
 @JsGlobal
 external class GlobalClient
-val client = GlobalClient()
+const client = GlobalClient()
 ```
 
 ```js
@@ -194,7 +194,7 @@ const client = new GlobalClient();
 Форма 12 использует нативный `import()`:
 
 ```lynx
-val module = try await jsImport<ClientModule>("client")
+const module = try await jsImport<ClientModule>("client")
 ```
 
 ```js
@@ -223,7 +223,7 @@ export declare function parse(text: string): number | null;
 @Checked
 @JsImport(module = "client", name = "findUser")
 external fun findUser(id: String): User | Null
-val user = findUser("1")
+const user = findUser("1")
 ```
 
 ```js
@@ -251,7 +251,7 @@ onUser(($value) => {
 ```lynx
 @Checked
 external fun loadUser(): Promise<User, Nothing>
-val pending = loadUser()
+const pending = loadUser()
 ```
 
 ```js
@@ -263,7 +263,7 @@ const pending = loadUser().then($decodeUser);
 ```lynx
 @MapErrors(DecodeError.fromJs)
 external fun decode(text: String): Value throws { DecodeError }
-val value = decode(text)
+const value = decode(text)
 ```
 
 ```js

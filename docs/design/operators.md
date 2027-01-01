@@ -22,36 +22,36 @@
 ## Примеры
 
 ```lynx
-val call = f(x)
-val item = a[i]
-val property = a.b
-val safe = a?.b
-val plus = +a
-val minus = -a
-val not = !ready
-val product = a * b
-val quotient = a / b
-val remainder = a % b
-val sum = a + b
-val difference = a - b
-val text = "a" + "b"
-val less = a < b
-val lessEqual = a <= b
-val greater = a > b
-val greaterEqual = a >= b
-val stringCheck = value is String
-val numberCheck = value is Number
-val booleanCheck = value is Boolean
-val arrayCheck = value is Array
-val classCheck = value is User
-val excluded = value !is String
-val present = "timeout" in options
-val equal = left == right
-val different = left != right
-val both = left && right
-val either = left || right
-val fallback = input ?? default
-val grouped = -(a + b) * c
+const call = f(x)
+const item = a[i]
+const property = a.b
+const safe = a?.b
+const plus = +a
+const minus = -a
+const not = !ready
+const product = a * b
+const quotient = a / b
+const remainder = a % b
+const sum = a + b
+const difference = a - b
+const text = "a" + "b"
+const less = a < b
+const lessEqual = a <= b
+const greater = a > b
+const greaterEqual = a >= b
+const stringCheck = value is String
+const numberCheck = value is Number
+const booleanCheck = value is Boolean
+const arrayCheck = value is Array
+const classCheck = value is User
+const excluded = value !is String
+const present = "timeout" in options
+const equal = left == right
+const different = left != right
+const both = left && right
+const either = left || right
+const fallback = input ?? default
+const grouped = -(a + b) * c
 ```
 
 ## Транспиляция в JavaScript
@@ -94,9 +94,9 @@ input ?? default        -> input ?? default
 Например, объявления с равенством и nullish-оператором:
 
 ```lynx
-val equal = left == right
-val different = left != right
-val fallback = input ?? default
+const equal = left == right
+const different = left != right
+const fallback = input ?? default
 ```
 
 ```js

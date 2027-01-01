@@ -24,13 +24,13 @@
 Формы 1–3:
 
 ```lynx
-val count: Number = 42
-val name: String = "Lynx"
-val ready: Boolean = true
-val empty: Null = null
-val missing: Undefined = undefined
-val dynamic: Any = 42
-val input: Unknown = "external"
+const count: Number = 42
+const name: String = "Lynx"
+const ready: Boolean = true
+const empty: Null = null
+const missing: Undefined = undefined
+const dynamic: Any = 42
+const input: Unknown = "external"
 ```
 
 Формы 4–5:
@@ -43,23 +43,23 @@ fun fail(): Nothing = raise ParseError.Invalid
 Формы 6–7:
 
 ```lynx
-val values: Array<Number> = [1]
-val short: [String] = []
-val open: Array = [1, "two"]
-val readonly: ReadonlyArray<Number> = values
-val pending: Promise<String> = load()
-val checked: Promise<String, LoadError> = loadChecked()
+const values: Array<Number> = [1]
+const short: [String] = []
+const open: Array = [1, "two"]
+const readonly: ReadonlyArray<Number> = values
+const pending: Promise<String> = load()
+const checked: Promise<String, LoadError> = loadChecked()
 ```
 
 Формы 8–10:
 
 ```lynx
-val callback: (Number, String) -> Boolean = check
-val variadic: (Number...) -> Unit = printAll
-val user: User = User(name = "Lynx")
-val box: Box<Number> = Box(value = 42)
-val id: String | Number = 42
-val nullable: String? = null
+const callback: (Number, String) -> Boolean = check
+const variadic: (Number...) -> Unit = printAll
+const user: User = User(name = "Lynx")
+const box: Box<Number> = Box(value = 42)
+const id: String | Number = 42
+const nullable: String? = null
 ```
 
 ## Транспиляция в JavaScript
@@ -67,11 +67,11 @@ val nullable: String? = null
 Все аннотации стираются. Формы 1–3 сохраняют непосредственные значения:
 
 ```lynx
-val count: Number = 42
-val empty: Null = null
-val missing: Undefined = undefined
-val dynamic: Any = 42
-val input: Unknown = "external"
+const count: Number = 42
+const empty: Null = null
+const missing: Undefined = undefined
+const dynamic: Any = 42
+const input: Unknown = "external"
 ```
 
 ```js
@@ -109,9 +109,9 @@ function fail() {
 Формы 6–7 используют тот же Array и Promise без копирования или обёртки:
 
 ```lynx
-val values: Array<Number> = [1]
-val readonly: ReadonlyArray<Number> = values
-val pending: Promise<String, LoadError> = loadChecked()
+const values: Array<Number> = [1]
+const readonly: ReadonlyArray<Number> = values
+const pending: Promise<String, LoadError> = loadChecked()
 ```
 
 ```js
@@ -123,7 +123,7 @@ const pending = loadChecked();
 Форма 8 становится обычной функцией:
 
 ```lynx
-val callback: (Number) -> String = { value: Number -> toString(value) }
+const callback: (Number) -> String = { value: Number -> toString(value) }
 ```
 
 ```js
@@ -133,7 +133,7 @@ const callback = (value) => String(value);
 Форма 9 сохраняет только runtime-создание значения:
 
 ```lynx
-val box: Box<Number> = Box(value = 42)
+const box: Box<Number> = Box(value = 42)
 ```
 
 ```js
@@ -143,8 +143,8 @@ const box = new Box({value: 42});
 Форма 10 полностью стирается; union не добавляет `$tag`, nullable и optional не создают обёрток:
 
 ```lynx
-val id: String | Number = 42
-val nullable: String? = null
+const id: String | Number = 42
+const nullable: String? = null
 ```
 
 ```js

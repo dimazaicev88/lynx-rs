@@ -21,16 +21,16 @@ Union имеет следующие формы использования:
 Формы 1–2:
 
 ```lynx
-val id: String | Number = "user-42"
-val same: String | (Number | String) = 42
-val response: String | Null | Undefined = undefined
+const id: String | Number = "user-42"
+const same: String | (Number | String) = 42
+const response: String | Null | Undefined = undefined
 ```
 
 Формы 3–4:
 
 ```lynx
-val value = if ready { 1 } else { "one" } // Number | String
-val values = [1, "two"] // Array<Number | String>
+const value = if ready { 1 } else { "one" } // Number | String
+const values = [1, "two"] // Array<Number | String>
 ```
 
 Форма 5:
@@ -57,8 +57,8 @@ fun describe(value: String | Null | Undefined): String = match value {
 Форма 7:
 
 ```lynx
-val dynamic: Any = 1
-val result = if ready { dynamic } else { "two" } // Any
+const dynamic: Any = 1
+const result = if ready { dynamic } else { "two" } // Any
 ```
 
 ## Транспиляция в JavaScript
@@ -66,9 +66,9 @@ val result = if ready { dynamic } else { "two" } // Any
 Формы 1–4 стираются и сохраняют значение или литерал без преобразования:
 
 ```lynx
-val id: String | Number = "user-42"
-val value = if ready { 1 } else { "one" }
-val values = [1, "two"]
+const id: String | Number = "user-42"
+const value = if ready { 1 } else { "one" }
+const values = [1, "two"]
 ```
 
 ```js
@@ -123,7 +123,7 @@ if (typeof value === "string") {
 Форма 7 не добавляет проверок или преобразований `Any`:
 
 ```lynx
-val result = if ready { dynamic } else { "two" }
+const result = if ready { dynamic } else { "two" }
 ```
 
 ```js

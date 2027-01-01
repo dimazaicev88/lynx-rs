@@ -25,9 +25,9 @@
 ```lynx
 fun wrap(prefix: String, value: String = prefix, suffix: String = "!"): String =
   prefix + value + suffix
-val a = wrap("id", "42", ".")
-val b = wrap(prefix = "id", value = "42")
-val c = wrap("id", suffix = "?")
+const a = wrap("id", "42", ".")
+const b = wrap(prefix = "id", value = "42")
+const c = wrap("id", suffix = "?")
 ```
 
 Формы 5–6:
@@ -37,8 +37,8 @@ fun configure(name?: String) {}
 configure()
 configure(undefined)
 fun count(values: Number...): Number = values.length
-val zero = count()
-val three = count(1, 2, 3)
+const zero = count()
+const three = count(1, 2, 3)
 ```
 
 Форма 7:
@@ -50,10 +50,10 @@ connect(timeout = readTimeout(), url = readUrl())
 Форма 8:
 
 ```lynx
-val unary: (Number) -> Number = addWithDefault
-val total = unary(2)
-val variadic: (Number...) -> Number = count
-val size = variadic(1, 2)
+const unary: (Number) -> Number = addWithDefault
+const total = unary(2)
+const variadic: (Number...) -> Number = count
+const size = variadic(1, 2)
 ```
 
 Форма 9:
@@ -119,8 +119,8 @@ configure(undefined);
 
 ```lynx
 fun count(values: Number...): Number = values.length
-val zero = count()
-val three = count(1, 2, 3)
+const zero = count()
+const three = count(1, 2, 3)
 ```
 
 ```js
@@ -146,8 +146,8 @@ connect($arg1, $arg0);
 Форма 8 остаётся прямым вызовом функционального значения:
 
 ```lynx
-val total = unary(2)
-val size = variadic(1, 2)
+const total = unary(2)
+const size = variadic(1, 2)
 ```
 
 ```js

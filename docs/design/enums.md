@@ -28,9 +28,9 @@ enum Message {
   Write(String),
   Move { x: Number, y: Number },
 }
-val quit = Message.Quit
-val write = Message.Write("hello")
-val move: Message = Move(x = 1, y = 2)
+const quit = Message.Quit
+const write = Message.Write("hello")
+const move: Message = Move(x = 1, y = 2)
 ```
 
 Формы 6–7:
@@ -40,14 +40,14 @@ enum Either<L, R> {
   Left(L),
   Right(R),
 }
-val left: Either<Number, String> = Left(42)
-val right: Either<Number, String> = Either.Right("ok")
+const left: Either<Number, String> = Left(42)
+const right: Either<Number, String> = Either.Right("ok")
 ```
 
 Форма 8:
 
 ```lynx
-val text = match write {
+const text = match write {
   .Write(value) -> value,
   _ -> "other",
 }
@@ -60,7 +60,7 @@ external enum EventType {
   @JsValue("click") Click,
   @JsValue("mouseover") MouseOver,
 }
-val event = EventType.Click
+const event = EventType.Click
 ```
 
 ## Транспиляция в JavaScript
@@ -69,7 +69,7 @@ val event = EventType.Click
 
 ```lynx
 enum Message { Quit }
-val quit = Message.Quit
+const quit = Message.Quit
 ```
 
 ```js
@@ -81,7 +81,7 @@ const quit = Message$Quit;
 
 ```lynx
 enum Message { Write(String) }
-val write = Message.Write("hello")
+const write = Message.Write("hello")
 ```
 
 ```js
@@ -98,7 +98,7 @@ const write = new Message$Write("hello");
 
 ```lynx
 enum Message { Move { x: Number, y: Number } }
-val move = Message.Move(x = 1, y = 2)
+const move = Message.Move(x = 1, y = 2)
 ```
 
 ```js
@@ -115,8 +115,8 @@ const move = new Message$Move({x: 1, y: 2});
 Формы 4–5 одинаково создают singleton или `new`; ожидаемый тип стирается:
 
 ```lynx
-val first: Message = Message.Write("a")
-val second: Message = Write("b")
+const first: Message = Message.Write("a")
+const second: Message = Write("b")
 ```
 
 ```js
@@ -127,7 +127,7 @@ const second = new Message$Write("b");
 Формы 6–7 используют те же классы без generic-аргументов:
 
 ```lynx
-val left: Either<Number, String> = Left(42)
+const left: Either<Number, String> = Left(42)
 ```
 
 ```js
@@ -160,7 +160,7 @@ external enum EventType {
   @JsValue("click") Click,
   @JsValue("mouseover") MouseOver,
 }
-val event = EventType.Click
+const event = EventType.Click
 ```
 
 ```js

@@ -7,7 +7,7 @@
 Полный набор форм:
 
 1. обязательное неизменяемое поле `field: T`;
-2. изменяемое поле `var field: T`;
+2. изменяемое поле `let field: T`;
 3. поле с закрытым константным default `field: T = value`;
 4. optional-поле `field?: T`;
 5. generic `record Name<T>`;
@@ -25,20 +25,20 @@
 ```lynx
 record DbConfig {
   login: String
-  var retries: Number
+  let retries: Number
   password: String = ""
   token?: String
 }
 record Box<T> { value: T }
-val config = DbConfig { login: "admin", retries: 3 }
+const config = DbConfig { login: "admin", retries: 3 }
 config.retries = 4
-val box: Box<Number> = Box { value: 42 }
+const box: Box<Number> = Box { value: 42 }
 ```
 
 Форма 7:
 
 ```lynx
-val config = DbConfig {
+const config = DbConfig {
   password: readPassword(),
   login: readLogin(),
   retries: readRetries(),
@@ -53,14 +53,14 @@ external record RequestOptions {
   token: String | Null
   timeout?: Number
 }
-val options = RequestOptions { token: null }
+const options = RequestOptions { token: null }
 ```
 
 Форма 9:
 
 ```lynx
 fun DbConfig.display(): String = self.login
-val DbConfig.hasToken: Boolean get() = self.token != undefined
+const DbConfig.hasToken: Boolean get() = self.token != undefined
 ```
 
 ## Транспиляция в JavaScript
@@ -70,11 +70,11 @@ val DbConfig.hasToken: Boolean get() = self.token != undefined
 ```lynx
 record DbConfig {
   login: String
-  var retries: Number
+  let retries: Number
   password: String = ""
   token?: String
 }
-val config = DbConfig { login: "admin", retries: 3 }
+const config = DbConfig { login: "admin", retries: 3 }
 ```
 
 ```js
@@ -85,7 +85,7 @@ const config = {login: "admin", retries: 3, password: ""};
 
 ```lynx
 record Box<T> { value: T }
-val box: Box<Number> = Box { value: 42 }
+const box: Box<Number> = Box { value: 42 }
 ```
 
 ```js
@@ -95,7 +95,7 @@ const box = {value: 42};
 Форма 6 отличается от класса только синтаксисом Lynx; в JS остаётся object-литерал:
 
 ```lynx
-val box = Box { value: 42 }
+const box = Box { value: 42 }
 ```
 
 ```js
@@ -105,7 +105,7 @@ const box = {value: 42};
 Форма 7 сохраняет порядок побочных эффектов через временные переменные, а свойства формирует в порядке объявления:
 
 ```lynx
-val config = DbConfig {
+const config = DbConfig {
   password: readPassword(),
   login: readLogin(),
   retries: readRetries(),
@@ -131,7 +131,7 @@ external record RequestOptions {
   token: String | Null
   timeout?: Number
 }
-val options = RequestOptions { token: null }
+const options = RequestOptions { token: null }
 ```
 
 ```js
@@ -142,7 +142,7 @@ const options = {method: "GET", token: null};
 
 ```lynx
 fun DbConfig.display(): String = self.login
-val text = config.display()
+const text = config.display()
 ```
 
 ```js

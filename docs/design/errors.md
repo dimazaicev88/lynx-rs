@@ -37,14 +37,14 @@ raise ParseError.Unexpected(position = 1)
 ```lynx
 fun parse(): Number throws { ParseError } = ...
 fun load(): Number throws { IoError, ParseError } = ...
-val parser: () -> Number throws { ParseError } = parse
+const parser: () -> Number throws { ParseError } = parse
 ```
 
 Формы 6–7:
 
 ```lynx
-val safe: () -> Number = parseWithoutErrors
-val wider: () -> Number throws { ParseError, IoError } = safe
+const safe: () -> Number = parseWithoutErrors
+const wider: () -> Number throws { ParseError, IoError } = safe
 fun <T, E> invoke(action: () -> T throws { E }): T throws { E } {
   return try action()
 }
@@ -113,7 +113,7 @@ throw new LynxFailure({
 
 ```lynx
 fun parse(): Number throws { ParseError } = 42
-val parser: () -> Number throws { ParseError } = parse
+const parser: () -> Number throws { ParseError } = parse
 ```
 
 ```js
@@ -126,7 +126,7 @@ const parser = parse;
 Формы 6–7 не создают обёрток для функциональных значений и generic-эффектов:
 
 ```lynx
-val wider: () -> Number throws { ParseError, IoError } = safe
+const wider: () -> Number throws { ParseError, IoError } = safe
 fun <T, E> invoke(action: () -> T throws { E }): T throws { E} = try action()
 ```
 

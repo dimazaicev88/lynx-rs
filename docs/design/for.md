@@ -29,7 +29,7 @@ for i < 3 {
 Формы 2, 5–7:
 
 ```lynx
-for var i = 0; i < 5; i = i + 1 {
+for let i = 0; i < 5; i = i + 1 {
   if i == 1 { continue }
   if i == 4 { break }
   println(toString(i))
@@ -42,7 +42,7 @@ for i = 0; i < 3; tick() {
 Формы 3–4:
 
 ```lynx
-for var i = 0;; i = i + 1 {
+for let i = 0;; i = i + 1 {
   if i > 3 { break }
 }
 for {
@@ -67,7 +67,7 @@ while (i < 3) {
 Форма 2 преобразуется в JS `for`:
 
 ```lynx
-for var i = 0; i < 5; i = i + 1 { println(toString(i)) }
+for let i = 0; i < 5; i = i + 1 { println(toString(i)) }
 ```
 
 ```js
@@ -79,7 +79,7 @@ for (let i = 0; i < 5; i = i + 1) {
 Форма 3 сохраняет пустое условие JS `for`:
 
 ```lynx
-for var i = 0;; i = i + 1 { if i > 3 { break } }
+for let i = 0;; i = i + 1 { if i > 3 { break } }
 ```
 
 ```js

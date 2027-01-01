@@ -12,7 +12,7 @@
 4. выражение с union-результатом или динамическим `Any`;
 5. выражение, где одна ветвь имеет тип `Nothing` через `return`, `raise`, `break` или `continue`;
 6. сужение через `is`, `!is`, `null`, `undefined`, `&&`, `||` и ранний выход;
-7. отложенная инициализация `var` на всех ветвях.
+7. отложенная инициализация `let` на всех ветвях.
 
 Условие имеет тип `Boolean` или динамический `Any`. Скобки условия необязательны, фигурные скобки обязательны. В выражении `else` обязательна. Каждая ветвь создаёт область видимости.
 
@@ -36,16 +36,16 @@ if value > 0 {
 Формы 3–4:
 
 ```lynx
-val label: String = if ready { "yes" } else { "no" }
-val mixed = if ready { 1 } else { "one" } // Number | String
-val dynamicResult = if ready { dynamic } else { "one" } // Any
+const label: String = if ready { "yes" } else { "no" }
+const mixed = if ready { 1 } else { "one" } // Number | String
+const dynamicResult = if ready { dynamic } else { "one" } // Any
 ```
 
 Форма 5:
 
 ```lynx
 fun answer(ready: Boolean): Number {
-  val value = if ready { 42 } else { return 0 }
+  const value = if ready { 42 } else { return 0 }
   return value
 }
 ```
@@ -59,7 +59,7 @@ fun length(value: String | Null): Number {
   }
   return value.length
 }
-var result: Number
+let result: Number
 if ready { result = 1 } else { result = 2 }
 ```
 
@@ -96,8 +96,8 @@ if (value > 0) {
 Формы 3–4 сохраняют результат во временной переменной либо используют условное выражение:
 
 ```lynx
-val label = if ready { "yes" } else { "no" }
-val mixed = if ready { 1 } else { "one" }
+const label = if ready { "yes" } else { "no" }
+const mixed = if ready { 1 } else { "one" }
 ```
 
 ```js
@@ -120,7 +120,7 @@ const label = $result;
 Форма 5 сохраняет досрочный выход завершающей ветви:
 
 ```lynx
-val value = if ready { 42 } else { return 0 }
+const value = if ready { 42 } else { return 0 }
 return value
 ```
 
@@ -152,7 +152,7 @@ return value.length;
 Форма 7 оставляет обычные присваивания; анализ инициализации не создаёт JS:
 
 ```lynx
-var result: Number
+let result: Number
 if ready { result = 1 } else { result = 2 }
 ```
 
@@ -177,4 +177,4 @@ if (ready) {
 
 - Union и `Nothing` усложняют вывод типа.
 - Блочные выражения могут требовать временных JS-переменных.
-- Консервативный анализ изменяемых значений иногда требует локальной `val`.
+- Консервативный анализ изменяемых значений иногда требует локальной `const`.

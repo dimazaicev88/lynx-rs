@@ -30,13 +30,13 @@ enum Message {
   Color(Number, Number, Number),
   Move { x: Number, y: Number },
 }
-val text = match message {
+const text = match message {
   .Quit -> "quit",
   .Write(value) -> value,
   .Color(_, _, blue) -> toString(blue),
   .Move { x = horizontal, y } -> toString(horizontal) + toString(y),
 }
-val other = match message {
+const other = match message {
   .Write(value) -> value,
   _ -> "other",
 }
@@ -71,14 +71,14 @@ fun describe(value: String | Number | Null | Undefined): String = match value {
 Формы 9–10:
 
 ```lynx
-val expected = 1
-val name = match code {
+const expected = 1
+const name = match code {
   0 -> "zero",
   expected -> "expected",
   1 + 1 -> "two",
   _ -> "other",
 }
-val boolName = match ready {
+const boolName = match ready {
   true -> "yes",
   false -> "no",
 }

@@ -30,7 +30,7 @@ metadata Route targets[Type, TypeField, Method] {
 @Route(path = "/config")
 class Config {
   @Route("/host", methods = ["GET", "HEAD"])
-  val host: String
+  const host: String
   @Route(path = "/load")
   fun load() {}
 }
@@ -56,13 +56,13 @@ class App {
 ```lynx
 class Config {
   @Env(name = "DB_HOST")
-  val dbHost: String
+  const dbHost: String
   @Env(name = "DB_PORT")
-  val dbPort: Number = 5432
+  const dbPort: Number = 5432
   @Env(name = "DB_DEBUG", required = false)
-  val debug: Boolean = false
+  const debug: Boolean = false
   @Env(name = "DB_PROXY")
-  val proxy: String | Null
+  const proxy: String | Null
   static fun fromEnv(): Config throws { EnvError } {}
 }
 ```
@@ -83,7 +83,7 @@ metadata Route targets[Type] { path: String }
 
 ```lynx
 runtime metadata Route targets[Type] { path: String }
-val route = metadataOf(Config).get<Route>()
+const route = metadataOf(Config).get<Route>()
 ```
 
 ```js
@@ -131,7 +131,7 @@ constructor(service) {}
 runtime metadata Route targets[Type] { path: String }
 @Route(path = "/config")
 class Config {}
-val route = metadataOf(Config).get<Route>()
+const route = metadataOf(Config).get<Route>()
 ```
 
 ```js

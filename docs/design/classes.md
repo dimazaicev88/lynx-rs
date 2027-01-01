@@ -7,7 +7,7 @@
 Полный набор форм:
 
 1. пустой `class Name`;
-2. обязательные `val`- и `var`-поля;
+2. обязательные `const`- и `let`-поля;
 3. поле `field: T = default`;
 4. optional-поле `field?: T`;
 5. автоматический конструктор и вызов `Name(...)` без `init`;
@@ -17,7 +17,7 @@
 9. generic `class Name<T>`;
 10. реализация одного или нескольких контрактов `class Name : A, B`.
 
-Класс создаётся только через `Name(...)`, литерал `Name { ... }` запрещён. `init` заменяет автоматический конструктор и инициализирует обязательные поля на всех путях. Defaults вычисляются перед `init` и не ссылаются на `self` или другие поля. `val` можно присвоить в `init` один раз.
+Класс создаётся только через `Name(...)`, литерал `Name { ... }` запрещён. `init` заменяет автоматический конструктор и инициализирует обязательные поля на всех путях. Defaults вычисляются перед `init` и не ссылаются на `self` или другие поля. `const`-поле можно присвоить в `init` один раз.
 
 ## Примеры
 
@@ -26,28 +26,28 @@
 ```lynx
 class Empty
 class User {
-  val name: String
-  var age: Number = 0
-  val nickname?: String
+  const name: String
+  let age: Number = 0
+  const nickname?: String
 }
-val empty = Empty()
-val user = User(name = "Lynx")
-val custom = User(name = "Lynx", age = 4, nickname = "cat")
+const empty = Empty()
+const user = User(name = "Lynx")
+const custom = User(name = "Lynx", age = 4, nickname = "cat")
 ```
 
 Форма 6:
 
 ```lynx
 class Point {
-  val x: Number
-  val y: Number
-  val label: String = "point"
+  const x: Number
+  const y: Number
+  const label: String = "point"
   init(x: Number, y: Number) {
     self.x = x
     self.y = y
   }
 }
-val point = Point(x = 10, y = 20)
+const point = Point(x = 10, y = 20)
 ```
 
 Формы 7–10:
@@ -55,13 +55,13 @@ val point = Point(x = 10, y = 20)
 ```lynx
 contract Named { name: String }
 class Box<T> : Named {
-  val name: String = "box"
-  val value: T
+  const name: String = "box"
+  const value: T
   fun get(): T = self.value
   static fun of(value: T): Box<T> = Box(value = value)
 }
-val box = Box.of(42)
-val value = box.get()
+const box = Box.of(42)
+const value = box.get()
 ```
 
 ## Транспиляция в JavaScript
@@ -70,7 +70,7 @@ val value = box.get()
 
 ```lynx
 class Empty
-val empty = Empty()
+const empty = Empty()
 ```
 
 ```js
@@ -82,11 +82,11 @@ const empty = new Empty();
 
 ```lynx
 class User {
-  val name: String
-  var age: Number = 0
-  val nickname?: String
+  const name: String
+  let age: Number = 0
+  const nickname?: String
 }
-val user = User(name = "Lynx")
+const user = User(name = "Lynx")
 ```
 
 ```js
@@ -136,7 +136,7 @@ get() {
 
 ```lynx
 static fun of(value: T): Box<T> = Box(value = value)
-val box = Box.of(42)
+const box = Box.of(42)
 ```
 
 ```js
@@ -149,7 +149,7 @@ const box = Box.of(42);
 Форма 9 стирает generic-параметры:
 
 ```lynx
-class Box<T> { val value: T }
+class Box<T> { const value: T }
 ```
 
 ```js
@@ -160,12 +160,13 @@ class Box {
 }
 ```
 
-Форма 10 стирает список контрактов и копирует необходимые default-методы в тело класса:
+Форма 10 стирает список контрактов и сохраняет явно написанные методы класса (default-методы в контрактах не поддерживаются):
 
 ```lynx
 class User : Serializable {
-  val name: String
+  const name: String
   fun describe(): String = self.name
+  fun serialize(): String = self.name
 }
 ```
 
@@ -178,7 +179,7 @@ class User {
     return this.name;
   }
   serialize() {
-    return this.describe();
+    return this.name;
   }
 }
 ```

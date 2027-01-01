@@ -23,20 +23,20 @@
 Формы 1–4:
 
 ```lynx
-class Box<T> { val value: T }
+class Box<T> { const value: T }
 record Pair<T> { first: T, second: T }
 contract Producer<T> { fun get(): T }
 enum Either<L, R> { Left(L), Right(R) }
 
 class Mapper<T> {
-  val value: T
+  const value: T
   fun <R> map(transform: (T) -> R): R = transform(self.value)
 }
 
 fun <T> identity(value: T): T = value
 fun <T, R> Box<T>.map(transform: (T) -> R): Box<R> = Box(value = transform(self.value))
-val identityLambda = { <T> value: T -> value }
-val typed: <T>(T) -> T = identityLambda
+const identityLambda = { <T> value: T -> value }
+const typed: <T>(T) -> T = identityLambda
 ```
 
 Форма 5:
@@ -48,10 +48,10 @@ fun <T: Readable + Serializable> read(value: T): String = value.serialize()
 Формы 6–7:
 
 ```lynx
-val numberBox = Box(value = 42) // Box<Number>
-val stringBox: Box<String> = Box(value = "Lynx")
-val cats: Array<Cat> = [Cat()]
-// val animals: Array<Animal> = cats // Ошибка инвариантности.
+const numberBox = Box(value = 42) // Box<Number>
+const stringBox: Box<String> = Box(value = "Lynx")
+const cats: Array<Cat> = [Cat()]
+// const animals: Array<Animal> = cats // Ошибка инвариантности.
 ```
 
 Формы 8–9:
@@ -59,9 +59,9 @@ val cats: Array<Cat> = [Cat()]
 ```lynx
 contract Producer<out T> { fun get(): T }
 contract Consumer<in T> { fun accept(value: T): Unit }
-val animals: ReadonlyArray<Animal> = cats
-val createAnimal: () -> Animal = createCat
-val printCatValue: (Cat) -> Unit = printAnimal
+const animals: ReadonlyArray<Animal> = cats
+const createAnimal: () -> Animal = createCat
+const printCatValue: (Cat) -> Unit = printAnimal
 ```
 
 ## Транспиляция в JavaScript
@@ -69,8 +69,8 @@ val printCatValue: (Cat) -> Unit = printAnimal
 Форма 1 стирает параметры всех generic-объявлений:
 
 ```lynx
-class Box<T> { val value: T }
-val box: Box<Number> = Box(value = 42)
+class Box<T> { const value: T }
+const box: Box<Number> = Box(value = 42)
 ```
 
 ```js
@@ -86,7 +86,7 @@ const box = new Box({value: 42});
 
 ```lynx
 fun <T> identity(value: T): T = value
-val identityLambda = { <T> value: T -> value }
+const identityLambda = { <T> value: T -> value }
 ```
 
 ```js
@@ -124,8 +124,8 @@ function read(value) {
 Форма 6 не создаёт специализаций или проверок инстанцирования:
 
 ```lynx
-val numberBox = Box(value = 42)
-val stringBox: Box<String> = Box(value = "Lynx")
+const numberBox = Box(value = 42)
+const stringBox: Box<String> = Box(value = "Lynx")
 ```
 
 ```js
@@ -136,9 +136,9 @@ const stringBox = new Box({value: "Lynx"});
 Формы 7–9 не создают копий и runtime-проверок вариантности:
 
 ```lynx
-val animals: ReadonlyArray<Animal> = cats
-val createAnimal: () -> Animal = createCat
-val printCatValue: (Cat) -> Unit = printAnimal
+const animals: ReadonlyArray<Animal> = cats
+const createAnimal: () -> Animal = createCat
+const printCatValue: (Cat) -> Unit = printAnimal
 ```
 
 ```js

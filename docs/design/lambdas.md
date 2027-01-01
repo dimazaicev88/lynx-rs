@@ -24,31 +24,31 @@
 Формы 1–4:
 
 ```lynx
-val sum = { x: Number, y: Number -> x + y }
-val answer = { -> 42 }
-val outer = { x: Number -> { y: Number -> x + y } }
-val identity = { <T> value: T -> value }
+const sum = { x: Number, y: Number -> x + y }
+const answer = { -> 42 }
+const outer = { x: Number -> { y: Number -> x + y } }
+const identity = { <T> value: T -> value }
 ```
 
 Формы 5–7:
 
 ```lynx
-val typed: (Number, Number) -> Number = sum
-val generic: <T>(T) -> T = identity
-val parser: () -> Number throws { ParseError } = parse
-val counter: (Number...) -> Number = count
+const typed: (Number, Number) -> Number = sum
+const generic: <T>(T) -> T = identity
+const parser: () -> Number throws { ParseError } = parse
+const counter: (Number...) -> Number = count
 ```
 
 Формы 8–10:
 
 ```lynx
 fun increment(value: Number): Number = value + 1
-val reference: (Number) -> Number = increment
+const reference: (Number) -> Number = increment
 fun add(a: Number, b: Number = 1): Number = a + b
-val unary: (Number) -> Number = add
-val createAnimal: () -> Animal = createCat
-val printCatValue: (Cat) -> Unit = printAnimal
-// val invalid: () -> Unit = createCat // Нельзя отбросить результат Cat.
+const unary: (Number) -> Number = add
+const createAnimal: () -> Animal = createCat
+const printCatValue: (Cat) -> Unit = printAnimal
+// const invalid: () -> Unit = createCat // Нельзя отбросить результат Cat.
 ```
 
 ## Транспиляция в JavaScript
@@ -56,8 +56,8 @@ val printCatValue: (Cat) -> Unit = printAnimal
 Формы 1–2 становятся стрелочными функциями:
 
 ```lynx
-val sum = { x: Number, y: Number -> x + y }
-val answer = { -> 42 }
+const sum = { x: Number, y: Number -> x + y }
+const answer = { -> 42 }
 ```
 
 ```js
@@ -68,7 +68,7 @@ const answer = () => 42;
 Форма 3 использует вложенные стрелки и лексический захват:
 
 ```lynx
-val outer = { x: Number -> { y: Number -> x + y } }
+const outer = { x: Number -> { y: Number -> x + y } }
 ```
 
 ```js
@@ -78,7 +78,7 @@ const outer = (x) => (y) => x + y;
 Форма 4 стирает generic-параметры:
 
 ```lynx
-val identity = { <T> value: T -> value }
+const identity = { <T> value: T -> value }
 ```
 
 ```js
@@ -88,9 +88,9 @@ const identity = (value) => value;
 Формы 5–7 стирают функциональные типы, `throws` и variadic-аннотации:
 
 ```lynx
-val typed: (Number, Number) -> Number = sum
-val parser: () -> Number throws { ParseError } = parse
-val counter: (Number...) -> Number = count
+const typed: (Number, Number) -> Number = sum
+const parser: () -> Number throws { ParseError } = parse
+const counter: (Number...) -> Number = count
 ```
 
 ```js
@@ -102,7 +102,7 @@ const counter = count;
 Форма 8 сохраняет ссылку на функцию:
 
 ```lynx
-val reference: (Number) -> Number = increment
+const reference: (Number) -> Number = increment
 ```
 
 ```js
@@ -112,7 +112,7 @@ const reference = increment;
 Форма 9 также сохраняет ссылку: JS default сам обрабатывает пропущенный аргумент.
 
 ```lynx
-val unary: (Number) -> Number = add
+const unary: (Number) -> Number = add
 ```
 
 ```js
@@ -122,8 +122,8 @@ const unary = add;
 Форма 10 не создаёт адаптеров или проверок вариантности:
 
 ```lynx
-val createAnimal: () -> Animal = createCat
-val printCatValue: (Cat) -> Unit = printAnimal
+const createAnimal: () -> Animal = createCat
+const printCatValue: (Cat) -> Unit = printAnimal
 ```
 
 ```js
