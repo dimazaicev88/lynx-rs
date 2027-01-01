@@ -9,13 +9,13 @@
 1. `import app.user.User` — одиночный импорт;
 2. `import app.user.{UserDto, UserModel}` — групповой импорт;
 3. `import app.user as user` и `user.User` — псевдоним пакета;
-4. импорт функций и расширений;
+4. импорт свободных функций и значений верхнего уровня;
 5. импорт только для типов, который стирается;
 6. `public` — видимость по умолчанию;
 7. `private` — видимость только в текущем файле;
 8. `@JsExport` — отдельный стабильный внешний API.
 
-Импортировать можно типы, контракты, choice, функции и расширения. Расширения не становятся глобальными. Core-доступно без импорта. Циклы запрещены.
+Импортировать можно типы, контракты, choice, свободные функции и значения верхнего уровня. Блоки `impl` отдельно не импортируются: компилятор учитывает все `impl` модулей в графе сборки программы и вшивает их методы в классы (`contracts.md`). Функций и свойств расширения в языке нет, поэтому вызов функции всегда записывается как `fn(arg)`, а не `arg.fn()`. Core-доступно без импорта. Циклы запрещены.
 
 ## Примеры
 
@@ -28,7 +28,7 @@ import app.user as user
 import app.text.display
 const model = UserModel(name = "Lynx")
 const other = user.User(name = "Lynx")
-const text = model.display()
+const text = display(model)
 ```
 
 Форма 5:
@@ -86,11 +86,11 @@ import {app$user$User} from "../user/User.js";
 const other = new app$user$User({name: "Lynx"});
 ```
 
-Форма 4 импортирует функцию расширения:
+Форма 4 импортирует обычную функцию верхнего уровня:
 
 ```lynx
 import app.text.display
-const text = model.display()
+const text = display(model)
 ```
 
 ```js

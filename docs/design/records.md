@@ -13,8 +13,7 @@
 5. generic `record Name<T>`;
 6. литерал `Name { field: value }`;
 7. вычисление явных полей в порядке записи и defaults в порядке объявления;
-8. structural `external record`;
-9. функции и вычисляемые свойства расширения record.
+8. structural `external record`.
 
 Вызов `Name(...)` запрещён. `init`, методы, static-методы и реализации контрактов запрещены. Обычный record номинален, external structural. Оба не имеют runtime-метки и используют ссылочное равенство.
 
@@ -54,13 +53,6 @@ external record RequestOptions {
   timeout?: Number
 }
 const options = RequestOptions { token: null }
-```
-
-Форма 9:
-
-```lynx
-fun DbConfig.display(): String = self.login
-const DbConfig.hasToken: Boolean get() = self.token != undefined
 ```
 
 ## Транспиляция в JavaScript
@@ -138,20 +130,6 @@ const options = RequestOptions { token: null }
 const options = {method: "GET", token: null};
 ```
 
-Форма 9 преобразует расширения в отдельные функции, не меняя object:
-
-```lynx
-fun DbConfig.display(): String = self.login
-const text = config.display()
-```
-
-```js
-function DbConfig$display(self) {
-  return self.login;
-}
-const text = DbConfig$display(config);
-```
-
 ## Плюсы и минусы дизайна
 
 ### Плюсы
@@ -162,6 +140,6 @@ const text = DbConfig$display(config);
 
 ### Минусы
 
-- Методы, `init` и контракты недоступны внутри record.
+- Методы, `init`, контракты и `impl` недоступны для record (функции над record пишутся как обычные функции верхнего уровня).
 - Нет `is Record`, равенство только ссылочное.
 - Порядок вычислений может требовать временных переменных.
