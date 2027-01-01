@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>comment</key>
-	<string>Lynx — экспериментальный статически типизированный язык. Грамматика описывает переменные и свойства, контракты, перечисления, функции и external-объявления, метаданные, типы, литералы и комментарии. Используются стандартные scope names для совместимости с IntelliJ IDEA (TextMate bundles).</string>
+	<string>Lynx — экспериментальный статически типизированный язык. Грамматика описывает целевые class, record, contract, impl, choice, variant, error, функции, метаданные, управление потоком, ошибки, асинхронность и JS interop. val/var и enum сохранены для совместимости с текущим компилятором. Используются стандартные scope names для IntelliJ IDEA (TextMate bundles).</string>
 	<key>fileTypes</key>
 	<array>
 		<string>lynx</string>
 	</array>
 	<key>firstLineMatch</key>
-	<string>^\s*(?:(public|val|var|fun|external|type|enum|contract|extend|package)\s|@)</string>
+	<string>^\s*(?:(?:(?:public|private|external|static|async|runtime)\s+)*(?:const|let|val|var|fun|type|class|record|choice|enum|variant|error|contract|impl|metadata|package|import)\b|@)</string>
 	<key>foldingStartMarker</key>
 	<string>\{</string>
 	<key>foldingStopMarker</key>
@@ -40,19 +40,43 @@
 		</dict>
 		<dict>
 			<key>include</key>
-			<string>#modifiers</string>
+			<string>#class-declaration</string>
 		</dict>
 		<dict>
 			<key>include</key>
-			<string>#enum-declaration</string>
+			<string>#choice-declaration</string>
 		</dict>
 		<dict>
 			<key>include</key>
-			<string>#enum-case</string>
+			<string>#variant-declaration</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#error-declaration</string>
 		</dict>
 		<dict>
 			<key>include</key>
 			<string>#contract-declaration</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#record-declaration</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#type-alias-declaration</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#metadata-declaration</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#impl-declaration</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#initializer-declaration</string>
 		</dict>
 		<dict>
 			<key>include</key>
@@ -72,6 +96,30 @@
 		</dict>
 		<dict>
 			<key>include</key>
+			<string>#modifiers</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#control-flow</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#builtins</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#variant-pattern</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#enum-case</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#variance</string>
+		</dict>
+		<dict>
+			<key>include</key>
 			<string>#type-annotation</string>
 		</dict>
 		<dict>
@@ -81,6 +129,14 @@
 		<dict>
 			<key>include</key>
 			<string>#operators</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#wildcard</string>
+		</dict>
+		<dict>
+			<key>include</key>
+			<string>#member-access</string>
 		</dict>
 		<dict>
 			<key>include</key>
@@ -174,14 +230,14 @@
 		<key>constants</key>
 		<dict>
 			<key>match</key>
-			<string>\b(true|false|null)\b</string>
+			<string>\b(true|false|null|undefined)\b</string>
 			<key>name</key>
 			<string>constant.language.lynx</string>
 		</dict>
 		<key>metadata</key>
 		<dict>
 			<key>comment</key>
-			<string>Метаданные: @JsBuiltin("Date"), @JsName("then"), @JsConstructor.</string>
+			<string>Аннотации и их аргументы: @JsImport(module = "net"), @Checked, @Route(path = "/").</string>
 			<key>match</key>
 			<string>(@)([A-Z][\w$]*)</string>
 			<key>captures</key>
@@ -201,72 +257,15 @@
 		<key>modifiers</key>
 		<dict>
 			<key>match</key>
-			<string>\b(public)\b</string>
+			<string>\b(public|private)\b</string>
 			<key>name</key>
 			<string>storage.modifier.access.lynx</string>
 		</dict>
-		<key>enum-declaration</key>
+		<key>class-declaration</key>
 		<dict>
-			<key>comment</key>
-			<string>Перечисление и его имя; generic-параметры подсвечиваются общими правилами.</string>
 			<key>match</key>
-			<string>\b(enum)\s+([A-Z][\w$]*)</string>
+			<string>\b(?:(external)\s+)?(class)\s+([A-Z][\w$]*)</string>
 			<key>captures</key>
-			<dict>
-				<key>1</key>
-				<dict>
-					<key>name</key>
-					<string>keyword.declaration.enum.lynx</string>
-				</dict>
-				<key>2</key>
-				<dict>
-					<key>name</key>
-					<string>entity.name.type.enum.lynx</string>
-				</dict>
-			</dict>
-		</dict>
-		<key>enum-case</key>
-		<dict>
-			<key>comment</key>
-			<string>Вариант перечисления, включая вариант с данными: Value(T).</string>
-			<key>match</key>
-			<string>\b([A-Z][\w$]*)\b(?=\s*(?:\(|,|\}))</string>
-			<key>captures</key>
-			<dict>
-				<key>1</key>
-				<dict>
-					<key>name</key>
-					<string>constant.other.enum.lynx</string>
-				</dict>
-			</dict>
-		</dict>
-		<key>contract-declaration</key>
-		<dict>
-			<key>comment</key>
-			<string>Контракт и его имя; generic-параметры и родительские типы подсвечиваются общими правилами.</string>
-			<key>match</key>
-			<string>\b(contract)\s+([A-Z][\w$]*)</string>
-			<key>captures</key>
-			<dict>
-				<key>1</key>
-				<dict>
-					<key>name</key>
-					<string>keyword.declaration.contract.lynx</string>
-				</dict>
-				<key>2</key>
-				<dict>
-					<key>name</key>
-					<string>entity.name.type.contract.lynx</string>
-				</dict>
-			</dict>
-		</dict>
-		<key>function-declaration</key>
-		<dict>
-			<key>comment</key>
-			<string>Метод или external-функция, включая generic-параметры перед именем.</string>
-			<key>begin</key>
-			<string>\b(?:(external)\s+)?(fun)\b</string>
-			<key>beginCaptures</key>
 			<dict>
 				<key>1</key>
 				<dict>
@@ -274,6 +273,288 @@
 					<string>keyword.other.external.lynx</string>
 				</dict>
 				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.class.lynx</string>
+				</dict>
+				<key>3</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.class.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>choice-declaration</key>
+		<dict>
+			<key>comment</key>
+			<string>Целевой choice и прежний enum текущего компилятора, включая external-формы.</string>
+			<key>match</key>
+			<string>\b(?:(external)\s+)?(choice|enum)\s+([A-Z][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.other.external.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.choice.lynx</string>
+				</dict>
+				<key>3</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.choice.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>variant-declaration</key>
+		<dict>
+			<key>begin</key>
+			<string>\b(variant)\s+([A-Z][\w$]*)</string>
+			<key>beginCaptures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.variant.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.variant.lynx</string>
+				</dict>
+			</dict>
+			<key>end</key>
+			<string>(?=\})</string>
+			<key>name</key>
+			<string>meta.variant-declaration.lynx</string>
+			<key>patterns</key>
+			<array>
+				<dict>
+					<key>include</key>
+					<string>#comments</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#strings</string>
+				</dict>
+				<dict>
+					<key>match</key>
+					<string>\b([a-zA-Z_$][\w$]*)\b(?=\s*(?:=|,|;|\}|$))</string>
+					<key>captures</key>
+					<dict>
+						<key>1</key>
+						<dict>
+							<key>name</key>
+							<string>constant.other.enum.lynx</string>
+						</dict>
+					</dict>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#operators</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#punctuation</string>
+				</dict>
+			</array>
+		</dict>
+		<key>error-declaration</key>
+		<dict>
+			<key>match</key>
+			<string>\b(error)\s+([A-Z][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.error.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.error.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>contract-declaration</key>
+		<dict>
+			<key>comment</key>
+			<string>Контракт и его имя, включая external contract; generic-параметры и родительские типы подсвечиваются общими правилами.</string>
+			<key>match</key>
+			<string>\b(?:(external)\s+)?(contract)\s+([A-Z][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.other.external.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.contract.lynx</string>
+				</dict>
+				<key>3</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.contract.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>record-declaration</key>
+		<dict>
+			<key>comment</key>
+			<string>Record и его имя, включая external record.</string>
+			<key>match</key>
+			<string>\b(?:(external)\s+)?(record)\s+([A-Z][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.other.external.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.record.lynx</string>
+				</dict>
+				<key>3</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.record.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>type-alias-declaration</key>
+		<dict>
+			<key>match</key>
+			<string>\b(type)\s+([A-Z][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.type.alias.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.alias.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>metadata-declaration</key>
+		<dict>
+			<key>match</key>
+			<string>\b(?:(runtime)\s+)?(metadata)\s+([A-Z][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>storage.modifier.runtime.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.metadata.lynx</string>
+				</dict>
+				<key>3</key>
+				<dict>
+					<key>name</key>
+					<string>entity.name.type.metadata.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>impl-declaration</key>
+		<dict>
+			<key>begin</key>
+			<string>\b(impl)\b</string>
+			<key>beginCaptures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.impl.lynx</string>
+				</dict>
+			</dict>
+			<key>end</key>
+			<string>(?=\{)</string>
+			<key>name</key>
+			<string>meta.impl-declaration.lynx</string>
+			<key>patterns</key>
+			<array>
+				<dict>
+					<key>include</key>
+					<string>#comments</string>
+				</dict>
+				<dict>
+					<key>match</key>
+					<string>\b(for)\b</string>
+					<key>name</key>
+					<string>keyword.other.impl.for.lynx</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#variance</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#type-annotation</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#types</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#operators</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#punctuation</string>
+				</dict>
+			</array>
+		</dict>
+		<key>initializer-declaration</key>
+		<dict>
+			<key>comment</key>
+			<string>Инициализатор класса или конструктор external contract: init(...).</string>
+			<key>match</key>
+			<string>\b(init)\b(?=\s*\()</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.initializer.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>function-declaration</key>
+		<dict>
+			<key>comment</key>
+			<string>Функция или метод, включая external, static, async и generic-параметры перед именем.</string>
+			<key>begin</key>
+			<string>\b(?:(external|static)\s+)?(?:(async)\s+)?(fun)\b</string>
+			<key>beginCaptures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>storage.modifier.declaration.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>storage.modifier.async.lynx</string>
+				</dict>
+				<key>3</key>
 				<dict>
 					<key>name</key>
 					<string>keyword.declaration.function.lynx</string>
@@ -285,6 +566,14 @@
 			<string>meta.function-declaration.lynx</string>
 			<key>patterns</key>
 			<array>
+				<dict>
+					<key>include</key>
+					<string>#comments</string>
+				</dict>
+				<dict>
+					<key>include</key>
+					<string>#variance</string>
+				</dict>
 				<dict>
 					<key>include</key>
 					<string>#type-annotation</string>
@@ -303,7 +592,7 @@
 				</dict>
 				<dict>
 					<key>match</key>
-					<string>\b[a-z_$][\w$]*\b</string>
+					<string>\b[a-zA-Z_$][\w$]*\b</string>
 					<key>name</key>
 					<string>entity.name.function.lynx</string>
 				</dict>
@@ -312,17 +601,22 @@
 		<key>variable-declaration</key>
 		<dict>
 			<key>comment</key>
-			<string>Локальное объявление: val name = ... / var name: Type = ...</string>
+			<string>Объявление переменной или поля: const/let в целевой модели, val/var в текущем компиляторе.</string>
 			<key>match</key>
-			<string>\b(val|var)\s+([a-zA-Z_$][\w$]*)</string>
+			<string>\b(?:(external|static)\s+)?(val|var|const|let)\s+([a-zA-Z_$][\w$]*)</string>
 			<key>captures</key>
 			<dict>
 				<key>1</key>
 				<dict>
 					<key>name</key>
-					<string>keyword.declaration.variable.lynx</string>
+					<string>storage.modifier.declaration.lynx</string>
 				</dict>
 				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>keyword.declaration.variable.lynx</string>
+				</dict>
+				<key>3</key>
 				<dict>
 					<key>name</key>
 					<string>entity.name.variable.lynx</string>
@@ -332,7 +626,7 @@
 		<key>modules</key>
 		<dict>
 			<key>comment</key>
-			<string>Модули: package a.b.c, import a.b.Name, import a.b.{A, B}, import a.b as alias</string>
+			<string>Модули: package a.b.c, import a.b.Name, import a.b.{A, B}, import a.b as alias.</string>
 			<key>patterns</key>
 			<array>
 				<dict>
@@ -385,7 +679,7 @@
 					<array>
 						<dict>
 							<key>comment</key>
-							<string>Алиас импорта: import a.b as alias</string>
+							<string>Алиас импорта: import a.b as alias.</string>
 							<key>match</key>
 							<string>\b(as)\s+([a-zA-Z_$][\w$]*)</string>
 							<key>captures</key>
@@ -435,7 +729,7 @@
 		<key>extension-property</key>
 		<dict>
 			<key>comment</key>
-			<string>Свойство расширения: val Type.property: Type get() = ...</string>
+			<string>Прежняя форма текущего компилятора: val Type.property: Type get() = ...</string>
 			<key>match</key>
 			<string>\b(val|var)\s+([A-Z][\w$]*)(\s*\.\s*)([a-zA-Z_$][\w$]*)</string>
 			<key>captures</key>
@@ -455,19 +749,112 @@
 					<key>name</key>
 					<string>punctuation.accessor.lynx</string>
 				</dict>
-				<key>4</key>
+				<key>4</dict>
 				<dict>
 					<key>name</key>
 					<string>entity.name.variable.property.lynx</string>
 				</dict>
 			</dict>
 		</dict>
+		<key>control-flow</key>
+		<dict>
+			<key>patterns</key>
+			<array>
+				<dict>
+					<key>match</key>
+					<string>\b(if|else|for|match|do|catch|finally)\b</string>
+					<key>name</key>
+					<string>keyword.control.lynx</string>
+				</dict>
+				<dict>
+					<key>match</key>
+					<string>\b(return|break|continue|raise|rethrow)\b</string>
+					<key>name</key>
+					<string>keyword.control.flow.lynx</string>
+				</dict>
+				<dict>
+					<key>match</key>
+					<string>\b(try|await)\b</string>
+					<key>name</key>
+					<string>keyword.control.error.lynx</string>
+				</dict>
+				<dict>
+					<key>match</key>
+					<string>\b(throws|targets)\b</string>
+					<key>name</key>
+					<string>keyword.other.declaration.lynx</string>
+				</dict>
+				<dict>
+					<key>match</key>
+					<string>\b(fault)\b(?=\s*\()</string>
+					<key>name</key>
+					<string>keyword.control.catch.fault.lynx</string>
+				</dict>
+				<dict>
+					<key>match</key>
+					<string>\b(self)\b</string>
+					<key>name</key>
+					<string>variable.language.self.lynx</string>
+				</dict>
+			</array>
+		</dict>
+		<key>builtins</key>
+		<dict>
+			<key>match</key>
+			<string>\b(println|toString|metadataOf|jsImport)\b(?=\s*(?:&lt;[^&gt;\n]+&gt;\s*)?\()</string>
+			<key>name</key>
+			<string>support.function.builtin.lynx</string>
+		</dict>
+		<key>variant-pattern</key>
+		<dict>
+			<key>comment</key>
+			<string>Сокращённые образцы match и доступ .Variant / .member.</string>
+			<key>match</key>
+			<string>(?<![?\w$])(\.)\s*([a-zA-Z_$][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>punctuation.accessor.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>constant.other.enum.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>enum-case</key>
+		<dict>
+			<key>comment</key>
+			<string>Вариант choice/error, включая вариант с данными: Value(T).</string>
+			<key>match</key>
+			<string>\b([A-Z][\w$]*)\b(?=\s*(?:\(|,|\}))</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>constant.other.enum.lynx</string>
+				</dict>
+			</dict>
+		</dict>
+		<key>variance</key>
+		<dict>
+			<key>comment</key>
+			<string>Вариантность generic-параметра: Producer&lt;out T&gt;, Consumer&lt;in T&gt;. Оператор in обрабатывается отдельно.</string>
+			<key>match</key>
+			<string>\b(in|out)\b(?=\s*[A-Z][\w$]*\s*(?:,|&gt;|:))</string>
+			<key>name</key>
+			<string>storage.modifier.variance.lynx</string>
+		</dict>
 		<key>type-annotation</key>
 		<dict>
 			<key>comment</key>
-			<string>Двоеточие перед аннотацией типа в объявлении переменной.</string>
+			<string>Двоеточие перед аннотацией типа, включая generic функциональный тип.</string>
 			<key>match</key>
-			<string>(:)(?=\s*[A-Z\[(])</string>
+			<string>(:)(?=\s*(?:[A-Z\[(&lt;]))</string>
 			<key>captures</key>
 			<dict>
 				<key>1</key>
@@ -483,9 +870,9 @@
 			<array>
 				<dict>
 					<key>comment</key>
-					<string>Встроенные типы с учётом nullable-пометки: Number?, Array&lt;T&gt; и т.п.</string>
+					<string>Встроенные типы целевой модели с учётом nullable-пометки.</string>
 					<key>match</key>
-					<string>\b(Number|String|Boolean|Any|Unknown|Void|Array|NullOr|UndefOr|Nullish)\b(\??)</string>
+					<string>\b(Number|String|Boolean|BigInt|Any|Unknown|Unit|Nothing|Array|ReadonlyArray|Promise|Null|Undefined|Symbol|Fault)\b(\??)</string>
 					<key>captures</key>
 					<dict>
 						<key>1</key>
@@ -502,7 +889,7 @@
 				</dict>
 				<dict>
 					<key>comment</key>
-					<string>Пользовательские типы (struct, contract, enum) по соглашению с заглавной буквы.</string>
+					<string>Пользовательские типы и generic-параметры по соглашению с заглавной буквы.</string>
 					<key>match</key>
 					<string>\b[A-Z][\w$]*\b</string>
 					<key>name</key>
@@ -513,14 +900,39 @@
 		<key>operators</key>
 		<dict>
 			<key>match</key>
-			<string>\.\.\.|===|!==|==|!=|&lt;=|&gt;=|&amp;&amp;|\|\||-\&gt;|[-+*/%=&lt;&gt;!?]</string>
+			<string>\.\.\.|!is|\?\?|\?\.|==|!=|&lt;=|&gt;=|&amp;&amp;|\|\||\||-\&gt;|\b(?:is|in|delete)\b|[-+*/%=&lt;&gt;!?]</string>
 			<key>name</key>
 			<string>keyword.operator.lynx</string>
+		</dict>
+		<key>wildcard</key>
+		<dict>
+			<key>match</key>
+			<string>\b_\b</string>
+			<key>name</key>
+			<string>variable.language.wildcard.lynx</string>
+		</dict>
+		<key>member-access</key>
+		<dict>
+			<key>match</key>
+			<string>(\.)([a-zA-Z_$][\w$]*)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key>
+				<dict>
+					<key>name</key>
+					<string>punctuation.accessor.lynx</string>
+				</dict>
+				<key>2</key>
+				<dict>
+					<key>name</key>
+					<string>variable.other.member.lynx</string>
+				</dict>
+			</dict>
 		</dict>
 		<key>punctuation</key>
 		<dict>
 			<key>match</key>
-			<string>[{}()\[\],;.]</string>
+			<string>[{}()\[\],;.:]</string>
 			<key>name</key>
 			<string>punctuation.lynx</string>
 		</dict>

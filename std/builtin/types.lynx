@@ -20,6 +20,8 @@ external record TypedPropertyDescriptor<T> {
 
 @JsBuiltin("Object")
 external contract Object {
+    init(value?: Any)
+
     const constructor: Function
 
     fun toString(): String
@@ -32,6 +34,8 @@ external contract Object {
 
 @JsBuiltin("Function")
 external contract Function {
+    init(args: String...)
+
     let prototype: Any
     const length: Number
     const name: String
@@ -47,6 +51,8 @@ external contract Function {
 
 @JsBuiltin("String")
 external contract String {
+
+    init(value?: Any)
 
     /** Returns a string representation of a string. */
     fun toString(): String
@@ -182,12 +188,16 @@ external contract Symbol {
 @JsBuiltin("Boolean")
 external contract Boolean {
 
+    init(value?: Any)
+
     /** Returns the primitive value of the specified object. */
     fun valueOf(): Boolean
 }
 
 @JsBuiltin("Number")
 external contract Number {
+
+    init(value?: Any)
 
     /**
      * Returns a string representation of an object.
@@ -229,6 +239,7 @@ external contract Number {
 
 @JsBuiltin("BigInt")
 external contract BigInt {
+
     fun toString(radix?: Number): String
 
     fun toLocaleString(
@@ -241,89 +252,106 @@ external contract BigInt {
 
 @JsBuiltin("Math")
 external contract Math {
+
     /** The mathematical constant e. */
-    const E: Number
+    static const E: Number
 
     /** The natural logarithm of 10. */
-    const LN10: Number
+    static const LN10: Number
 
     /** The natural logarithm of 2. */
-    const LN2: Number
+    static const LN2: Number
 
     /** The base-2 logarithm of e. */
-    const LOG2E: Number
+    static const LOG2E: Number
 
     /** The base-10 logarithm of e. */
-    const LOG10E: Number
+    static const LOG10E: Number
 
     /** The ratio of the circumference of a circle to its diameter. */
-    const PI: Number
+    static const PI: Number
 
     /** The square root of 0.5. */
-    const SQRT1_2: Number
+    static const SQRT1_2: Number
 
     /** The square root of 2. */
-    const SQRT2: Number
+    static const SQRT2: Number
 
     /** Returns the absolute value of a number. */
-    fun abs(x: Number): Number
+    static fun abs(x: Number): Number
 
     /** Returns the arc cosine of a number. */
-    fun acos(x: Number): Number
+    static fun acos(x: Number): Number
 
     /** Returns the arcsine of a number. */
 
-    fun asin(x: Number): Number
+    static fun asin(x: Number): Number
     /** Returns the arctangent of a number. */
 
-    fun atan(x: Number): Number
+    static fun atan(x: Number): Number
     /** Returns the angle in radians from the X axis to a point. */
 
-    fun atan2(y: Number, x: Number): Number
+    static fun atan2(y: Number, x: Number): Number
     /** Returns the smallest integer greater than or equal to a number. */
 
-    fun ceil(x: Number): Number
+    static fun ceil(x: Number): Number
     /** Returns the cosine of a number. */
 
-    fun cos(x: Number): Number
+    static fun cos(x: Number): Number
     /** Returns e raised to the specified power. */
 
-    fun exp(x: Number): Number
+    static fun exp(x: Number): Number
     /** Returns the greatest integer less than or equal to a number. */
 
-    fun floor(x: Number): Number
+    static fun floor(x: Number): Number
     /** Returns the natural logarithm of a number. */
 
-    fun log(x: Number): Number
+    static fun log(x: Number): Number
     /** Returns the larger of the supplied numbers. */
 
-    fun max(values: Number...): Number
+    static fun max(values: Number...): Number
     /** Returns the smaller of the supplied numbers. */
 
-    fun min(values: Number...): Number
+    static fun min(values: Number...): Number
     /** Returns the base raised to the specified exponent. */
 
-    fun pow(x: Number, y: Number): Number
+    static fun pow(x: Number, y: Number): Number
     /** Returns a pseudorandom number between 0 and 1. */
 
-    fun random(): Number
+    static fun random(): Number
 
     /** Returns a number rounded to the nearest integer. */
-    fun round(x: Number): Number
+    static fun round(x: Number): Number
 
     /** Returns the sine of a number. */
-    fun sin(x: Number): Number
+    static fun sin(x: Number): Number
 
     /** Returns the square root of a number. */
-    fun sqrt(x: Number): Number
+    static fun sqrt(x: Number): Number
 
     /** Returns the tangent of a number. */
-    fun tan(x: Number): Number
+    static fun tan(x: Number): Number
 }
 
 
 @JsBuiltin("Date")
 external contract Date {
+
+    init()
+
+    init(value: Number)
+
+    init(value: String)
+
+    init(
+        year: Number,
+        monthIndex: Number,
+        date?: Number,
+        hours?: Number,
+        minutes?: Number,
+        seconds?: Number,
+        ms?: Number
+    )
 
     /** Returns a string representation of a date. The format of the string depends on the locale. */
     fun toString(): String
@@ -499,13 +527,13 @@ external contract JSON {
      * @param text A valid JSON string.
      * @param reviver A function that transforms the results.
      */
-    fun parse(
+    static fun parse(
         text: String,
         reviver?: (key: String, value: Any) -> Any
     ): Any
 
     /** Converts a JavaScript value to a JSON string using an optional replacer. */
-    fun stringify(
+    static fun stringify(
         value: Any,
         replacer?: (((key: String, value: Any) -> Any) | [String | Number])?,
         space?: String | Number
@@ -515,6 +543,14 @@ external contract JSON {
 
 @JsBuiltin("RegExp")
 external contract RegExp {
+
+    init(pattern: RegExp)
+
+    init(
+        pattern: String,
+        flags?: String
+    )
+
     /** Executes a search on a string using this regular expression. */
     fun exec(string: String): RegExpExecArray?
 
@@ -541,6 +577,9 @@ external contract RegExp {
 
 @JsBuiltin("Error")
 external contract Error {
+
+    init(message?: String)
+
     let name: String
     let message: String
     let stack: String | Undefined
@@ -565,6 +604,8 @@ external contract RegExpExecArray : Array<String> {
 
 @JsBuiltin("ArrayBuffer")
 external contract ArrayBuffer {
+    init(byteLength: Number)
+
     /** The length of the ArrayBuffer in bytes. */
     const byteLength: Number
 
@@ -574,6 +615,8 @@ external contract ArrayBuffer {
 
 @JsBuiltin("SharedArrayBuffer")
 external contract SharedArrayBuffer {
+    init(byteLength: Number)
+
     const byteLength: Number
 
     fun slice(begin: Number, end?: Number): SharedArrayBuffer
@@ -582,6 +625,12 @@ external contract SharedArrayBuffer {
 
 @JsBuiltin("DataView")
 external contract DataView {
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        byteLength?: Number
+    )
+
     const buffer: ArrayBuffer
     const byteLength: Number
     const byteOffset: Number
@@ -632,6 +681,17 @@ external contract DataView {
 
 @JsBuiltin("Int8Array")
 external contract Int8Array {
+    init(length: Number)
+
+    init(array: ArrayLike<Number>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -713,6 +773,17 @@ external contract Int8Array {
 
 @JsBuiltin("Uint8Array")
 external contract Uint8Array {
+    init(length: Number)
+
+    init(array: ArrayLike<Number>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -794,6 +865,17 @@ external contract Uint8Array {
 
 @JsBuiltin("Uint8ClampedArray")
 external contract Uint8ClampedArray {
+    init(length: Number)
+
+    init(array: ArrayLike<Number>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -875,6 +957,17 @@ external contract Uint8ClampedArray {
 
 @JsBuiltin("Int16Array")
 external contract Int16Array {
+    init(length: Number)
+
+    init(array: ArrayLike<Number>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -956,6 +1049,17 @@ external contract Int16Array {
 
 @JsBuiltin("Uint16Array")
 external contract Uint16Array {
+    init(length: Number)
+
+    init(array: ArrayLike<Number>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -1037,6 +1141,17 @@ external contract Uint16Array {
 
 @JsBuiltin("Int32Array")
 external contract Int32Array {
+    init(length: Number)
+
+    init(array: ArrayLike<Number>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -1118,6 +1233,17 @@ external contract Int32Array {
 
 @JsBuiltin("Uint32Array")
 external contract Uint32Array {
+    init(length: Number)
+
+    init(array: ArrayLike<Number>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -1199,6 +1325,17 @@ external contract Uint32Array {
 
 @JsBuiltin("Float32Array")
 external contract Float32Array {
+    init(length: Number)
+
+    init(array: ArrayLike<Number>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -1280,6 +1417,17 @@ external contract Float32Array {
 
 @JsBuiltin("Float64Array")
 external contract Float64Array {
+    init(length: Number)
+
+    init(array: ArrayLike<Number>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -1361,6 +1509,17 @@ external contract Float64Array {
 
 @JsBuiltin("BigInt64Array")
 external contract BigInt64Array {
+    init(length?: Number)
+
+    init(array: ArrayLike<BigInt>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -1443,6 +1602,17 @@ external contract BigInt64Array {
 
 @JsBuiltin("BigUint64Array")
 external contract BigUint64Array {
+    init(length?: Number)
+
+    init(array: ArrayLike<BigInt>)
+
+    init(
+        buffer: ArrayBuffer,
+        byteOffset?: Number,
+        length?: Number
+    )
+
+    static const BYTES_PER_ELEMENT: Number
     const BYTES_PER_ELEMENT: Number
     const buffer: ArrayBuffer
     const byteLength: Number
@@ -1606,6 +1776,7 @@ external contract ReadonlyArray<out T> {
 
 @JsBuiltin("Array")
 external contract Array<T> : ReadonlyArray<T> {
+    init(arrayLength?: Number)
 
     let length: Number
 
@@ -1689,6 +1860,8 @@ external contract ReadonlySet<T> {
 
 @JsBuiltin("Map")
 external contract Map<K, V> {
+    init()
+
     const size: Number
 
     fun clear(): Unit
@@ -1707,6 +1880,8 @@ external contract Map<K, V> {
 
 @JsBuiltin("Set")
 external contract Set<T> {
+    init(values?: ReadonlyArray<T>?)
+
     const size: Number
 
     fun add(value: T): Set<T>
@@ -1724,6 +1899,8 @@ external contract Set<T> {
 
 @JsBuiltin("WeakSet")
 external contract WeakSet<T> {
+    init(values?: ReadonlyArray<T>?)
+
     fun add(value: T): WeakSet<T>
     fun delete(value: T): Boolean
     fun has(value: T): Boolean
@@ -1732,6 +1909,8 @@ external contract WeakSet<T> {
 
 @JsBuiltin("WeakMap")
 external contract WeakMap<K, V> {
+    init()
+
     fun delete(key: K): Boolean
     fun get(key: K): V | Undefined
     fun has(key: K): Boolean
@@ -1741,12 +1920,18 @@ external contract WeakMap<K, V> {
 
 @JsBuiltin("WeakRef")
 external contract WeakRef<T> {
+    init(target: T)
+
     fun deref(): T | Undefined
 }
 
 
 @JsBuiltin("FinalizationRegistry")
 external contract FinalizationRegistry<T> {
+    init(
+        cleanupCallback: (heldValue: T) -> Unit
+    )
+
     fun register(
         target: Object | Symbol,
         heldValue: T,
@@ -1768,6 +1953,10 @@ external contract PromiseLike<T> {
 
 @JsBuiltin("Promise")
 external contract Promise<T, E = Nothing> {
+    init(
+        executor: (resolve: (value: T | PromiseLike<T>) -> Unit, reject: (reason: Any | Undefined) -> Unit) -> Unit
+    )
+
     fun <R, F> then(
         onFulfilled?: ((value: T) -> R | PromiseLike<R>)?,
         onRejected?: ((reason: Any) -> F | PromiseLike<F>)?
@@ -1781,42 +1970,61 @@ external contract Promise<T, E = Nothing> {
 
 @JsBuiltin("RangeError")
 external contract RangeError : Error {
+    init(message?: String)
 }
 
 
 @JsBuiltin("TypeError")
 external contract TypeError : Error {
+    init(message?: String)
 }
 
 
 @JsBuiltin("SyntaxError")
 external contract SyntaxError : Error {
+    init(message?: String)
 }
 
 
 @JsBuiltin("ReferenceError")
 external contract ReferenceError : Error {
+    init(message?: String)
 }
 
 
 @JsBuiltin("EvalError")
 external contract EvalError : Error {
+    init(message?: String)
 }
 
 
 @JsBuiltin("URIError")
 external contract URIError : Error {
+    init(message?: String, options?: ErrorOptions)
 }
 
 
 @JsBuiltin("AggregateError")
 external contract AggregateError : Error {
+    init(
+        errors: ReadonlyArray<Any>,
+        message?: String,
+        options?: ErrorOptions
+    )
+
     let errors: [Any]
 }
 
 
 @JsBuiltin("SuppressedError")
 external contract SuppressedError : Error {
+    init(
+        error: Any,
+        suppressed: Any,
+        message?: String,
+        options?: ErrorOptions
+    )
+
     let error: Any
     let suppressed: Any
 }
@@ -1891,6 +2099,11 @@ external record ResolvedCollatorOptions {
 
 @JsBuiltin("Intl.Collator")
 external contract Collator {
+    init(
+        locales?: String | [String],
+        options?: CollatorOptions
+    )
+
     fun compare(x: String, y: String): Number
     fun resolvedOptions(): ResolvedCollatorOptions
 }
@@ -1915,6 +2128,11 @@ external record NumberFormatPart {
 
 @JsBuiltin("Intl.NumberFormat")
 external contract NumberFormat {
+    init(
+        locales?: String | [String],
+        options?: NumberFormatOptions
+    )
+
     fun format(value: Number | BigInt): String
     fun formatToParts(value?: Number | BigInt): [NumberFormatPart]
     fun resolvedOptions(): ResolvedNumberFormatOptions
@@ -1944,6 +2162,11 @@ external record DateTimeFormatPart {
 
 @JsBuiltin("Intl.DateTimeFormat")
 external contract DateTimeFormat {
+    init(
+        locales?: String | [String],
+        options?: DateTimeFormatOptions
+    )
+
     fun format(date?: Date | Number): String
     fun formatToParts(date?: Date | Number): [DateTimeFormatPart]
     fun resolvedOptions(): ResolvedDateTimeFormatOptions
@@ -1965,6 +2188,8 @@ external record LocaleOptions {
 
 @JsBuiltin("Intl.Locale")
 external contract Locale {
+    init(tag: String, options?: LocaleOptions)
+
     const baseName: String
     const language: String
     const calendar?: String
@@ -2002,6 +2227,11 @@ external record RelativeTimeFormatPart {
 
 @JsBuiltin("Intl.RelativeTimeFormat")
 external contract RelativeTimeFormat {
+    init(
+        locales?: String | [String],
+        options?: RelativeTimeFormatOptions
+    )
+
     fun format(value: Number, unit: String): String
     fun formatToParts(value: Number, unit: String): [RelativeTimeFormatPart]
     fun resolvedOptions(): ResolvedRelativeTimeFormatOptions
@@ -2030,6 +2260,11 @@ external record ResolvedPluralRulesOptions {
 
 @JsBuiltin("Intl.PluralRules")
 external contract PluralRules {
+    init(
+        locales?: String | [String],
+        options?: PluralRulesOptions
+    )
+
     fun select(n: Number): String
     fun resolvedOptions(): ResolvedPluralRulesOptions
 }
@@ -2053,6 +2288,11 @@ external record ListFormatPart {
 
 @JsBuiltin("Intl.ListFormat")
 external contract ListFormat {
+    init(
+        locales?: String | [String],
+        options?: ListFormatOptions
+    )
+
     fun format(list: ReadonlyArray<String>): String
     fun formatToParts(list: ReadonlyArray<String>): [ListFormatPart]
     fun resolvedOptions(): ResolvedListFormatOptions
@@ -2071,6 +2311,11 @@ external record ResolvedSegmenterOptions {
 
 @JsBuiltin("Intl.Segmenter")
 external contract Segmenter {
+    init(
+        locales?: String | [String],
+        options?: SegmenterOptions
+    )
+
     fun segment(input: String): Segments
     fun resolvedOptions(): ResolvedSegmenterOptions
 }
@@ -2104,6 +2349,11 @@ external record ResolvedDisplayNamesOptions {
 
 @JsBuiltin("Intl.DisplayNames")
 external contract DisplayNames {
+    init(
+        locales: String | [String],
+        options: DisplayNamesOptions
+    )
+
     fun of(code: String): String | Undefined
     fun resolvedOptions(): ResolvedDisplayNamesOptions
 }
@@ -2116,6 +2366,8 @@ external record TextEncoderEncodeIntoResult {
 
 @JsBuiltin("TextEncoder")
 external contract TextEncoder {
+    init()
+
     const encoding: String
 
     fun encode(input?: String): Uint8Array
@@ -2133,6 +2385,8 @@ external record TextDecodeOptions {
 
 @JsBuiltin("TextDecoder")
 external contract TextDecoder {
+    init(label?: String, options?: TextDecoderOptions)
+
     const encoding: String
     const fatal: Boolean
     const ignoreBOM: Boolean
@@ -2146,6 +2400,8 @@ external contract TextDecoder {
 
 @JsBuiltin("URL")
 external contract URL {
+    init(url: String, base?: String | URL)
+
     let hash: String
     let host: String
     let hostname: String
@@ -2165,6 +2421,8 @@ external contract URL {
 
 @JsBuiltin("URLSearchParams")
 external contract URLSearchParams {
+    init(init?: String)
+
     const size: Number
 
     fun append(name: String, value: String): Unit
@@ -2200,6 +2458,8 @@ external contract EventListenerObject {
 
 @JsBuiltin("EventTarget")
 external contract EventTarget {
+    init()
+
     fun addEventListener(
         type: String,
         callback: (((event: Event) -> Unit) | EventListenerObject)?,
@@ -2217,6 +2477,8 @@ external contract EventTarget {
 
 @JsBuiltin("Event")
 external contract Event {
+    init(type: String, eventInit?: EventInit)
+
     const bubbles: Boolean
     let cancelBubble: Boolean
     const cancelable: Boolean
@@ -2237,6 +2499,11 @@ external contract Event {
     fun stopImmediatePropagation(): Unit
     fun stopPropagation(): Unit
 
+    static const NONE: Number
+    static const CAPTURING_PHASE: Number
+    static const AT_TARGET: Number
+    static const BUBBLING_PHASE: Number
+
     const NONE: Number
     const CAPTURING_PHASE: Number
     const AT_TARGET: Number
@@ -2251,6 +2518,11 @@ external record EventInit {
 
 @JsBuiltin("CustomEvent")
 external contract CustomEvent<T> : Event {
+    init(
+        type: String,
+        eventInit?: CustomEventInit<T>
+    )
+
     const detail: T
 
     fun initCustomEvent(
@@ -2279,6 +2551,8 @@ external contract AbortSignal : EventTarget {
 
 @JsBuiltin("AbortController")
 external contract AbortController {
+    init()
+
     const signal: AbortSignal
 
     fun abort(reason?: Any): Unit
@@ -2286,6 +2560,8 @@ external contract AbortController {
 
 @JsBuiltin("ErrorEvent")
 external contract ErrorEvent : Event {
+    init(type: String, eventInit?: ErrorEventInit)
+
     const colno: Number
     const error: Any
     const filename: String
@@ -2306,6 +2582,11 @@ external record ErrorEventInit {
 
 @JsBuiltin("ProgressEvent")
 external contract ProgressEvent<T> : Event {
+    init(
+        type: String,
+        eventInit?: ProgressEventInit
+    )
+
     const lengthComputable: Boolean
     const loaded: Number
     const target: T?
@@ -2323,6 +2604,11 @@ external record ProgressEventInit {
 
 @JsBuiltin("MessageEvent")
 external contract MessageEvent<T> : Event {
+    init(
+        type: String,
+        eventInit?: MessageEventInit<T>
+    )
+
     const data: T
     const lastEventId: String
     const origin: String
@@ -2354,6 +2640,11 @@ external record MessageEventInit<T> {
 
 @JsBuiltin("AnimationEvent")
 external contract AnimationEvent : Event {
+    init(
+        type: String,
+        eventInit?: AnimationEventInit
+    )
+
     const animationName: String
     const elapsedTime: Number
     const pseudoElement: String
@@ -2370,6 +2661,11 @@ external record AnimationEventInit {
 
 @JsBuiltin("TransitionEvent")
 external contract TransitionEvent : Event {
+    init(
+        type: String,
+        eventInit?: TransitionEventInit
+    )
+
     const elapsedTime: Number
     const propertyName: String
     const pseudoElement: String
@@ -2385,477 +2681,10 @@ external record TransitionEventInit {
 }
 
 
-@JsBuiltin("EventTarget")
-@JsConstructor
-external fun newEventTarget(): EventTarget
-
-@JsBuiltin("Event")
-@JsConstructor
-external fun newEvent(type: String, eventInit?: EventInit): Event
-
-@JsBuiltin("CustomEvent")
-@JsConstructor
-external fun <T> newCustomEvent(
-    type: String,
-    eventInit?: CustomEventInit<T>
-): CustomEvent<T>
-
-@JsBuiltin("AbortController")
-@JsConstructor
-external fun newAbortController(): AbortController
-
-@JsBuiltin("ErrorEvent")
-@JsConstructor
-external fun newErrorEvent(type: String, eventInit?: ErrorEventInit): ErrorEvent
-
-@JsBuiltin("ProgressEvent")
-@JsConstructor
-external fun <T> newProgressEvent(
-    type: String,
-    eventInit?: ProgressEventInit
-): ProgressEvent<T>
-
-@JsBuiltin("MessageEvent")
-@JsConstructor
-external fun <T> newMessageEvent(
-    type: String,
-    eventInit?: MessageEventInit<T>
-): MessageEvent<T>
-
-@JsBuiltin("AnimationEvent")
-@JsConstructor
-external fun newAnimationEvent(
-    type: String,
-    eventInit?: AnimationEventInit
-): AnimationEvent
-
-@JsBuiltin("TransitionEvent")
-@JsConstructor
-external fun newTransitionEvent(
-    type: String,
-    eventInit?: TransitionEventInit
-): TransitionEvent
-
-
-@JsBuiltin("Intl.Locale")
-@JsConstructor
-external fun newLocale(tag: String, options?: LocaleOptions): Locale
-
-@JsBuiltin("Intl.RelativeTimeFormat")
-@JsConstructor
-external fun newRelativeTimeFormat(
-    locales?: String | [String],
-    options?: RelativeTimeFormatOptions
-): RelativeTimeFormat
-
-@JsBuiltin("Intl.PluralRules")
-@JsConstructor
-external fun newPluralRules(
-    locales?: String | [String],
-    options?: PluralRulesOptions
-): PluralRules
-
-@JsBuiltin("Intl.ListFormat")
-@JsConstructor
-external fun newListFormat(
-    locales?: String | [String],
-    options?: ListFormatOptions
-): ListFormat
-
-@JsBuiltin("Intl.Segmenter")
-@JsConstructor
-external fun newSegmenter(
-    locales?: String | [String],
-    options?: SegmenterOptions
-): Segmenter
-
-@JsBuiltin("Intl.DisplayNames")
-@JsConstructor
-external fun newDisplayNames(
-    locales: String | [String],
-    options: DisplayNamesOptions
-): DisplayNames
-
-@JsBuiltin("TextEncoder")
-@JsConstructor
-external fun newTextEncoder(): TextEncoder
-
-@JsBuiltin("TextDecoder")
-@JsConstructor
-external fun newTextDecoder(label?: String, options?: TextDecoderOptions): TextDecoder
-
-@JsBuiltin("URL")
-@JsConstructor
-external fun newUrl(url: String, base?: String | URL): URL
-
-@JsBuiltin("URLSearchParams")
-@JsConstructor
-external fun newUrlSearchParams(init?: String): URLSearchParams
-
-
-@JsBuiltin("Intl.Collator")
-@JsConstructor
-external fun newCollator(
-    locales?: String | [String],
-    options?: CollatorOptions
-): Collator
-
-@JsBuiltin("Intl.NumberFormat")
-@JsConstructor
-external fun newNumberFormat(
-    locales?: String | [String],
-    options?: NumberFormatOptions
-): NumberFormat
-
-@JsBuiltin("Intl.DateTimeFormat")
-@JsConstructor
-external fun newDateTimeFormat(
-    locales?: String | [String],
-    options?: DateTimeFormatOptions
-): DateTimeFormat
-
-
-@JsBuiltin("Object")
-@JsConstructor
-external fun newObject(value?: Any): Object
-
-@JsBuiltin("Function")
-@JsConstructor
-external fun newFunction(args: String...): Function
-
-@JsBuiltin("String")
-@JsConstructor
-external fun newString(value?: Any): String
-
-@JsBuiltin("Boolean")
-@JsConstructor
-external fun newBoolean(value?: Any): Boolean
-
-@JsBuiltin("Number")
-@JsConstructor
-external fun newNumber(value?: Any): Number
-
 @JsBuiltin("BigInt")
 external fun bigInt(value: BigInt | Boolean | Number | String): BigInt
 
-@JsBuiltin("Date")
-@JsConstructor
-external fun newDate(): Date
-
-@JsBuiltin("Date")
-@JsConstructor
-external fun newDateFromNumber(value: Number): Date
-
-@JsBuiltin("Date")
-@JsConstructor
-external fun newDateFromString(value: String): Date
-
-@JsBuiltin("Date")
-@JsConstructor
-external fun newDateFromParts(
-    year: Number,
-    monthIndex: Number,
-    date?: Number,
-    hours?: Number,
-    minutes?: Number,
-    seconds?: Number,
-    ms?: Number
-): Date
-
-@JsBuiltin("RegExp")
-@JsConstructor
-external fun newRegExp(pattern: RegExp): RegExp
-
-@JsBuiltin("RegExp")
-@JsConstructor
-external fun newRegExpFromString(
-    pattern: String,
-    flags?: String
-): RegExp
-
-@JsBuiltin("Error")
-@JsConstructor
-external fun newError(message?: String): Error
-
-@JsBuiltin("RangeError")
-@JsConstructor
-external fun newRangeError(message?: String): RangeError
-
-@JsBuiltin("TypeError")
-@JsConstructor
-external fun newTypeError(message?: String): TypeError
-
-@JsBuiltin("SyntaxError")
-@JsConstructor
-external fun newSyntaxError(message?: String): SyntaxError
-
-@JsBuiltin("ReferenceError")
-@JsConstructor
-external fun newReferenceError(message?: String): ReferenceError
-
-@JsBuiltin("EvalError")
-@JsConstructor
-external fun newEvalError(message?: String): EvalError
-
-@JsBuiltin("URIError")
-@JsConstructor
-external fun newURIError(message?: String, options?: ErrorOptions): URIError
-
-@JsBuiltin("AggregateError")
-@JsConstructor
-external fun newAggregateError(
-    errors: ReadonlyArray<Any>,
-    message?: String,
-    options?: ErrorOptions
-): AggregateError
-
-@JsBuiltin("SuppressedError")
-@JsConstructor
-external fun newSuppressedError(
-    error: Any,
-    suppressed: Any,
-    message?: String,
-    options?: ErrorOptions
-): SuppressedError
-
-@JsBuiltin("Array")
-@JsConstructor
-external fun newArray(arrayLength?: Number): [Any]
-
-@JsBuiltin("Array")
-@JsConstructor
-external fun <T> newArrayOfLength(arrayLength: Number): [T]
 
 @JsBuiltin("Array")
 @JsConstructor
 external fun <T> newArrayFromItems(items: T...): [T]
-
-@JsBuiltin("Map")
-@JsConstructor
-external fun <K, V> newMap(): Map<K, V>
-
-@JsBuiltin("Set")
-@JsConstructor
-external fun <T> newSet(values?: ReadonlyArray<T>?): Set<T>
-
-@JsBuiltin("WeakSet")
-@JsConstructor
-external fun <T> newWeakSet(values?: ReadonlyArray<T>?): WeakSet<T>
-
-@JsBuiltin("WeakMap")
-@JsConstructor
-external fun <K, V> newWeakMap(): WeakMap<K, V>
-
-@JsBuiltin("WeakRef")
-@JsConstructor
-external fun <T> newWeakRef(target: T): WeakRef<T>
-
-@JsBuiltin("FinalizationRegistry")
-@JsConstructor
-external fun <T> newFinalizationRegistry(
-    cleanupCallback: (heldValue: T) -> Unit
-): FinalizationRegistry<T>
-
-@JsBuiltin("Promise")
-@JsConstructor
-external fun <T> newPromise(
-    executor: (resolve: (value: T) -> Unit, reject: (reason: Any | Undefined) -> Unit) -> Unit
-): Promise<T>
-
-@JsBuiltin("Promise")
-@JsConstructor
-external fun <T> newPromiseWithPromise(
-    executor: (resolve: (value: PromiseLike<T>) -> Unit, reject: (reason: Any | Undefined) -> Unit) -> Unit
-): Promise<T>
-
-@JsBuiltin("ArrayBuffer")
-@JsConstructor
-external fun newArrayBuffer(byteLength: Number): ArrayBuffer
-
-@JsBuiltin("SharedArrayBuffer")
-@JsConstructor
-external fun newSharedArrayBuffer(byteLength: Number): SharedArrayBuffer
-
-@JsBuiltin("DataView")
-@JsConstructor
-external fun newDataView(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    byteLength?: Number
-): DataView
-
-@JsBuiltin("Int8Array")
-@JsConstructor
-external fun newInt8Array(length: Number): Int8Array
-
-@JsBuiltin("Int8Array")
-@JsConstructor
-external fun newInt8ArrayFromArray(array: ArrayLike<Number>): Int8Array
-
-@JsBuiltin("Int8Array")
-@JsConstructor
-external fun newInt8ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): Int8Array
-
-@JsBuiltin("Uint8Array")
-@JsConstructor
-external fun newUint8Array(length: Number): Uint8Array
-
-@JsBuiltin("Uint8Array")
-@JsConstructor
-external fun newUint8ArrayFromArray(array: ArrayLike<Number>): Uint8Array
-
-@JsBuiltin("Uint8Array")
-@JsConstructor
-external fun newUint8ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): Uint8Array
-
-@JsBuiltin("Uint8ClampedArray")
-@JsConstructor
-external fun newUint8ClampedArray(length: Number): Uint8ClampedArray
-
-@JsBuiltin("Uint8ClampedArray")
-@JsConstructor
-external fun newUint8ClampedArrayFromArray(array: ArrayLike<Number>): Uint8ClampedArray
-
-@JsBuiltin("Uint8ClampedArray")
-@JsConstructor
-external fun newUint8ClampedArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): Uint8ClampedArray
-
-@JsBuiltin("Int16Array")
-@JsConstructor
-external fun newInt16Array(length: Number): Int16Array
-
-@JsBuiltin("Int16Array")
-@JsConstructor
-external fun newInt16ArrayFromArray(array: ArrayLike<Number>): Int16Array
-
-@JsBuiltin("Int16Array")
-@JsConstructor
-external fun newInt16ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): Int16Array
-
-@JsBuiltin("Uint16Array")
-@JsConstructor
-external fun newUint16Array(length: Number): Uint16Array
-
-@JsBuiltin("Uint16Array")
-@JsConstructor
-external fun newUint16ArrayFromArray(array: ArrayLike<Number>): Uint16Array
-
-@JsBuiltin("Uint16Array")
-@JsConstructor
-external fun newUint16ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): Uint16Array
-
-@JsBuiltin("Int32Array")
-@JsConstructor
-external fun newInt32Array(length: Number): Int32Array
-
-@JsBuiltin("Int32Array")
-@JsConstructor
-external fun newInt32ArrayFromArray(array: ArrayLike<Number>): Int32Array
-
-@JsBuiltin("Int32Array")
-@JsConstructor
-external fun newInt32ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): Int32Array
-
-@JsBuiltin("Uint32Array")
-@JsConstructor
-external fun newUint32Array(length: Number): Uint32Array
-
-@JsBuiltin("Uint32Array")
-@JsConstructor
-external fun newUint32ArrayFromArray(array: ArrayLike<Number>): Uint32Array
-
-@JsBuiltin("Uint32Array")
-@JsConstructor
-external fun newUint32ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): Uint32Array
-
-@JsBuiltin("Float32Array")
-@JsConstructor
-external fun newFloat32Array(length: Number): Float32Array
-
-@JsBuiltin("Float32Array")
-@JsConstructor
-external fun newFloat32ArrayFromArray(array: ArrayLike<Number>): Float32Array
-
-@JsBuiltin("Float32Array")
-@JsConstructor
-external fun newFloat32ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): Float32Array
-
-@JsBuiltin("Float64Array")
-@JsConstructor
-external fun newFloat64Array(length: Number): Float64Array
-
-@JsBuiltin("Float64Array")
-@JsConstructor
-external fun newFloat64ArrayFromArray(array: ArrayLike<Number>): Float64Array
-
-@JsBuiltin("Float64Array")
-@JsConstructor
-external fun newFloat64ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): Float64Array
-
-@JsBuiltin("BigInt64Array")
-@JsConstructor
-external fun newBigInt64Array(length?: Number): BigInt64Array
-
-@JsBuiltin("BigInt64Array")
-@JsConstructor
-external fun newBigInt64ArrayFromArray(array: ArrayLike<BigInt>): BigInt64Array
-
-@JsBuiltin("BigInt64Array")
-@JsConstructor
-external fun newBigInt64ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): BigInt64Array
-
-@JsBuiltin("BigUint64Array")
-@JsConstructor
-external fun newBigUint64Array(length?: Number): BigUint64Array
-
-@JsBuiltin("BigUint64Array")
-@JsConstructor
-external fun newBigUint64ArrayFromArray(array: ArrayLike<BigInt>): BigUint64Array
-
-@JsBuiltin("BigUint64Array")
-@JsConstructor
-external fun newBigUint64ArrayFromBuffer(
-    buffer: ArrayBuffer,
-    byteOffset?: Number,
-    length?: Number
-): BigUint64Array

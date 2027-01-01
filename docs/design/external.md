@@ -22,7 +22,8 @@
 14. `@Checked` для результата, полей, callback-аргументов и Promise;
 15. `@MapErrors` для преобразования JS-исключений;
 16. optional-аргументы с сокращением хвостовой арности и `undefined` в середине;
-17. один или несколько `init(...)` в `external contract` — конструкторы внешнего JS-типа.
+17. один или несколько `init(...)` в `external contract` — конструкторы внешнего JS-типа;
+18. `static const`, `static let` и `static fun` в `external contract` — свойства и методы самого внешнего типа.
 
 External без `@Checked` доверяет сигнатуре. Значения не получают универсальных обёрток. JS `this`, callable-объекты и symbol keys не привязываются неявно; их низкоуровневые аннотации не входят в перечисленный здесь уже определённый набор форм.
 
@@ -142,6 +143,37 @@ init(items: T...)
 При `T = Number` вызов `Array(10)` подходит обеим сигнатурам. Основная форма `init` описывает длину; элементы задаются литералом `[1, 2, 3]`, а специальная вариадическая форма при необходимости остаётся именованной фабрикой.
 
 Два конструктора `Promise` объединяются в один: `resolve` принимает `T | PromiseLike<T>`, что соответствует JS и устраняет перегрузку структурно похожих callback-типов.
+
+Форма 18:
+
+```lynx
+@JsBuiltin("Math")
+external contract Math {
+  static const PI: Number
+  static fun abs(x: Number): Number
+}
+
+@JsBuiltin("Event")
+external contract Event {
+  static const NONE: Number
+  const NONE: Number
+  const type: String
+  fun preventDefault(): Unit
+}
+
+const pi = Math.PI
+const magnitude = Math.abs(-3)
+const none = Event.NONE
+const eventNone = event.NONE
+```
+
+Без `static` свойства и методы `external contract` принадлежат экземпляру. Статические члены принадлежат самому внешнему типу и генерируют обращение через привязанное JS-имя. Правила формы:
+
+- `static` разрешён в `class` и `external contract`; обычный `contract` содержит только требования к экземпляру;
+- в статическом члене нет `self` и generic-параметров типа; `static fun` может объявлять собственные generic-параметры;
+- статические члены не входят в наследуемые требования контракта: родительский `external contract` не добавляет статические члены потомку;
+- static- и instance-члены имеют раздельные пространства имён, поэтому `static const NONE` и `const NONE` допускаются одновременно;
+- `static let` разрешает запись через `Type.member = value`, а `static const` — только чтение.
 
 ## Транспиляция в JavaScript
 
@@ -358,6 +390,22 @@ const local = new Date(2027, 0, 1);
 
 Для составного builtin-имени сохраняется полный JS-путь: конструктор контракта с `@JsBuiltin("Intl.Locale")` генерирует `new Intl.Locale(...)`.
 
+Форма 18 обращается непосредственно к внешнему объекту или конструктору:
+
+```lynx
+const pi = Math.PI
+const magnitude = Math.abs(-3)
+const none = Event.NONE
+const eventNone = event.NONE
+```
+
+```js
+const pi = Math.PI;
+const magnitude = Math.abs(-3);
+const none = Event.NONE;
+const eventNone = event.NONE;
+```
+
 ## Плюсы и минусы дизайна
 
 ### Плюсы
@@ -367,6 +415,7 @@ const local = new Date(2027, 0, 1);
 - Доверенный и checked-режимы разделяют цену проверки границы.
 - `init` в `external contract` устраняет дублирование JS-привязки и искусственные имена конструкторов.
 - Compile-time перегрузки конструкторов не добавляют runtime-код.
+- `static` явно различает члены внешнего типа и экземпляра, сохраняя прямые JS-обращения.
 
 ### Минусы
 

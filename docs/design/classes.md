@@ -13,12 +13,17 @@
 5. автоматический конструктор и вызов `Name(...)` без `init`;
 6. один явный `init(parameters) { ... }`;
 7. метод экземпляра и `self`;
-8. `static fun`;
-9. generic `class Name<T>`.
+8. статическое свойство `static const` или `static let`;
+9. статический метод `static fun`;
+10. generic `class Name<T>`.
 
 Каждое поле `class` обязано начинаться с `const` или `let`. Форма `field: T` без одного из этих модификаторов запрещена.
 
 Класс создаётся только через `Name(...)`, литерал `Name { ... }` запрещён. `init` заменяет автоматический конструктор и инициализирует обязательные поля на всех путях. Defaults вычисляются перед `init` и не ссылаются на `self` или другие поля. `const`-поле можно присвоить в `init` один раз. Класс не перечисляет реализуемые контракты в заголовке (`class Name : A` отсутствует): реализация контрактов выносится в блоки `impl` (см. `contracts.md`). Функций и свойств расширения в языке нет — дополнительные вспомогательные операции оформляются методами тела класса, функциями верхнего уровня или методами `impl` контрактов.
+
+Свойства и методы без `static` принадлежат экземпляру и доступны через `value.member`. Статические свойства `static const` / `static let` и методы `static fun` принадлежат самому классу и доступны через `Name.member`. В статических членах нет `self`; они не могут использовать generic-параметры класса, поскольку не связаны с конкретным экземпляром. Статический метод может объявлять собственные generic-параметры. Статическое свойство класса должно иметь инициализатор. `static let` допускает присваивание через `Name.member = value`, а `static const` — только чтение.
+
+Пространства имён статических членов и членов экземпляра разделены: `static const NONE` и `const NONE` могут существовать одновременно. `init(...)` является отдельной конструкцией конструктора и не помечается `static`. Обычные контракты описывают только члены экземпляра, поэтому `static` в них запрещён; статические члены `external contract` описаны в `external.md`.
 
 ## Примеры
 
@@ -51,16 +56,18 @@ class Point {
 const point = Point(x = 10, y = 20)
 ```
 
-Формы 7–9:
+Формы 7–10:
 
 ```lynx
 class Box<T> {
   const value: T
+  static const defaultSize: Number = 0
   fun get(): T = self.value
-  static fun of(value: T): Box<T> = Box(value = value)
+  static fun <R> of(value: R): Box<R> = Box(value = value)
 }
 const box = Box.of(42)
 const value = box.get()
+const defaultSize = Box.defaultSize
 ```
 
 ## Транспиляция в JavaScript
@@ -131,21 +138,25 @@ get() {
 }
 ```
 
-Форма 8 создаёт `static` и вызов через класс:
+Формы 8–9 создают статические члены и вызовы через класс:
 
 ```lynx
-static fun of(value: T): Box<T> = Box(value = value)
+static const defaultSize: Number = 0
+static fun <R> of(value: R): Box<R> = Box(value = value)
 const box = Box.of(42)
+const defaultSize = Box.defaultSize
 ```
 
 ```js
+static defaultSize = 0;
 static of(value) {
   return new Box({value});
 }
 const box = Box.of(42);
+const defaultSize = Box.defaultSize;
 ```
 
-Форма 9 стирает generic-параметры:
+Форма 10 стирает generic-параметры:
 
 ```lynx
 class Box<T> { const value: T }
