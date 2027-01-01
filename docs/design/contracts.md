@@ -1,6 +1,6 @@
 # Контракты
 
-> **Статус в компиляторе:** частично реализовано. Контракты, наследование, default-методы, generic-параметры и реализация через `extend type` поддерживаются. Объявление реализации в заголовке целевого `class` пока недоступно.
+> **Статус в компиляторе:** частично реализовано. Контракты, наследование, generic-параметры и реализация через `extend type` поддерживаются. Объявление реализации в заголовке целевого `class` пока недоступно. Компилятор пока поддерживает default-методы прежней модели, но в целевом дизайне они убраны.
 
 ## Описание
 
@@ -10,16 +10,17 @@
 2. абстрактный метод без тела;
 3. наследование `contract Child : Parent`;
 4. реализация одного или нескольких контрактов `class Name : A, B`;
-5. обязательная собственная реализация при конфликте defaults;
-6. generic `contract Name<T>`;
-7. вариантность `contract Producer<out T>` и `contract Consumer<in T>`;
-8. использование конкретного типа как контракта или его родителя.
+5. generic `contract Name<T>`;
+6. вариантность `contract Producer<out T>` и `contract Consumer<in T>`;
+7. использование конкретного типа как контракта или его родителя.
+
+Методы в контракте объявляются только без тела: default-реализации не поддерживаются. Реализующий класс обязан явно реализовать все требования контракта и его родителей. Если несколько контрактов требуют метод с одинаковой сигнатурой, их удовлетворяет одна реализация в классе.
 
 Контракт не хранит состояние и не имеет runtime-представления. `override` не используется. `is Contract` не поддерживается.
 
 ## Примеры
 
-Формы 1–5:
+Формы 1–4:
 
 ```lynx
 contract Named {
@@ -27,34 +28,31 @@ contract Named {
   fun describe(): String
 }
 contract Serializable : Named {
-  fun serialize(): String = self.describe()
+  fun serialize(): String
 }
 contract Printable {
-  fun print(): Unit { println(self.describe()) }
+  fun print(): Unit
 }
 class User : Serializable, Printable {
   const name: String
   fun describe(): String = self.name
+  fun serialize(): String = self.name
+  fun print(): Unit { println(self.describe()) }
 }
 ```
 
-Форма 6:
-
-```lynx
-contract A { fun render(): String = "A" }
-contract B { fun render(): String = "B" }
-class Both : A, B {
-  fun render(): String = "both"
-}
-```
-
-Формы 7–9:
+Формы 5–6:
 
 ```lynx
 contract Producer<out T> { fun get(): T }
 contract Consumer<in T> { fun accept(value: T): Unit }
 contract Boxed<T> { value: T }
 class Box<T> : Boxed<T> { const value: T }
+```
+
+Форма 7:
+
+```lynx
 fun render(value: Named): String = value.describe()
 ```
 
@@ -73,22 +71,7 @@ contract Named {
 // JS-объявление отсутствует.
 ```
 
-Форма 3 копирует default-метод в реализующий класс:
-
-```lynx
-contract Serializable : Named {
-  fun serialize(): String = self.describe()
-}
-```
-
-```js
-// Внутри каждого подходящего класса:
-serialize() {
-  return this.describe();
-}
-```
-
-Форма 4 стирает наследование контрактов, но учитывает унаследованные требования при проверке:
+Форма 3 стирает наследование контрактов, но учитывает унаследованные требования при проверке:
 
 ```lynx
 contract Serializable : Named { ... }
@@ -98,12 +81,14 @@ contract Serializable : Named { ... }
 // Отдельного JS-наследования не создаётся.
 ```
 
-Форма 5 стирает список реализаций и сохраняет методы класса:
+Форма 4 стирает список реализаций и сохраняет только явно написанные методы класса:
 
 ```lynx
 class User : Serializable, Printable {
   const name: String
   fun describe(): String = self.name
+  fun serialize(): String = self.name
+  fun print(): Unit { println(self.describe()) }
 }
 ```
 
@@ -116,7 +101,7 @@ class User {
     return this.name;
   }
   serialize() {
-    return this.describe();
+    return this.name;
   }
   print() {
     console.log(this.describe());
@@ -124,23 +109,7 @@ class User {
 }
 ```
 
-Форма 6 оставляет только явно выбранную реализацию:
-
-```lynx
-class Both : A, B {
-  fun render(): String = "both"
-}
-```
-
-```js
-class Both {
-  render() {
-    return "both";
-  }
-}
-```
-
-Формы 7–8 стирают generic-аргументы и вариантность:
+Формы 5–6 стирают generic-аргументы и вариантность:
 
 ```lynx
 contract Producer<out T> { fun get(): T }
@@ -151,7 +120,7 @@ contract Boxed<T> { value: T }
 // Объявления отсутствуют в JS.
 ```
 
-Форма 9 сохраняет обычный вызов метода:
+Форма 7 сохраняет обычный вызов метода:
 
 ```lynx
 fun render(value: Named): String = value.describe()
@@ -167,12 +136,11 @@ function render(value) {
 
 ### Плюсы
 
-- Абстракция не требует runtime-объекта контракта.
-- Defaults переиспользуют поведение без базового класса.
+- Абстракция не требует runtime-объекта контракта и не создаёт кода вообще.
+- Нет копирования методов из контрактов и конфликтов реализаций по умолчанию.
 - Generics и вариантность поддерживают безопасные API.
 
 ### Минусы
 
-- Копирование defaults может дублировать JS.
-- Конфликты defaults требуют явной реализации.
+- Общую реализацию методов приходится выносить в функции или базовый класс и явно вызывать из каждого класса.
 - Контракт нельзя проверить через `is`.

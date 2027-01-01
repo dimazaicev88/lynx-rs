@@ -1,6 +1,6 @@
-# Enum и варианты
+# Choice и варианты
 
-> **Статус в компиляторе:** частично реализовано. Обычные и generic enum, три формы вариантов, сокращённые имена и tagged-представление поддерживаются. `external enum` и `@JsValue` не реализованы.
+> **Статус в компиляторе:** частично реализовано под прежним ключевым словом `enum`. Обычные и generic choice, три формы вариантов, сокращённые имена и tagged-представление поддерживаются. Целевое ключевое слово `choice` в парсер ещё не перенесено. `external choice` и `@JsValue` не реализованы.
 
 ## Описание
 
@@ -11,19 +11,19 @@
 3. структурный вариант `Move { x: Number, y: Number }`;
 4. полное создание `Message.Write(...)` и `Message.Quit`;
 5. сокращённое создание `Write(...)` при известном ожидаемом типе;
-6. generic `enum Either<L, R>`;
+6. generic `choice Either<L, R>`;
 7. вывод generic-аргументов из полей и ожидаемого типа;
 8. образец `.Variant(...)` в `match`;
-9. `external enum` со строковыми `@JsValue`.
+9. `external choice` со строковыми `@JsValue`.
 
-Все варианты имеют тип содержащего enum и сравниваются по ссылке. Недостающий generic-аргумент не заменяется `Unknown`.
+Варианты обычного `choice` имеют тип содержащего `choice` и сравниваются по ссылке; варианты `external choice` стираются в строковые значения. Недостающий generic-аргумент не заменяется `Unknown`.
 
 ## Примеры
 
 Формы 1–5:
 
 ```lynx
-enum Message {
+choice Message {
   Quit,
   Write(String),
   Move { x: Number, y: Number },
@@ -36,7 +36,7 @@ const move: Message = Move(x = 1, y = 2)
 Формы 6–7:
 
 ```lynx
-enum Either<L, R> {
+choice Either<L, R> {
   Left(L),
   Right(R),
 }
@@ -56,7 +56,7 @@ const text = match write {
 Форма 9:
 
 ```lynx
-external enum EventType {
+external choice EventType {
   @JsValue("click") Click,
   @JsValue("mouseover") MouseOver,
 }
@@ -68,7 +68,7 @@ const event = EventType.Click
 Форма 1 создаёт общий immutable singleton:
 
 ```lynx
-enum Message { Quit }
+choice Message { Quit }
 const quit = Message.Quit
 ```
 
@@ -80,7 +80,7 @@ const quit = Message$Quit;
 Форма 2 создаёт класс с позиционными полями:
 
 ```lynx
-enum Message { Write(String) }
+choice Message { Write(String) }
 const write = Message.Write("hello")
 ```
 
@@ -97,7 +97,7 @@ const write = new Message$Write("hello");
 Форма 3 создаёт класс с именованными полями:
 
 ```lynx
-enum Message { Move { x: Number, y: Number } }
+choice Message { Move { x: Number, y: Number } }
 const move = Message.Move(x = 1, y = 2)
 ```
 
@@ -153,10 +153,10 @@ if (write.$tag === 0) {
 }
 ```
 
-Форма 9 полностью стирает enum и создаёт строки:
+Форма 9 полностью стирает `external choice` и создаёт строки:
 
 ```lynx
-external enum EventType {
+external choice EventType {
   @JsValue("click") Click,
   @JsValue("mouseover") MouseOver,
 }
@@ -179,4 +179,4 @@ const event = "click";
 
 - Классы и `$tag` увеличивают представление.
 - Полный разбор структурных полей может быть многословным.
-- Обычный и external enum имеют разные runtime-представления.
+- Обычный и external choice имеют разные runtime-представления.

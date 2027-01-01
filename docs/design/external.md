@@ -11,7 +11,7 @@
 3. `external contract` — внешний контракт;
 4. `external const name: T` — внешнее значение;
 5. `external record` — structural plain object;
-6. `external enum` с `@JsValue` — строковые константы;
+6. `external choice` с `@JsValue` — строковые константы;
 7. `@JsImport` — named import;
 8. `@JsDefaultImport` — default import;
 9. `@JsNamespaceImport` — namespace import;
@@ -35,7 +35,7 @@ external class Client
 external contract ClientModule { fun request(url: String): Response }
 external const version: String
 external record RequestOptions { timeout?: Number }
-external enum EventType {
+external choice EventType {
   @JsValue("click") Click,
   @JsValue("mouseover") MouseOver,
 }
@@ -128,7 +128,7 @@ const options = RequestOptions {}
 const options = {};
 ```
 
-Форма 6 стирает enum в строки:
+Форма 6 стирает `external choice` в строки:
 
 ```lynx
 const event = EventType.Click

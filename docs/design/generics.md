@@ -1,12 +1,12 @@
 # Generic-параметры и вариантность
 
-> **Статус в компиляторе:** частично реализовано. Generic-типы, контракты, enum, методы, расширения, лямбды и ограничения контрактами поддерживаются. Модификаторы `in`/`out`, ковариантный `ReadonlyArray` и целевые правила вариантности функциональных типов не реализованы.
+> **Статус в компиляторе:** частично реализовано. Generic-типы, контракты, choice (пока под ключевым словом `enum`), методы, расширения, лямбды и ограничения контрактами поддерживаются. Модификаторы `in`/`out`, ковариантный `ReadonlyArray` и целевые правила вариантности функциональных типов не реализованы.
 
 ## Описание
 
 Полный набор форм:
 
-1. generic `class`, record, контракт и `enum`: `Name<T>`;
+1. generic `class`, record, контракт и `choice`: `Name<T>`;
 2. generic-метод `fun <R> method(...)`;
 3. generic-функция и функция расширения `fun <T> ...`;
 4. generic-лямбда `{ <T> value: T -> ... }` и тип `<T>(T) -> T`;
@@ -26,7 +26,7 @@
 class Box<T> { const value: T }
 record Pair<T> { first: T, second: T }
 contract Producer<T> { fun get(): T }
-enum Either<L, R> { Left(L), Right(R) }
+choice Either<L, R> { Left(L), Right(R) }
 
 class Mapper<T> {
   const value: T
