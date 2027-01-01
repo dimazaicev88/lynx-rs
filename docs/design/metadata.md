@@ -4,85 +4,197 @@
 
 ## Описание
 
-`metadata` объявляет типизированную схему аннотации: допустимые `targets`, параметры, их типы и defaults. Применение записывается через `@Name(...)` перед объявлением или полем.
+Полный набор форм:
 
-Аргументы должны быть константами времени компиляции. Компилятор проверяет имя схемы, место применения, обязательные параметры, типы и повторы. Именованные аргументы нормализуются в порядок схемы, пропущенные значения получают defaults.
+1. `metadata Name targets[...] { ... }` — compile-time схема;
+2. `runtime metadata Name targets[...] { ... }` — схема с reflection;
+3. обязательный параметр и параметр с default;
+4. применение `@Name`, `@Name(value)` и `@Name(name = value)`;
+5. targets `Type`, `TypeField`, `ExtendType`, `Contract`, `ContractMethod`, `ExtendTypeMethod`, `Method`, `Initializer`, `Parameter`;
+6. константные `String`, `Number`, `Boolean`, `null` и массивы констант;
+7. `@Env` на `String`, `Number`, `Boolean` и nullable-полях;
+8. default поля и `required = false` при наличии default;
+9. генерируемый `static fun fromEnv()` и варианты `EnvError`.
 
-Обычная схема существует только во время компиляции. Она ничего не выполняет сама: поведение добавляет compiler-pass, например обработчик `@Env`. `runtime metadata` разрешает дополнительно доступ через reflection, описанный в `reflection.md`.
-
-Встроенный `@Env` помечает поля конфигурации и позволяет компилятору сгенерировать `fromEnv()`: чтение `process.env`, преобразование `String`, `Number`, `Boolean`, defaults и `EnvError`.
+Аргументы проверяются и нормализуются при компиляции. Повтор одной схемы по умолчанию запрещён. Обычная схема полностью стирается; runtime-значения сохраняются только при reflection-запросах.
 
 ## Примеры
 
-```lynx
-metadata Route targets[Type, TypeField] {
-  path: String
-}
+Формы 1–6:
 
+```lynx
+metadata Route targets[Type, TypeField, Method] {
+  path: String
+  methods: Array<String> = ["GET"]
+}
 @Route(path = "/config")
 class Config {
-  @Route(path = "/host")
+  @Route("/host", methods = ["GET", "HEAD"])
   val host: String
+  @Route(path = "/load")
+  fun load() {}
 }
-```
-
-Compile-time обработчик:
-
-```lynx
-class Config {
-  @Env(name = "DB_HOST")
-  val dbHost: String
-
-  @Env(name = "DB_PORT")
-  val dbPort: Number = 5432
-
-  static fun fromEnv(): Config throws { EnvError } {
-    // Тело генерируется компилятором.
-  }
-}
-```
-
-Runtime-сохранение требует явного модификатора:
-
-```lynx
 runtime metadata Route targets[Type, TypeField] {
   path: String
 }
 ```
 
-## Транспиляция в JavaScript
-
-Обычные metadata и их применения полностью стираются:
+Остальные targets применяются к соответствующим объявлениям:
 
 ```lynx
-@Route(path = "/config")
-class Config {
-  val host: String
+metadata Inject targets[ExtendType, Contract, ContractMethod, ExtendTypeMethod, Initializer, Parameter] {}
+@Inject
+contract Service {}
+class App {
+  @Inject
+  init(@Inject service: Service) {}
 }
+```
+
+Формы 7–9:
+
+```lynx
+class Config {
+  @Env(name = "DB_HOST")
+  val dbHost: String
+  @Env(name = "DB_PORT")
+  val dbPort: Number = 5432
+  @Env(name = "DB_DEBUG", required = false)
+  val debug: Boolean = false
+  @Env(name = "DB_PROXY")
+  val proxy: String | Null
+  static fun fromEnv(): Config throws { EnvError } {}
+}
+```
+
+## Транспиляция в JavaScript
+
+Форма 1 полностью стирает схему:
+
+```lynx
+metadata Route targets[Type] { path: String }
 ```
 
 ```js
-class Config {
-  constructor(fields) {
-    this.host = fields.host;
+// JS-объявление отсутствует.
+```
+
+Форма 2 сохраняет идентичность схемы только при reflection-запросе:
+
+```lynx
+runtime metadata Route targets[Type] { path: String }
+val route = metadataOf(Config).get<Route>()
+```
+
+```js
+const Route = $metadataSchema("Route");
+const route = Config$info.get(Route);
+```
+
+Форма 3 стирает параметры схемы и подставляет defaults в нормализованное значение:
+
+```lynx
+@Route(path = "/config")
+class Config {}
+```
+
+```js
+// Compile-time: {path: "/config", methods: ["GET"]}
+class Config {}
+```
+
+Форма 4 для всех способов записи аргументов не создаёт декоратора JS:
+
+```lynx
+@Route(path = "/config")
+class Config {}
+```
+
+```js
+class Config {}
+```
+
+Форма 5: все перечисленные targets имеют одинаковое стирание для compile-time metadata; меняется только проверяемое место применения.
+
+```lynx
+@Inject
+init(@Inject service: Service) {}
+```
+
+```js
+constructor(service) {}
+```
+
+Форма 6 сохраняет константы только при runtime reflection:
+
+```lynx
+runtime metadata Route targets[Type] { path: String }
+@Route(path = "/config")
+class Config {}
+val route = metadataOf(Config).get<Route>()
+```
+
+```js
+class Config {}
+const route = Config$info.get(Route); // {path: "/config"}
+```
+
+Форма 7 генерирует чтение и преобразование каждого типа:
+
+```lynx
+static fun fromEnv(): Config throws { EnvError } {}
+```
+
+```js
+static fromEnv() {
+  const dbHost = process.env.DB_HOST;
+  if (dbHost === undefined) {
+    throw $envMissing("DB_HOST", "dbHost");
   }
+  const dbPortText = process.env.DB_PORT;
+  const dbPort = dbPortText === undefined ? 5432 : $envNumber(dbPortText, "DB_PORT", "dbPort");
+  const debugText = process.env.DB_DEBUG;
+  const debug = debugText === undefined ? false : $envBoolean(debugText, "DB_DEBUG", "debug");
+  const proxyText = process.env.DB_PROXY;
+  const proxy = proxyText === undefined ? null : proxyText;
+  return new Config({dbHost, dbPort, debug, proxy});
 }
 ```
 
-Для `@Env` компилятор заменяет пустое тело `fromEnv()` сгенерированным методом, который читает каждую переменную один раз, проверяет значения и создаёт `Config`. Аннотации при этом не сохраняются.
+Форма 8 использует default при отсутствии переменной; `required = false` не создаёт отдельного runtime-флага:
 
-Runtime metadata порождают данные только для схем и значений, фактически запрошенных через `get`, `all` или `has`. Единый реестр всех аннотаций проекта не создаётся.
+```js
+const debug = process.env.DB_DEBUG === undefined
+  ? false
+  : $envBoolean(process.env.DB_DEBUG, "DB_DEBUG", "debug");
+```
+
+Форма 9 преобразует ошибки чтения в `EnvError` канала `Domain`:
+
+```lynx
+raise EnvError.Missing("DB_HOST", "dbHost")
+```
+
+```js
+throw new LynxFailure({
+  channel: "Domain",
+  error: new EnvError$Missing("DB_HOST", "dbHost"),
+  context: [],
+});
+```
+
+`InvalidNumber` и `InvalidBoolean` дополнительно хранят исходную строку. Каждая переменная читается один раз.
 
 ## Плюсы и минусы дизайна
 
 ### Плюсы
 
-- Типизированные схемы проверяют имена, targets и аргументы аннотаций при компиляции вместо чтения непроверенных строк.
-- Compile-time metadata по умолчанию полностью стираются и не увеличивают JS.
-- Compiler-pass вроде `@Env` может заменять шаблонную реализацию проверенным сгенерированным кодом.
+- Схема проверяет targets, имена и типы аргументов.
+- Compile-time metadata не увеличивают JS.
+- Compiler-pass заменяет шаблонный код проверенной генерацией.
 
 ### Минусы
 
-- Поведение аннотации зависит от обработчика компилятора, поэтому по одному объявлению не всегда очевиден итоговый код.
-- Ограничение аргументов константами не позволяет вычислять конфигурацию аннотации произвольными выражениями.
-- Runtime-сохранение требует отдельного решения и добавляет данные, а поддержка проверок и генерации усложняет конвейер компилятора.
+- Поведение аннотации зависит от обработчика и менее очевидно из исходника.
+- Аргументы ограничены константами.
+- Runtime reflection добавляет данные и усложняет конвейер.

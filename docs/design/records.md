@@ -32,7 +32,7 @@ record DbConfig {
 record Box<T> { value: T }
 val config = DbConfig { login: "admin", retries: 3 }
 config.retries = 4
-val box = Box<Number> { value: 42 }
+val box: Box<Number> = Box { value: 42 }
 ```
 
 Форма 7:
@@ -85,7 +85,7 @@ const config = {login: "admin", retries: 3, password: ""};
 
 ```lynx
 record Box<T> { value: T }
-val box = Box<Number> { value: 42 }
+val box: Box<Number> = Box { value: 42 }
 ```
 
 ```js

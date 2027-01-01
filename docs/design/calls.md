@@ -84,7 +84,7 @@ wrap("id", suffix = "?")
 ```
 
 ```js
-wrap("id", "42", "!");
+wrap("id", "42", undefined);
 wrap("id", undefined, "?");
 ```
 

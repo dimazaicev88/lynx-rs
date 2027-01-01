@@ -94,7 +94,7 @@ class User {
   constructor(fields) {
     this.name = fields.name;
     this.age = fields.age === undefined ? 0 : fields.age;
-    if (fields.nickname !== undefined) {
+    if ("nickname" in fields) {
       this.nickname = fields.nickname;
     }
   }

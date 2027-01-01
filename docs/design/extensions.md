@@ -24,7 +24,7 @@ Backing field и инициализатор свойства запрещены.
 
 ```lynx
 fun User.display(prefix: String = "User"): String = prefix + self.name
-fun Number.sum(values: Number...): Number = self + values.sum()
+fun Number.count(values: Number...): Number = self + values.length
 fun User.load(): Data throws { LoadError } = ...
 fun <T, R> Box<T>.map(transform: (T) -> R): Box<R> =
   Box(value = transform(self.value))
@@ -34,8 +34,8 @@ fun <T, R> Box<T>.map(transform: (T) -> R): Box<R> =
 
 ```lynx
 val User.isActive: Boolean get() = self.score > 0
-val <T> Box<T>.isEmpty: Boolean {
-  return self.value == null
+val <T> Box<T>.description: String {
+  return toString(self.value)
 }
 var User.doubleScore: Number
   get() = self.score * 2
@@ -71,12 +71,12 @@ const text = User$display(user);
 Форма 3 использует JS defaults/rest, а `throws` стирается:
 
 ```lynx
-fun Number.sum(values: Number...): Number = self + values.sum()
+fun Number.count(values: Number...): Number = self + values.length
 ```
 
 ```js
-function Number$sum(self, ...values) {
-  return self + values.sum();
+function Number$count(self, ...values) {
+  return self + values.length;
 }
 ```
 
