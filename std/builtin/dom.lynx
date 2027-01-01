@@ -1,274 +1,375 @@
+package std.builtin
+
+import std.core.JsError
+
 @JsBuiltin("Event")
-contract Event {
+external contract Event {
 
     /** Indicates whether the event bubbles through its target's ancestors. */
-    val bubbles: Boolean;
+    const  bubbles: Boolean
 
     /** @deprecated A legacy cancellation flag. */
-    var cancelBubble: Boolean;
+    let cancelBubble: Boolean
 
     /** Indicates whether the event can be canceled with preventDefault(). */
-    val cancelable: Boolean;
+    const  cancelable: Boolean
 
     /** Indicates whether the event crosses shadow DOM boundaries. */
-    val composed: Boolean;
+    const  composed: Boolean
 
     /** The object whose event listener is currently being invoked. */
-    val currentTarget: NullOr<EventTarget>;
+    const currentTarget: EventTarget | Null
 
     /** Indicates whether preventDefault() was invoked successfully. */
-    val defaultPrevented: Boolean;
+    const defaultPrevented: Boolean
 
     /** The current event phase. */
-    val eventPhase: Number;
+    const eventPhase: Number
 
     /** Indicates whether the event was dispatched by the user agent. */
-    val isTrusted: Boolean;
+    const isTrusted: Boolean
 
     /** @deprecated A legacy cancellation flag. */
-    var returnValue: Boolean;
+    let returnValue: Boolean
 
     /** @deprecated The legacy event target. */
-    val srcElement: NullOr<EventTarget>;
+    const srcElement: EventTarget | Null
 
     /** The object to which the event is dispatched. */
-    val target: NullOr<EventTarget>;
+    const target: EventTarget | Null
 
     /** The event timestamp in milliseconds relative to the time origin. */
-    val timeStamp: Number;
+    const timeStamp: Number
 
     /** The event type, for example "click" or "submit". */
-    val type: String;
+    const type: String
 
     /** Returns the invocation targets in the event's propagation path. */
-    fun composedPath(): [EventTarget];
+    fun composedPath(): [EventTarget]
 
     /** @deprecated Initializes an event created by the legacy Document.createEvent API. */
     fun initEvent(
         type: String,
-        bubbles: UndefOr<Boolean>,
-        cancelable: UndefOr<Boolean>
-    ): Void;
+        bubbles?: Boolean,
+        cancelable?: Boolean
+    ): Unit
 
     /** Cancels the event when it is cancelable. */
-    fun preventDefault(): Void;
+    fun preventDefault(): Unit
 
     /** Prevents remaining listeners on the current target and further propagation. */
-    fun stopImmediatePropagation(): Void;
+    fun stopImmediatePropagation(): Unit
 
     /** Prevents further propagation of the event. */
-    fun stopPropagation(): Void;
+    fun stopPropagation(): Unit
 
-    val NONE: Number;
-    val CAPTURING_PHASE: Number;
-    val AT_TARGET: Number;
-    val BUBBLING_PHASE: Number;
+    const NONE: Number
+    const CAPTURING_PHASE: Number
+    const AT_TARGET: Number
+    const BUBBLING_PHASE: Number
 }
 
 
 @JsBuiltin("EventTarget")
-contract EventTarget {
+external contract EventTarget {
 
     /** Registers an event listener with a boolean capture option. */
     fun addEventListener(
         type: String,
-        callback: NullOr<EventListenerOrEventListenerObject>,
-        options: UndefOr<Boolean>
-    ): Void;
+        callback: EventListenerOrEventListenerObject | Null,
+        options?: Boolean
+    ): Unit
 
     /** Registers an event listener with detailed options. */
     @JsName("addEventListener")
     fun addEventListenerWithOptions(
         type: String,
-        callback: NullOr<EventListenerOrEventListenerObject>,
-        options: UndefOr<AddEventListenerOptions>
-    ): Void;
+        callback: EventListenerOrEventListenerObject | Null,
+        options?: AddEventListenerOptions
+    ): Unit
 
     /** Dispatches an event and returns whether it was not canceled. */
-    fun dispatchEvent(event: Event): Boolean;
+    fun dispatchEvent(event: Event): Boolean
 
     /** Removes an event listener with a boolean capture option. */
     fun removeEventListener(
         type: String,
-        callback: NullOr<EventListenerOrEventListenerObject>,
-        options: UndefOr<Boolean>
-    ): Void;
+        callback: EventListenerOrEventListenerObject | Null,
+        options?: Boolean
+    ): Unit
 
     /** Removes an event listener with detailed options. */
     @JsName("removeEventListener")
     fun removeEventListenerWithOptions(
         type: String,
-        callback: NullOr<EventListenerOrEventListenerObject>,
-        options: UndefOr<EventListenerOptions>
-    ): Void;
+        callback: EventListenerOrEventListenerObject | Null,
+        options?: EventListenerOptions
+    ): Unit
 }
 
 
-contract AddEventListenerOptions: EventListenerOptions {
-    var once: UndefOr<Boolean>;
-    var passive: UndefOr<Boolean>;
-    var signal: UndefOr<AbortSignal>;
+external record AddEventListenerOptions {
+    let capture?: Boolean
+    let once?: Boolean
+    let passive?: Boolean
+    let signal?: AbortSignal
 }
 
 
-contract EventListenerOptions {
-    var capture: UndefOr<Boolean>;
+external record EventListenerOptions {
+    let capture?: Boolean
 }
 
-contract EventListenerObject {
-    fun handleEvent(object: Event): Void;
+external contract EventListenerObject {
+    fun handleEvent(object: Event): Unit
 }
 
-contract EventInit {
-    var bubbles: UndefOr<Boolean>;
-    var cancelable: UndefOr<Boolean>;
-    var composed: UndefOr<Boolean>;
+alias EventListener = (Event) -> Unit
+alias EventListenerOrEventListenerObject = EventListener | EventListenerObject
+
+external variant InsertPosition {
+    beforeBegin = "beforebegin"
+    afterBegin = "afterbegin"
+    beforeEnd = "beforeend"
+    afterEnd = "afterend"
 }
 
-contract CustomEventInit<T>: EventInit {
-    var detail: UndefOr<T>;
+external enum DocumentReadyState {
+    @JsValue("loading") Loading,
+    @JsValue("interactive") Interactive,
+    @JsValue("complete") Complete,
 }
 
-contract ErrorEventInit: EventInit {
-    var colno: UndefOr<Number>;
-    var error: UndefOr<Any>;
-    var filename: UndefOr<String>;
-    var lineno: UndefOr<Number>;
-    var message: UndefOr<String>;
+external enum DocumentVisibilityState {
+    @JsValue("visible") Visible,
+    @JsValue("hidden") Hidden,
 }
 
-
-contract FocusEventInit: UIEventInit {
-    var relatedTarget: Nullish<EventTarget>;
+external record EventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
 }
 
-contract UIEventInit: EventInit {
-    var detail: UndefOr<Number>;
-    var view: Nullish<Window>;
+external record CustomEventInit<T> {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let detail?: T
+}
+
+external record ErrorEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let colno?: Number
+    let error?: Unknown
+    let filename?: String
+    let lineno?: Number
+    let message?: String
+}
+
+external record FocusEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let detail?: Number
+    let view?: Window | Null
     /** @deprecated Use detail and the corresponding event properties instead. */
-    var which: UndefOr<Number>;
+    let which?: Number
+
+    let relatedTarget?: EventTarget | Null
 }
 
-contract EventModifierInit: UIEventInit {
-    var altKey: UndefOr<Boolean>;
-    var ctrlKey: UndefOr<Boolean>;
-    var metaKey: UndefOr<Boolean>;
-    var modifierAltGraph: UndefOr<Boolean>;
-    var modifierCapsLock: UndefOr<Boolean>;
-    var modifierFn: UndefOr<Boolean>;
-    var modifierFnLock: UndefOr<Boolean>;
-    var modifierHyper: UndefOr<Boolean>;
-    var modifierNumLock: UndefOr<Boolean>;
-    var modifierScrollLock: UndefOr<Boolean>;
-    var modifierSuper: UndefOr<Boolean>;
-    var modifierSymbol: UndefOr<Boolean>;
-    var modifierSymbolLock: UndefOr<Boolean>;
-    var shiftKey: UndefOr<Boolean>;
+external record UIEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let detail?: Number
+    let view?: Window | Null
+    /** @deprecated Use detail and the corresponding event properties instead. */
+    let which?: Number
 }
 
-contract MouseEventInit: EventModifierInit {
-    var button: UndefOr<Number>;
-    var buttons: UndefOr<Number>;
-    var clientX: UndefOr<Number>;
-    var clientY: UndefOr<Number>;
-    var movementX: UndefOr<Number>;
-    var movementY: UndefOr<Number>;
-    var relatedTarget: Nullish<EventTarget>;
-    var screenX: UndefOr<Number>;
-    var screenY: UndefOr<Number>;
+external record EventModifierInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let detail?: Number
+    let view?: Window | Null
+    /** @deprecated Use detail and the corresponding event properties instead. */
+    let which?: Number
+
+    let altKey?: Boolean
+    let ctrlKey?: Boolean
+    let metaKey?: Boolean
+    let modifierAltGraph?: Boolean
+    let modifierCapsLock?: Boolean
+    let modifierFn?: Boolean
+    let modifierFnLock?: Boolean
+    let modifierHyper?: Boolean
+    let modifierNumLock?: Boolean
+    let modifierScrollLock?: Boolean
+    let modifierSuper?: Boolean
+    let modifierSymbol?: Boolean
+    let modifierSymbolLock?: Boolean
+    let shiftKey?: Boolean
 }
 
-contract KeyboardEventInit: EventModifierInit {
+external record MouseEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let detail?: Number
+    let view?: Window | Null
+    /** @deprecated Use detail and the corresponding event properties instead. */
+    let which?: Number
+
+    let altKey?: Boolean
+    let ctrlKey?: Boolean
+    let metaKey?: Boolean
+    let modifierAltGraph?: Boolean
+    let modifierCapsLock?: Boolean
+    let modifierFn?: Boolean
+    let modifierFnLock?: Boolean
+    let modifierHyper?: Boolean
+    let modifierNumLock?: Boolean
+    let modifierScrollLock?: Boolean
+    let modifierSuper?: Boolean
+    let modifierSymbol?: Boolean
+    let modifierSymbolLock?: Boolean
+    let shiftKey?: Boolean
+
+    let button?: Number
+    let buttons?: Number
+    let clientX?: Number
+    let clientY?: Number
+    let movementX?: Number
+    let movementY?: Number
+    let relatedTarget?: EventTarget | Null
+    let screenX?: Number
+    let screenY?: Number
+}
+
+external record KeyboardEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let detail?: Number
+    let view?: Window | Null
+    /** @deprecated Use detail and the corresponding event properties instead. */
+    let which?: Number
+
+    let altKey?: Boolean
+    let ctrlKey?: Boolean
+    let metaKey?: Boolean
+    let modifierAltGraph?: Boolean
+    let modifierCapsLock?: Boolean
+    let modifierFn?: Boolean
+    let modifierFnLock?: Boolean
+    let modifierHyper?: Boolean
+    let modifierNumLock?: Boolean
+    let modifierScrollLock?: Boolean
+    let modifierSuper?: Boolean
+    let modifierSymbol?: Boolean
+    let modifierSymbolLock?: Boolean
+    let shiftKey?: Boolean
+
     /** @deprecated Use key instead. */
-    var charCode: UndefOr<Number>;
-    var code: UndefOr<String>;
-    var isComposing: UndefOr<Boolean>;
-    var key: UndefOr<String>;
+    let charCode?: Number
+    let code?: String
+    let isComposing?: Boolean
+    let key?: String
     /** @deprecated Use code instead. */
-    var keyCode: UndefOr<Number>;
-    var location: UndefOr<Number>;
-    var repeat: UndefOr<Boolean>;
+    let keyCode?: Number
+    let location?: Number
+    let repeat?: Boolean
 }
 
 
 @JsBuiltin("UIEvent")
-contract UIEvent: Event {
-    val detail: Number;
-    val view: NullOr<Window>;
+external contract UIEvent : Event {
+    const detail: Number
+    const view: Window | Null
     /** @deprecated Use currentTarget and related event properties instead. */
-    val which: Number;
+    const which: Number
 
     /** @deprecated Initializes a legacy UI event. */
     fun initUIEvent(
         typeArg: String,
-        bubblesArg: UndefOr<Boolean>,
-        cancelableArg: UndefOr<Boolean>,
-        viewArg: Nullish<Window>,
-        detailArg: UndefOr<Number>
-    ): Void;
+        bubblesArg?: Boolean,
+        cancelableArg?: Boolean,
+        viewArg?: Window | Null,
+        detailArg?: Number
+    ): Unit
 }
 
 @JsBuiltin("CustomEvent")
-contract CustomEvent<T>: Event {
-    val detail: T;
+external contract CustomEvent<T> : Event {
+    const detail: T
 
     /** @deprecated Initializes a legacy custom event. */
     fun initCustomEvent(
         type: String,
-        bubbles: UndefOr<Boolean>,
-        cancelable: UndefOr<Boolean>,
-        detail: UndefOr<T>
-    ): Void;
+        bubbles?: Boolean,
+        cancelable?: Boolean,
+        detail?: T
+    ): Unit
 }
 
 @JsBuiltin("ErrorEvent")
-contract ErrorEvent: Event {
-    val colno: Number;
-    val error: Any;
-    val filename: String;
-    val lineno: Number;
-    val message: String;
+external contract ErrorEvent : Event {
+   const colno: Number
+   const error: Unknown
+   const filename: String
+   const lineno: Number
+   const message: String
 }
 
 @JsBuiltin("FocusEvent")
-contract FocusEvent: UIEvent {
-    val relatedTarget: NullOr<EventTarget>;
+external contract FocusEvent : UIEvent {
+    relatedTarget: EventTarget | Null
 }
 
 @JsBuiltin("InputEvent")
-contract InputEvent: UIEvent {
-    val data: NullOr<String>;
-    val dataTransfer: NullOr<DataTransfer>;
-    val inputType: String;
-    val isComposing: Boolean;
+external contract InputEvent : UIEvent {
+    data: String | Null
+    dataTransfer: DataTransfer | Null
+    inputType: String
+    isComposing: Boolean
 
-    fun getTargetRanges(): [StaticRange];
+    fun getTargetRanges(): [StaticRange]
 }
 
 
 @JsBuiltin("MouseEvent")
-contract MouseEvent: UIEvent {
-    val altKey: Boolean;
-    val button: Number;
-    val buttons: Number;
-    val clientX: Number;
-    val clientY: Number;
-    val ctrlKey: Boolean;
-    val metaKey: Boolean;
-    val movementX: Number;
-    val movementY: Number;
-    val offsetX: Number;
-    val offsetY: Number;
-    val pageX: Number;
-    val pageY: Number;
-    val relatedTarget: NullOr<EventTarget>;
-    val screenX: Number;
-    val screenY: Number;
-    val shiftKey: Boolean;
-    val x: Number;
-    val y: Number;
+external contract MouseEvent : UIEvent {
+    altKey: Boolean
+    button: Number
+    buttons: Number
+    clientX: Number
+    clientY: Number
+    ctrlKey: Boolean
+    metaKey: Boolean
+    movementX: Number
+    movementY: Number
+    offsetX: Number
+    offsetY: Number
+    pageX: Number
+    pageY: Number
+    relatedTarget: EventTarget | Null
+    screenX: Number
+    screenY: Number
+    shiftKey: Boolean
+    x: Number
+    y: Number
 
-    fun getModifierState(keyArg: String): Boolean;
+    fun getModifierState(keyArg: String): Boolean
 
     /** @deprecated Initializes a legacy mouse event. */
     fun initMouseEvent(
@@ -286,836 +387,809 @@ contract MouseEvent: UIEvent {
         shiftKeyArg: Boolean,
         metaKeyArg: Boolean,
         buttonArg: Number,
-        relatedTargetArg: NullOr<EventTarget>
-    ): Void;
+        relatedTargetArg: EventTarget | Null
+    ): Unit
 }
 
 @JsBuiltin("KeyboardEvent")
-contract KeyboardEvent: UIEvent {
-    val altKey: Boolean;
+external contract KeyboardEvent : UIEvent {
+    altKey: Boolean
     /** @deprecated Use key instead. */
-    val charCode: Number;
-    val code: String;
-    val ctrlKey: Boolean;
-    val isComposing: Boolean;
-    val key: String;
+    charCode: Number
+    code: String
+    ctrlKey: Boolean
+    isComposing: Boolean
+    key: String
     /** @deprecated Use code instead. */
-    val keyCode: Number;
-    val location: Number;
-    val metaKey: Boolean;
-    val repeat: Boolean;
-    val shiftKey: Boolean;
+    keyCode: Number
+    location: Number
+    metaKey: Boolean
+    repeat: Boolean
+    shiftKey: Boolean
 
-    fun getModifierState(keyArg: String): Boolean;
+    fun getModifierState(keyArg: String): Boolean
 
     /** @deprecated Initializes a legacy keyboard event. */
     fun initKeyboardEvent(
         typeArg: String,
-        bubblesArg: UndefOr<Boolean>,
-        cancelableArg: UndefOr<Boolean>,
-        viewArg: Nullish<Window>,
-        keyArg: UndefOr<String>,
-        locationArg: UndefOr<Number>,
-        ctrlKey: UndefOr<Boolean>,
-        altKey: UndefOr<Boolean>,
-        shiftKey: UndefOr<Boolean>,
-        metaKey: UndefOr<Boolean>
-    ): Void;
+        bubblesArg?: Boolean,
+        cancelableArg?: Boolean,
+        viewArg?: Window | Null,
+        keyArg?: String,
+        locationArg?: Number,
+        ctrlKey?: Boolean,
+        altKey?: Boolean,
+        shiftKey?: Boolean,
+        metaKey?: Boolean
+    ): Unit
 
-    val DOM_KEY_LOCATION_STANDARD: Number;
-    val DOM_KEY_LOCATION_LEFT: Number;
-    val DOM_KEY_LOCATION_RIGHT: Number;
-    val DOM_KEY_LOCATION_NUMPAD: Number;
+    DOM_KEY_LOCATION_STANDARD: Number
+    DOM_KEY_LOCATION_LEFT: Number
+    DOM_KEY_LOCATION_RIGHT: Number
+    DOM_KEY_LOCATION_NUMPAD: Number
 }
 
 @JsBuiltin("CompositionEvent")
-contract CompositionEvent: UIEvent {
-    val data: String;
+external contract CompositionEvent : UIEvent {
+    data: String
 
     /** @deprecated Initializes a legacy composition event. */
     fun initCompositionEvent(
         typeArg: String,
-        bubblesArg: UndefOr<Boolean>,
-        cancelableArg: UndefOr<Boolean>,
-        viewArg: Nullish<WindowProxy>,
-        dataArg: UndefOr<String>
-    ): Void;
+        bubblesArg?: Boolean,
+        cancelableArg?: Boolean,
+        viewArg?: WindowProxy | Null,
+        dataArg?: String
+    ): Unit
 }
 
 @JsBuiltin("WheelEvent")
-contract WheelEvent: MouseEvent {
-    val deltaMode: Number;
-    val deltaX: Number;
-    val deltaY: Number;
-    val deltaZ: Number;
-    val DOM_DELTA_PIXEL: Number;
-    val DOM_DELTA_LINE: Number;
-    val DOM_DELTA_PAGE: Number;
+external contract WheelEvent : MouseEvent {
+    deltaMode: Number
+    deltaX: Number
+    deltaY: Number
+    deltaZ: Number
+    DOM_DELTA_PIXEL: Number
+    DOM_DELTA_LINE: Number
+    DOM_DELTA_PAGE: Number
 }
 
 @JsBuiltin("PointerEvent")
-contract PointerEvent: MouseEvent {
-    val height: Number;
-    val isPrimary: Boolean;
-    val pointerId: Number;
-    val pointerType: String;
-    val pressure: Number;
-    val tangentialPressure: Number;
-    val tiltX: Number;
-    val tiltY: Number;
-    val twist: Number;
-    val width: Number;
+external contract PointerEvent : MouseEvent {
+    height: Number
+    isPrimary: Boolean
+    pointerId: Number
+    pointerType: String
+    pressure: Number
+    tangentialPressure: Number
+    tiltX: Number
+    tiltY: Number
+    twist: Number
+    width: Number
 
-    fun getCoalescedEvents(): [PointerEvent];
-    fun getPredictedEvents(): [PointerEvent];
+    fun getCoalescedEvents(): [PointerEvent]
+    fun getPredictedEvents(): [PointerEvent]
 }
 
 
-contract PointerEventInit: MouseEventInit {
-    var coalescedEvents: UndefOr<[PointerEvent]>;
-    var height: UndefOr<Number>;
-    var isPrimary: UndefOr<Boolean>;
-    var pointerId: UndefOr<Number>;
-    var pointerType: UndefOr<String>;
-    var predictedEvents: UndefOr<[PointerEvent]>;
-    var pressure: UndefOr<Number>;
-    var tangentialPressure: UndefOr<Number>;
-    var tiltX: UndefOr<Number>;
-    var tiltY: UndefOr<Number>;
-    var twist: UndefOr<Number>;
-    var width: UndefOr<Number>;
+external record PointerEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let detail?: Number
+    let view?: Window | Null
+    /** @deprecated Use detail and the corresponding event properties instead. */
+    let which?: Number
+
+    let altKey?: Boolean
+    let ctrlKey?: Boolean
+    let metaKey?: Boolean
+    let modifierAltGraph?: Boolean
+    let modifierCapsLock?: Boolean
+    let modifierFn?: Boolean
+    let modifierFnLock?: Boolean
+    let modifierHyper?: Boolean
+    let modifierNumLock?: Boolean
+    let modifierScrollLock?: Boolean
+    let modifierSuper?: Boolean
+    let modifierSymbol?: Boolean
+    let modifierSymbolLock?: Boolean
+    let shiftKey?: Boolean
+
+    let button?: Number
+    let buttons?: Number
+    let clientX?: Number
+    let clientY?: Number
+    let movementX?: Number
+    let movementY?: Number
+    let relatedTarget?: EventTarget | Null
+    let screenX?: Number
+    let screenY?: Number
+
+    let coalescedEvents?: [PointerEvent]
+    let height?: Number
+    let isPrimary?: Boolean
+    let pointerId?: Number
+    let pointerType?: String
+    let predictedEvents?: [PointerEvent]
+    let pressure?: Number
+    let tangentialPressure?: Number
+    let tiltX?: Number
+    let tiltY?: Number
+    let twist?: Number
+    let width?: Number
 }
 
-contract WheelEventInit: MouseEventInit {
-    var deltaMode: UndefOr<Number>;
-    var deltaX: UndefOr<Number>;
-    var deltaY: UndefOr<Number>;
-    var deltaZ: UndefOr<Number>;
+external record WheelEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let detail?: Number
+    let view?: Window | Null
+    /** @deprecated Use detail and the corresponding event properties instead. */
+    let which?: Number
+
+    let altKey?: Boolean
+    let ctrlKey?: Boolean
+    let metaKey?: Boolean
+    let modifierAltGraph?: Boolean
+    let modifierCapsLock?: Boolean
+    let modifierFn?: Boolean
+    let modifierFnLock?: Boolean
+    let modifierHyper?: Boolean
+    let modifierNumLock?: Boolean
+    let modifierScrollLock?: Boolean
+    let modifierSuper?: Boolean
+    let modifierSymbol?: Boolean
+    let modifierSymbolLock?: Boolean
+    let shiftKey?: Boolean
+
+    let button?: Number
+    let buttons?: Number
+    let clientX?: Number
+    let clientY?: Number
+    let movementX?: Number
+    let movementY?: Number
+    let relatedTarget?: EventTarget | Null
+    let screenX?: Number
+    let screenY?: Number
+
+    let deltaMode?: Number
+    let deltaX?: Number
+    let deltaY?: Number
+    let deltaZ?: Number
 }
 
-contract InputEventInit: UIEventInit {
-    var data: Nullish<String>;
-    var dataTransfer: Nullish<DataTransfer>;
-    var inputType: UndefOr<String>;
-    var isComposing: UndefOr<Boolean>;
-    var targetRanges: UndefOr<[StaticRange]>;
+external record InputEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let detail?: Number
+    let view?: Window | Null
+    /** @deprecated Use detail and the corresponding event properties instead. */
+    let which?: Number
+
+    let data?: String | Null
+    let dataTransfer?: DataTransfer | Null
+    let inputType?: String
+    let isComposing?: Boolean
+    let targetRanges?: [StaticRange]
 }
 
-contract CompositionEventInit: UIEventInit {
-    var data: UndefOr<String>;
+external record CompositionEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let detail?: Number
+    let view?: Window | Null
+    /** @deprecated Use detail and the corresponding event properties instead. */
+    let which?: Number
+
+    let data?: String
 }
 
 
-contract AnimationEventInit: EventInit {
-    var animationName: UndefOr<String>;
-    var elapsedTime: UndefOr<Number>;
-    var pseudoElement: UndefOr<String>;
+external record AnimationEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let animationName?: String
+    let elapsedTime?: Number
+    let pseudoElement?: String
 }
 
-contract AnimationPlaybackEventInit: EventInit {
-    var currentTime: Nullish<CSSNumberish>;
-    var timelineTime: Nullish<CSSNumberish>;
+external record AnimationPlaybackEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let currentTime?: CSSNumberish | Null
+    let timelineTime?: CSSNumberish | Null
 }
 
-contract TransitionEventInit: EventInit {
-    var elapsedTime: UndefOr<Number>;
-    var propertyName: UndefOr<String>;
-    var pseudoElement: UndefOr<String>;
+external record TransitionEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let elapsedTime?: Number
+    let propertyName?: String
+    let pseudoElement?: String
 }
 
-contract ProgressEventInit: EventInit {
-    var lengthComputable: UndefOr<Boolean>;
-    var loaded: UndefOr<Number>;
-    var total: UndefOr<Number>;
+external record ProgressEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let lengthComputable?: Boolean
+    let loaded?: Number
+    let total?: Number
 }
 
-contract PromiseRejectionEventInit: EventInit {
-    var promise: Promise<Any>;
-    var reason: UndefOr<Any>;
+external record PromiseRejectionEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let promise: Promise<Unknown>
+    let reason?: Unknown
 }
 
-contract PopStateEventInit: EventInit {
-    var state: UndefOr<Any>;
+external record PopStateEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+
+    let state?: Unknown
 }
 
 
 @JsBuiltin("Node")
-contract Node: EventTarget {
-    val baseURI: String;
-    val childNodes: NodeListOf<ChildNode>;
-    val firstChild: NullOr<ChildNode>;
-    val isConnected: Boolean;
-    val lastChild: NullOr<ChildNode>;
-    val nextSibling: NullOr<ChildNode>;
-    val nodeName: String;
-    val nodeType: Number;
-    var nodeValue: NullOr<String>;
-    val ownerDocument: NullOr<Document>;
-    val parentElement: NullOr<HTMLElement>;
-    val parentNode: NullOr<ParentNode>;
-    val previousSibling: NullOr<ChildNode>;
-    var textContent: NullOr<String>;
+external contract Node : EventTarget {
+    baseURI: String
+    childNodes: NodeListOf<ChildNode>
+    firstChild: ChildNode | Null
+    isConnected: Boolean
+    lastChild: ChildNode | Null
+    nextSibling: ChildNode | Null
+    nodeName: String
+    nodeType: Number
+    let nodeValue: String | Null
+    ownerDocument: Document | Null
+    parentElement: HTMLElement | Null
+    parentNode: ParentNode | Null
+    previousSibling: ChildNode | Null
+    let textContent: String | Null
 
-    fun <T: Node> appendChild(node: T): T;
-    fun cloneNode(deep: UndefOr<Boolean>): Node;
-    fun compareDocumentPosition(other: Node): Number;
-    fun contains(other: NullOr<Node>): Boolean;
-    fun getRootNode(options: UndefOr<GetRootNodeOptions>): Node;
-    fun hasChildNodes(): Boolean;
-    fun <T: Node> insertBefore(node: T, child: NullOr<Node>): T;
-    fun isDefaultNamespace(namespace: NullOr<String>): Boolean;
-    fun isEqualNode(otherNode: NullOr<Node>): Boolean;
-    fun isSameNode(otherNode: NullOr<Node>): Boolean;
-    fun lookupNamespaceURI(prefix: NullOr<String>): NullOr<String>;
-    fun lookupPrefix(namespace: NullOr<String>): NullOr<String>;
-    fun normalize(): Void;
-    fun <T: Node> removeChild(child: T): T;
-    fun <T: Node> replaceChild(node: Node, child: T): T;
+    fun <T : Node> appendChild(node: T): T
+    fun cloneNode(deep?: Boolean): Node
+    fun compareDocumentPosition(other: Node): Number
+    fun contains(other: Node | Null): Boolean
+    fun getRootNode(options?: GetRootNodeOptions): Node
+    fun hasChildNodes(): Boolean
+    fun <T : Node> insertBefore(node: T, child: Node | Null): T throws { JsError }
+    fun isDefaultNamespace(namespace: String | Null): Boolean
+    fun isEqualNode(otherNode: Node | Null): Boolean
+    fun isSameNode(otherNode: Node | Null): Boolean
+    fun lookupNamespaceURI(prefix: String | Null): String | Null
+    fun lookupPrefix(namespace: String | Null): String | Null
+    fun normalize(): Unit
+    fun <T : Node> removeChild(child: T): T throws { JsError }
+    fun <T : Node> replaceChild(node: Node, child: T): T throws { JsError }
 
-    val ELEMENT_NODE: Number;
-    val ATTRIBUTE_NODE: Number;
-    val TEXT_NODE: Number;
-    val CDATA_SECTION_NODE: Number;
-    val ENTITY_REFERENCE_NODE: Number;
-    val ENTITY_NODE: Number;
-    val PROCESSING_INSTRUCTION_NODE: Number;
-    val COMMENT_NODE: Number;
-    val DOCUMENT_NODE: Number;
-    val DOCUMENT_TYPE_NODE: Number;
-    val DOCUMENT_FRAGMENT_NODE: Number;
-    val NOTATION_NODE: Number;
-    val DOCUMENT_POSITION_DISCONNECTED: Number;
-    val DOCUMENT_POSITION_PRECEDING: Number;
-    val DOCUMENT_POSITION_FOLLOWING: Number;
-    val DOCUMENT_POSITION_CONTAINS: Number;
-    val DOCUMENT_POSITION_CONTAINED_BY: Number;
-    val DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: Number;
+    ELEMENT_NODE: Number
+    ATTRIBUTE_NODE: Number
+    TEXT_NODE: Number
+    CDATA_SECTION_NODE: Number
+    ENTITY_REFERENCE_NODE: Number
+    ENTITY_NODE: Number
+    PROCESSING_INSTRUCTION_NODE: Number
+    COMMENT_NODE: Number
+    DOCUMENT_NODE: Number
+    DOCUMENT_TYPE_NODE: Number
+    DOCUMENT_FRAGMENT_NODE: Number
+    NOTATION_NODE: Number
+    DOCUMENT_POSITION_DISCONNECTED: Number
+    DOCUMENT_POSITION_PRECEDING: Number
+    DOCUMENT_POSITION_FOLLOWING: Number
+    DOCUMENT_POSITION_CONTAINS: Number
+    DOCUMENT_POSITION_CONTAINED_BY: Number
+    DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: Number
 }
 
-contract GetRootNodeOptions {
-    var composed: UndefOr<Boolean>;
+external record GetRootNodeOptions {
+    let composed?: Boolean
 }
 
 @JsBuiltin("NodeList")
-contract NodeList {
-    val length: Number;
+external contract NodeList {
+    length: Number
 
-    fun item(index: Number): NullOr<Node>;
+    fun item(index: Number): Node | Null
     fun forEach(
-        callback: (Node, Number, NodeList) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Node, Number, NodeList) -> Unit,
+        thisArg?: Any
+    ): Unit
 }
 
-contract NodeListOf<TNode: Node>: NodeList {
-    fun item(index: Number): TNode;
+external contract NodeListOf<TNode  : Node> : NodeList {
+    fun item(index: Number): TNode | Null
     fun forEach(
-        callback: (TNode, Number, NodeListOf<TNode>) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (TNode, Number, NodeListOf<TNode>) -> Unit,
+        thisArg?: Any
+    ): Unit
 }
 
 @JsBuiltin("NamedNodeMap")
-contract NamedNodeMap {
-    val length: Number;
+external contract NamedNodeMap {
+    length: Number
 
-    fun getNamedItem(qualifiedName: String): NullOr<Attr>;
-    fun getNamedItemNS(namespace: NullOr<String>, localName: String): NullOr<Attr>;
-    fun item(index: Number): NullOr<Attr>;
-    fun removeNamedItem(qualifiedName: String): Attr;
-    fun removeNamedItemNS(namespace: NullOr<String>, localName: String): Attr;
-    fun setNamedItem(attr: Attr): NullOr<Attr>;
-    fun setNamedItemNS(attr: Attr): NullOr<Attr>;
+    fun getNamedItem(qualifiedName: String): Attr | Null
+    fun getNamedItemNS(namespace: String | Null, localName: String): Attr | Null
+    fun item(index: Number): Attr | Null
+    fun removeNamedItem(qualifiedName: String): Attr
+    fun removeNamedItemNS(namespace: String | Null, localName: String): Attr
+    fun setNamedItem(attr: Attr): Attr | Null
+    fun setNamedItemNS(attr: Attr): Attr | Null
 }
 
 
 @JsBuiltin("Attr")
-contract Attr: Node {
-    val localName: String;
-    val name: String;
-    val namespaceURI: NullOr<String>;
-    val ownerDocument: Document;
-    val ownerElement: NullOr<Element>;
-    val prefix: NullOr<String>;
+external contract Attr : Node {
+    localName: String
+    name: String
+    namespaceURI: String | Null
+    ownerDocument: Document
+    ownerElement: Element | Null
+    prefix: String | Null
     /** @deprecated This value is always true in modern browsers. */
-    val specified: Boolean;
-    var value: String;
+    specified: Boolean
+    let value: String
 }
 
 @JsBuiltin("CharacterData")
-contract CharacterData: Node, ChildNode, NonDocumentTypeChildNode {
-    var data: String;
-    val length: Number;
-    val ownerDocument: Document;
+external contract CharacterData : Node, ChildNode, NonDocumentTypeChildNode {
+    let data: String
+    length: Number
+    ownerDocument: Document
 
-    fun appendData(data: String): Void;
-    fun deleteData(offset: Number, count: Number): Void;
-    fun insertData(offset: Number, data: String): Void;
-    fun replaceData(offset: Number, count: Number, data: String): Void;
-    fun substringData(offset: Number, count: Number): String;
+    fun appendData(data: String): Unit
+    fun deleteData(offset: Number, count: Number): Unit
+    fun insertData(offset: Number, data: String): Unit
+    fun replaceData(offset: Number, count: Number, data: String): Unit
+    fun substringData(offset: Number, count: Number): String
 }
 
 @JsBuiltin("DocumentType")
-contract DocumentType: Node, ChildNode {
-    val name: String;
-    val ownerDocument: Document;
-    val publicId: String;
-    val systemId: String;
+external contract DocumentType : Node, ChildNode {
+    name: String
+    ownerDocument: Document
+    publicId: String
+    systemId: String
 }
 
 @JsBuiltin("DOMImplementation")
-contract DOMImplementation {
+external contract DOMImplementation {
     fun createDocument(
-        namespace: NullOr<String>,
-        qualifiedName: NullOr<String>,
-        doctype: Nullish<DocumentType>
-    ): XMLDocument;
+        namespace: String | Null,
+        qualifiedName: String | Null,
+        doctype?: DocumentType | Null
+    ): XMLDocument
 
     fun createDocumentType(
         qualifiedName: String,
         publicId: String,
         systemId: String
-    ): DocumentType;
+    ): DocumentType
 
-    fun createHTMLDocument(title: UndefOr<String>): Document;
+    fun createHTMLDocument(title?: String): Document
 
     /** @deprecated This method always returns true. */
-    fun hasFeature(args: Any...): Boolean;
+    fun hasFeature(args: Any...): Boolean
 }
 
 @JsBuiltin("DOMTokenList")
-contract DOMTokenList {
-    val length: Number;
-    var value: String;
+external contract DOMTokenList {
+    length: Number
+    let value: String
 
-    fun toString(): String;
-    fun add(tokens: String...): Void;
-    fun contains(token: String): Boolean;
-    fun item(index: Number): NullOr<String>;
-    fun remove(tokens: String...): Void;
-    fun replace(token: String, newToken: String): Boolean;
-    fun supports(token: String): Boolean;
-    fun toggle(token: String, force: UndefOr<Boolean>): Boolean;
+    fun toString(): String
+    fun add(tokens: String...): Unit
+    fun contains(token: String): Boolean
+    fun item(index: Number): String | Null
+    fun remove(tokens: String...): Unit
+    fun replace(token: String, newToken: String): Boolean
+    fun supports(token: String): Boolean
+    fun toggle(token: String, force?: Boolean): Boolean
     fun forEach(
-        callback: (String, Number, DOMTokenList) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (String, Number, DOMTokenList) -> Unit,
+        thisArg?: Any
+    ): Unit
 }
 
 
-contract ChildNode: Node {
+external contract ChildNode : Node {
 
-    fun after(nodes: Node...): Void;
+    fun after(nodes: Node...): Unit
 
     @JsName("after")
-    fun afterText(values: String...): Void;
+    fun afterText(values: String...): Unit
 
-    fun before(nodes: Node...): Void;
+    fun before(nodes: Node...): Unit
 
     @JsName("before")
-    fun beforeText(values: String...): Void;
+    fun beforeText(values: String...): Unit
 
-    fun remove(): Void;
-    fun replaceWith(nodes: Node...): Void;
+    fun remove(): Unit
+    fun replaceWith(nodes: Node...): Unit
 
     @JsName("replaceWith")
-    fun replaceWithText(values: String...): Void;
+    fun replaceWithText(values: String...): Unit
 }
 
-contract NonDocumentTypeChildNode {
-    val nextElementSibling: NullOr<Element>;
-    val previousElementSibling: NullOr<Element>;
+external contract NonDocumentTypeChildNode {
+    nextElementSibling: Element | Null
+    previousElementSibling: Element | Null
 }
 
-contract NonElementParentNode {
-    fun getElementById(elementId: String): NullOr<Element>;
+external contract NonElementParentNode {
+    fun getElementById(elementId: String): Element | Null
 }
 
-contract ParentNode: Node {
-    val childElementCount: Number;
-    val children: HTMLCollection;
-    val firstElementChild: NullOr<Element>;
-    val lastElementChild: NullOr<Element>;
+external contract ParentNode : Node {
+    childElementCount: Number
+    children: HTMLCollection
+    firstElementChild: Element | Null
+    lastElementChild: Element | Null
 
-    fun append(nodes: Node...): Void;
+    fun append(nodes: Node...): Unit
 
     @JsName("append")
-    fun appendText(values: String...): Void;
+    fun appendText(values: String...): Unit
 
-    fun prepend(nodes: Node...): Void;
+    fun prepend(nodes: Node...): Unit
 
     @JsName("prepend")
-    fun prependText(values: String...): Void;
+    fun prependText(values: String...): Unit
 
-    fun <E: Element> querySelector(selectors: String): NullOr<E>;
-    fun <E: Element> querySelectorAll(selectors: String): NodeListOf<E>;
+    fun querySelector(selectors: String): Element | Null
+    fun querySelectorAll(selectors: String): Array<Element>
 
-    fun replaceChildren(nodes: Node...): Void;
+    fun replaceChildren(nodes: Node...): Unit
 
     @JsName("replaceChildren")
-    fun replaceChildrenWithText(values: String...): Void;
+    fun replaceChildrenWithText(values: String...): Unit
 }
 
 @JsBuiltin("DocumentFragment")
-contract DocumentFragment: Node, NonElementParentNode, ParentNode {
-    val ownerDocument: Document;
+external contract DocumentFragment : Node, NonElementParentNode, ParentNode {
+    ownerDocument: Document
 
-    fun getElementById(elementId: String): NullOr<HTMLElement>;
+    fun getElementById(elementId: String): HTMLElement | Null
 }
 
 
 @JsBuiltin("Text")
-contract Text: CharacterData, Slottable {
-    val wholeText: String;
+external contract Text : CharacterData, Slottable {
+    wholeText: String
 
-    fun splitText(offset: Number): Text;
+    fun splitText(offset: Number): Text
 }
 
 @JsBuiltin("Comment")
-contract Comment: CharacterData {
+external contract Comment : CharacterData {
 }
 
 @JsBuiltin("CDATASection")
-contract CDATASection: Text {
+external contract CDATASection : Text {
 }
 
 @JsBuiltin("ProcessingInstruction")
-contract ProcessingInstruction: CharacterData, LinkStyle {
-    val ownerDocument: Document;
-    val target: String;
+external contract ProcessingInstruction : CharacterData, LinkStyle {
+    ownerDocument: Document
+    target: String
 }
 
 @JsBuiltin("XMLDocument")
-contract XMLDocument: Document {
-    fun addEventListener(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("addEventListener")
-    fun addEventListenerWithOptions(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<AddEventListenerOptions>
-    ): Void;
-
-    @JsName("addEventListener")
-    fun <K> addEventListenerMapped(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("addEventListener")
-    fun <K> addEventListenerMappedWithOptions(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<AddEventListenerOptions>
-    ): Void;
-
-    fun removeEventListener(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("removeEventListener")
-    fun removeEventListenerWithOptions(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<EventListenerOptions>
-    ): Void;
-
-    @JsName("removeEventListener")
-    fun <K> removeEventListenerMapped(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("removeEventListener")
-    fun <K> removeEventListenerMappedWithOptions(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<EventListenerOptions>
-    ): Void;
-}
+external contract XMLDocument : Document {}
 
 
 @JsBuiltin("Element")
-contract Element: Node, ARIAMixin, Animatable, ChildNode, InnerHTML, NonDocumentTypeChildNode, ParentNode, Slottable {
-    val attributes: NamedNodeMap;
-    val classList: DOMTokenList;
-    var className: String;
-    val clientHeight: Number;
-    val clientLeft: Number;
-    val clientTop: Number;
-    val clientWidth: Number;
-    var id: String;
-    val localName: String;
-    val namespaceURI: NullOr<String>;
-    var onfullscreenchange: NullOr<(Event) -> Any>;
-    var onfullscreenerror: NullOr<(Event) -> Any>;
-    var outerHTML: String;
-    val ownerDocument: Document;
-    val part: DOMTokenList;
-    val prefix: NullOr<String>;
-    val scrollHeight: Number;
-    var scrollLeft: Number;
-    var scrollTop: Number;
-    val scrollWidth: Number;
-    val shadowRoot: NullOr<ShadowRoot>;
-    var slot: String;
-    val tagName: String;
+external contract Element : Node, ARIAMixin, Animatable, ChildNode, InnerHTML, NonDocumentTypeChildNode, ParentNode, Slottable {
+    attributes: NamedNodeMap
+    classList: DOMTokenList
+    let className: String
+    clientHeight: Number
+    clientLeft: Number
+    clientTop: Number
+    clientWidth: Number
+    let id: String
+    localName: String
+    namespaceURI: String | Null
+    let onfullscreenchange: ((Event) -> Any) | Null
+    let onfullscreenerror: ((Event) -> Any) | Null
+    let outerHTML: String
+    ownerDocument: Document
+    part: DOMTokenList
+    prefix: String | Null
+    scrollHeight: Number
+    let scrollLeft: Number
+    let scrollTop: Number
+    scrollWidth: Number
+    shadowRoot: ShadowRoot | Null
+    let slot: String
+    tagName: String
 
-    fun attachShadow(init: ShadowRootInit): ShadowRoot;
-    fun checkVisibility(options: UndefOr<CheckVisibilityOptions>): Boolean;
-    fun <E: Element> closest(selectors: String): NullOr<E>;
-    fun computedStyleMap(): StylePropertyMapReadOnly;
-    fun getAttribute(qualifiedName: String): NullOr<String>;
-    fun getAttributeNS(namespace: NullOr<String>, localName: String): NullOr<String>;
-    fun getAttributeNames(): [String];
-    fun getAttributeNode(qualifiedName: String): NullOr<Attr>;
-    fun getAttributeNodeNS(namespace: NullOr<String>, localName: String): NullOr<Attr>;
-    fun getBoundingClientRect(): DOMRect;
-    fun getClientRects(): DOMRectList;
-    fun getElementsByClassName(classNames: String): HTMLCollectionOf<Element>;
-    fun getElementsByTagName(qualifiedName: String): HTMLCollectionOf<Element>;
+    fun attachShadow(init: ShadowRootInit): ShadowRoot
+    fun checkVisibility(options?: CheckVisibilityOptions): Boolean
+    fun closest(selectors: String): Element | Null
+    fun computedStyleMap(): StylePropertyMapReadOnly
+    fun getAttribute(qualifiedName: String): String | Null
+    fun getAttributeNS(namespace: String | Null, localName: String): String | Null
+    fun getAttributeNames(): [String]
+    fun getAttributeNode(qualifiedName: String): Attr | Null
+    fun getAttributeNodeNS(namespace: String | Null, localName: String): Attr | Null
+    fun getBoundingClientRect(): DOMRect
+    fun getClientRects(): DOMRectList
+    fun getElementsByClassName(classNames: String): HTMLCollectionOf<Element>
+    fun getElementsByTagName(qualifiedName: String): HTMLCollectionOf<Element>
     fun getElementsByTagNameNS(
-        namespace: NullOr<String>,
+        namespace: String | Null,
         localName: String
-    ): HTMLCollectionOf<Element>;
-    fun hasAttribute(qualifiedName: String): Boolean;
-    fun hasAttributeNS(namespace: NullOr<String>, localName: String): Boolean;
-    fun hasAttributes(): Boolean;
-    fun hasPointerCapture(pointerId: Number): Boolean;
-    fun insertAdjacentElement(where: InsertPosition, element: Element): NullOr<Element>;
-    fun insertAdjacentHTML(position: InsertPosition, text: String): Void;
-    fun insertAdjacentText(where: InsertPosition, data: String): Void;
-    fun matches(selectors: String): Boolean;
-    fun releasePointerCapture(pointerId: Number): Void;
-    fun removeAttribute(qualifiedName: String): Void;
-    fun removeAttributeNS(namespace: NullOr<String>, localName: String): Void;
-    fun removeAttributeNode(attr: Attr): Attr;
-    fun requestFullscreen(options: UndefOr<FullscreenOptions>): Promise<Void>;
-    fun requestPointerLock(): Void;
+    ): HTMLCollectionOf<Element>
+    fun hasAttribute(qualifiedName: String): Boolean
+    fun hasAttributeNS(namespace: String | Null, localName: String): Boolean
+    fun hasAttributes(): Boolean
+    fun hasPointerCapture(pointerId: Number): Boolean
+    fun insertAdjacentElement(where: InsertPosition, element: Element): Element | Null
+    fun insertAdjacentHTML(position: InsertPosition, text: String): Unit
+    fun insertAdjacentText(where: InsertPosition, data: String): Unit
+    fun matches(selectors: String): Boolean
+    fun releasePointerCapture(pointerId: Number): Unit
+    fun removeAttribute(qualifiedName: String): Unit
+    fun removeAttributeNS(namespace: String | Null, localName: String): Unit
+    fun removeAttributeNode(attr: Attr): Attr
+    fun requestFullscreen(options?: FullscreenOptions): Promise<Unit, JsError>
+    fun requestPointerLock(): Unit
 
-    fun scroll(options: UndefOr<ScrollToOptions>): Void;
+    fun scroll(options?: ScrollToOptions): Unit
 
     @JsName("scroll")
-    fun scrollToCoordinates(x: Number, y: Number): Void;
+    fun scrollToCoordinates(x: Number, y: Number): Unit
 
-    fun scrollBy(options: UndefOr<ScrollToOptions>): Void;
+    fun scrollBy(options?: ScrollToOptions): Unit
 
     @JsName("scrollBy")
-    fun scrollByCoordinates(x: Number, y: Number): Void;
+    fun scrollByCoordinates(x: Number, y: Number): Unit
 
-    fun scrollIntoView(arg: UndefOr<Boolean>): Void;
+    fun scrollIntoView(arg?: Boolean): Unit
 
     @JsName("scrollIntoView")
-    fun scrollIntoViewWithOptions(arg: UndefOr<ScrollIntoViewOptions>): Void;
+    fun scrollIntoViewWithOptions(arg?: ScrollIntoViewOptions): Unit
 
-    fun scrollTo(options: UndefOr<ScrollToOptions>): Void;
+    fun scrollTo(options?: ScrollToOptions): Unit
 
     @JsName("scrollTo")
-    fun scrollToCoordinates(x: Number, y: Number): Void;
+    fun scrollToCoordinates(x: Number, y: Number): Unit
 
-    fun setAttribute(qualifiedName: String, value: String): Void;
+    fun setAttribute(qualifiedName: String, value: String): Unit throws { JsError }
     fun setAttributeNS(
-        namespace: NullOr<String>,
+        namespace: String | Null,
         qualifiedName: String,
         value: String
-    ): Void;
-    fun setAttributeNode(attr: Attr): NullOr<Attr>;
-    fun setAttributeNodeNS(attr: Attr): NullOr<Attr>;
-    fun setPointerCapture(pointerId: Number): Void;
-    fun toggleAttribute(qualifiedName: String, force: UndefOr<Boolean>): Boolean;
+    ): Unit throws { JsError }
+    fun setAttributeNode(attr: Attr): Attr | Null
+    fun setAttributeNodeNS(attr: Attr): Attr | Null
+    fun setPointerCapture(pointerId: Number): Unit
+    fun toggleAttribute(qualifiedName: String, force?: Boolean): Boolean
     /** @deprecated Use matches instead. */
-    fun webkitMatchesSelector(selectors: String): Boolean;
+    fun webkitMatchesSelector(selectors: String): Boolean
+}
 
-    fun addEventListener(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<Boolean>
-    ): Void;
 
-    @JsName("addEventListener")
-    fun addEventListenerWithOptions(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<AddEventListenerOptions>
-    ): Void;
+@JsBuiltin("HTMLElement")
+external contract HTMLElement  : Element {
+    let innerText: String
+    let hidden: Boolean
+}
 
-    @JsName("addEventListener")
-    fun <K> addEventListenerMapped(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<Boolean>
-    ): Void;
+@JsBuiltin("HTMLInputElement")
+external contract HTMLInputElement  : HTMLElement {
+    let value: String
+    let checked: Boolean
+    let disabled: Boolean
+}
 
-    @JsName("addEventListener")
-    fun <K> addEventListenerMappedWithOptions(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<AddEventListenerOptions>
-    ): Void;
-
-    fun removeEventListener(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("removeEventListener")
-    fun removeEventListenerWithOptions(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<EventListenerOptions>
-    ): Void;
-
-    @JsName("removeEventListener")
-    fun <K> removeEventListenerMapped(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("removeEventListener")
-    fun <K> removeEventListenerMappedWithOptions(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<EventListenerOptions>
-    ): Void;
+@JsBuiltin("HTMLButtonElement")
+external contract HTMLButtonElement  : HTMLElement {
+    let disabled: Boolean
 }
 
 
 @JsBuiltin("Document")
-contract Document: Node, DocumentOrShadowRoot, FontFaceSource, GlobalEventHandlers, NonElementParentNode, ParentNode, XPathEvaluatorBase {
-    val URL: String;
-    var alinkColor: String;
-    val all: HTMLAllCollection;
-    val anchors: HTMLCollectionOf<HTMLAnchorElement>;
-    val applets: HTMLCollection;
-    var bgColor: String;
-    var body: HTMLElement;
-    val characterSet: String;
-    val charset: String;
-    val compatMode: String;
-    val contentType: String;
-    var cookie: String;
-    val currentScript: NullOr<HTMLOrSVGScriptElement>;
-    val defaultView: NullOr<WindowProxy>;
-    var designMode: String;
-    var dir: String;
-    val doctype: NullOr<DocumentType>;
-    val documentElement: HTMLElement;
-    val documentURI: String;
-    var domain: String;
-    val embeds: HTMLCollectionOf<HTMLEmbedElement>;
-    var fgColor: String;
-    val forms: HTMLCollectionOf<HTMLFormElement>;
-    val fullscreen: Boolean;
-    val fullscreenEnabled: Boolean;
-    val head: HTMLHeadElement;
-    val hidden: Boolean;
-    val images: HTMLCollectionOf<HTMLImageElement>;
-    val implementation: DOMImplementation;
-    val inputEncoding: String;
-    val lastModified: String;
-    var linkColor: String;
-    val links: HTMLCollectionOf<HTMLElement>;
-    var location: Location;
-    var onfullscreenchange: NullOr<(Event) -> Any>;
-    var onfullscreenerror: NullOr<(Event) -> Any>;
-    var onpointerlockchange: NullOr<(Event) -> Any>;
-    var onpointerlockerror: NullOr<(Event) -> Any>;
-    var onreadystatechange: NullOr<(Event) -> Any>;
-    var onvisibilitychange: NullOr<(Event) -> Any>;
-    val ownerDocument: Null;
-    val pictureInPictureEnabled: Boolean;
-    val plugins: HTMLCollectionOf<HTMLEmbedElement>;
-    val readyState: DocumentReadyState;
-    val referrer: String;
-    val rootElement: NullOr<SVGSVGElement>;
-    val scripts: HTMLCollectionOf<HTMLScriptElement>;
-    val scrollingElement: NullOr<Element>;
-    val timeline: DocumentTimeline;
-    var title: String;
-    val visibilityState: DocumentVisibilityState;
-    var vlinkColor: String;
+external contract Document : Node, DocumentOrShadowRoot, FontFaceSource, GlobalEventHandlers, NonElementParentNode, ParentNode, XPathEvaluatorBase {
+    URL: String
+    let alinkColor: String
+    all: HTMLAllCollection
+    anchors: HTMLCollectionOf<HTMLAnchorElement>
+    applets: HTMLCollection
+    let bgColor: String
+    let body: HTMLElement | Null
+    characterSet: String
+    charset: String
+    compatMode: String
+    contentType: String
+    let cookie: String
+    currentScript: HTMLOrSVGScriptElement | Null
+    defaultView: WindowProxy | Null
+    let designMode: String
+    let dir: String
+    doctype: DocumentType | Null
+    documentElement: HTMLElement
+    documentURI: String
+    let domain: String
+    embeds: HTMLCollectionOf<HTMLEmbedElement>
+    let fgColor: String
+    forms: HTMLCollectionOf<HTMLFormElement>
+    fullscreen: Boolean
+    fullscreenEnabled: Boolean
+    head: HTMLHeadElement
+    hidden: Boolean
+    images: HTMLCollectionOf<HTMLImageElement>
+    implementation: DOMImplementation
+    inputEncoding: String
+    lastModified: String
+    let linkColor: String
+    links: HTMLCollectionOf<HTMLElement>
+    let location: Location
+    let onfullscreenchange: ((Event) -> Any) | Null
+    let onfullscreenerror: ((Event) -> Any) | Null
+    let onpointerlockchange: ((Event) -> Any) | Null
+    let onpointerlockerror: ((Event) -> Any) | Null
+    let onreadystatechange: ((Event) -> Any) | Null
+    let onvisibilitychange: ((Event) -> Any) | Null
+    ownerDocument: Null
+    pictureInPictureEnabled: Boolean
+    plugins: HTMLCollectionOf<HTMLEmbedElement>
+    readyState: DocumentReadyState
+    referrer: String
+    rootElement: SVGSVGElement | Null
+    scripts: HTMLCollectionOf<HTMLScriptElement>
+    scrollingElement: Element | Null
+    timeline: DocumentTimeline
+    let title: String
+    visibilityState: DocumentVisibilityState
+    let vlinkColor: String
 
-    fun <T: Node> adoptNode(node: T): T;
+    fun <T : Node> adoptNode(node: T): T
     /** @deprecated Use event listeners instead. */
-    fun captureEvents(): Void;
+    fun captureEvents(): Unit
     /** @deprecated Use caretPositionFromPoint instead. */
-    fun caretRangeFromPoint(x: Number, y: Number): NullOr<Range>;
+    fun caretRangeFromPoint(x: Number, y: Number): Range | Null
     /** @deprecated Use the DOM manipulation API instead. */
-    fun clear(): Void;
-    fun close(): Void;
-    fun createAttribute(localName: String): Attr;
-    fun createAttributeNS(namespace: NullOr<String>, qualifiedName: String): Attr;
-    fun createCDATASection(data: String): CDATASection;
-    fun createComment(data: String): Comment;
-    fun createDocumentFragment(): DocumentFragment;
+    fun clear(): Unit
+    fun close(): Unit
+    fun createAttribute(localName: String): Attr
+    fun createAttributeNS(namespace: String | Null, qualifiedName: String): Attr
+    fun createCDATASection(data: String): CDATASection
+    fun createComment(data: String): Comment
+    fun createDocumentFragment(): DocumentFragment
+
     fun createElement(
         tagName: String,
-        options: UndefOr<ElementCreationOptions>
-    ): HTMLElement;
+        options?: ElementCreationOptions
+    ): HTMLElement throws { JsError }
+
     fun createElementNS(
-        namespace: NullOr<String>,
+        namespace: String | Null,
         qualifiedName: String,
-        options: UndefOr<ElementCreationOptions>
-    ): Element;
+        options?: ElementCreationOptions
+    ): Element throws { JsError }
 
     @JsName("createElementNS")
     fun createElementNSWithStringOptions(
-        namespace: NullOr<String>,
+        namespace: String | Null,
         qualifiedName: String,
-        options: UndefOr<String>
-    ): Element;
+        options?: String
+    ): Element throws { JsError }
 
-    fun <E: Event> createEvent(eventInterface: String): E;
+    fun createEvent(eventInterface: String): Event throws { JsError }
 
     fun createNodeIterator(
         root: Node,
-        whatToShow: UndefOr<Number>,
-        filter: Nullish<NodeFilter>
-    ): NodeIterator;
+        whatToShow?: Number,
+        filter?: NodeFilter | Null
+    ): NodeIterator
 
-    fun createProcessingInstruction(target: String, data: String): ProcessingInstruction;
-    fun createRange(): Range;
-    fun createTextNode(data: String): Text;
+    fun createProcessingInstruction(target: String, data: String): ProcessingInstruction
+    fun createRange(): Range
+    fun createTextNode(data: String): Text
 
     fun createTreeWalker(
         root: Node,
-        whatToShow: UndefOr<Number>,
-        filter: Nullish<NodeFilter>
-    ): TreeWalker;
+        whatToShow?: Number,
+        filter?: NodeFilter | Null
+    ): TreeWalker
 
     /** @deprecated Use the DOM manipulation API instead. */
     fun execCommand(
         commandId: String,
-        showUI: UndefOr<Boolean>,
-        value: UndefOr<String>
-    ): Boolean;
+        showUI?: Boolean,
+        value?: String
+    ): Boolean
 
-    fun exitFullscreen(): Promise<Void>;
-    fun exitPictureInPicture(): Promise<Void>;
-    fun exitPointerLock(): Void;
-    fun getElementById(elementId: String): NullOr<HTMLElement>;
-    fun getElementsByClassName(classNames: String): HTMLCollectionOf<Element>;
-    fun getElementsByName(elementName: String): NodeListOf<HTMLElement>;
-    fun getElementsByTagName(qualifiedName: String): HTMLCollectionOf<Element>;
+    fun exitFullscreen(): Promise<Unit, JsError>
+    fun exitPictureInPicture(): Promise<Unit, JsError>
+    fun exitPointerLock(): Unit
+    fun getElementById(elementId: String): HTMLElement | Null
+    fun getElementsByClassName(classNames: String): HTMLCollectionOf<Element>
+    fun getElementsByName(elementName: String): NodeListOf<HTMLElement>
+    fun getElementsByTagName(qualifiedName: String): HTMLCollectionOf<Element>
     fun getElementsByTagNameNS(
-        namespace: NullOr<String>,
+        namespace: String | Null,
         localName: String
-    ): HTMLCollectionOf<Element>;
-    fun getSelection(): NullOr<Selection>;
-    fun hasFocus(): Boolean;
-    fun hasStorageAccess(): Promise<Boolean>;
-    fun <T: Node> importNode(node: T, deep: UndefOr<Boolean>): T;
+    ): HTMLCollectionOf<Element>
+    
+    fun getSelection(): Selection | Null
+    fun hasFocus(): Boolean
+    fun hasStorageAccess(): Promise<Boolean, JsError>
+    fun <T : Node> importNode(node: T, deep?: Boolean): T
 
     fun open(
-        unused1: UndefOr<String>,
-        unused2: UndefOr<String>
-    ): Document;
+        unused1?: String,
+        unused2?: String
+    ): Document
 
     @JsName("open")
     fun openString(
         url: String,
         name: String,
         features: String
-    ): NullOr<WindowProxy>;
+    ): WindowProxy | Null
 
     @JsName("open")
     fun openUrl(
         url: URL,
         name: String,
         features: String
-    ): NullOr<WindowProxy>;
+    ): WindowProxy | Null
 
     /** @deprecated Use the DOM manipulation API instead. */
-    fun queryCommandEnabled(commandId: String): Boolean;
+    fun queryCommandEnabled(commandId: String): Boolean
     /** @deprecated Use the DOM manipulation API instead. */
-    fun queryCommandIndeterm(commandId: String): Boolean;
+    fun queryCommandIndeterm(commandId: String): Boolean
     /** @deprecated Use the DOM manipulation API instead. */
-    fun queryCommandState(commandId: String): Boolean;
+    fun queryCommandState(commandId: String): Boolean
     /** @deprecated Use the DOM manipulation API instead. */
-    fun queryCommandSupported(commandId: String): Boolean;
+    fun queryCommandSupported(commandId: String): Boolean
     /** @deprecated Use the DOM manipulation API instead. */
-    fun queryCommandValue(commandId: String): String;
+    fun queryCommandValue(commandId: String): String
     /** @deprecated Use event listeners instead. */
-    fun releaseEvents(): Void;
-    fun requestStorageAccess(): Promise<Void>;
-    fun write(text: String...): Void;
-    fun writeln(text: String...): Void;
-
-    fun addEventListener(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("addEventListener")
-    fun addEventListenerWithOptions(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<AddEventListenerOptions>
-    ): Void;
-
-    @JsName("addEventListener")
-    fun <K> addEventListenerMapped(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("addEventListener")
-    fun <K> addEventListenerMappedWithOptions(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<AddEventListenerOptions>
-    ): Void;
-
-    fun removeEventListener(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("removeEventListener")
-    fun removeEventListenerWithOptions(
-        type: String,
-        listener: EventListenerOrEventListenerObject,
-        options: UndefOr<EventListenerOptions>
-    ): Void;
-
-    @JsName("removeEventListener")
-    fun <K> removeEventListenerMapped(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<Boolean>
-    ): Void;
-
-    @JsName("removeEventListener")
-    fun <K> removeEventListenerMappedWithOptions(
-        type: K,
-        listener: (Any) -> Any,
-        options: UndefOr<EventListenerOptions>
-    ): Void;
+    fun releaseEvents(): Unit
+    fun requestStorageAccess(): Promise<Unit, JsError>
+    fun write(text: String...): Unit
+    fun writeln(text: String...): Unit
 }
 
 
-contract DocumentOrShadowRoot {
-    val activeElement: NullOr<Element>;
-    var adoptedStyleSheets: [CSSStyleSheet];
-    val fullscreenElement: NullOr<Element>;
-    val pictureInPictureElement: NullOr<Element>;
-    val pointerLockElement: NullOr<Element>;
-    val styleSheets: StyleSheetList;
+external contract DocumentOrShadowRoot {
+    activeElement: Element | Null
+    let adoptedStyleSheets: [CSSStyleSheet]
+    fullscreenElement: Element | Null
+    pictureInPictureElement: Element | Null
+    pointerLockElement: Element | Null
+    styleSheets: StyleSheetList
 
-    fun elementFromPoint(x: Number, y: Number): NullOr<Element>;
-    fun elementsFromPoint(x: Number, y: Number): [Element];
-    fun getAnimations(): [Animation];
+    fun elementFromPoint(x: Number, y: Number): Element | Null
+    fun elementsFromPoint(x: Number, y: Number): [Element]
+    fun getAnimations(): [Animation]
 }
+
+@JsBuiltin("document")
+external val document: Document

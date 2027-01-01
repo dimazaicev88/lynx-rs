@@ -1,0 +1,12 @@
+package std.core
+
+record JsErrorInfo {
+    name: String
+    message: String
+    stack: String | Undefined
+    cause: Unknown
+}
+
+error JsError {
+    Exception(JsErrorInfo),
+}
