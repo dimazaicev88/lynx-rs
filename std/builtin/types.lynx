@@ -1,55 +1,57 @@
+package std.builtin
+
 @JsBuiltin("String")
-contract String {
+external contract String {
 
     /** Returns a string representation of a string. */
-    fun toString(): String;
+    fun toString(): String
 
     /**
      * Returns the character at the specified index.
      * @param pos The zero-based index of the desired character.
      */
-    fun charAt(pos: Number): String;
+    fun charAt(pos: Number): String
 
     /**
      * Returns the Unicode value of the character at the specified location.
      * @param index The zero-based index of the desired character. If there is no character at the specified index, NaN is returned.
      */
-    fun charCodeAt(index: Number): Number;
+    fun charCodeAt(index: Number): Number
 
     /**
      * Returns a string that contains the concatenation of two or more strings.
      * @param strings The strings to append to the end of the string.
      */
-    fun concat(strings: String...): String;
+    fun concat(strings: String...): String
 
     /**
      * Returns the position of the first occurrence of a substring.
      * @param searchString The substring to search for in the string
      * @param position The index at which to begin searching the String object. If omitted, search starts at the beginning of the string.
      */
-    fun indexOf(searchString: String, position: UndefOr<Number>): Number;
+    fun indexOf(searchString: String, position?: Number): Number
 
     /**
      * Returns the last occurrence of a substring in the string.
      * @param searchString The substring to search for.
      * @param position The index at which to begin searching. If omitted, the search begins at the end of the string.
      */
-    fun lastIndexOf(searchString: String, position: UndefOr<Number>): Number;
+    fun lastIndexOf(searchString: String, position?: Number): Number
 
     /**
      * Determines whether two strings are equivalent in the current locale.
      * @param that String to compare to target string
      */
-    fun localeCompare(that: String): Number;
+    fun localeCompare(that: String): Number
 
     /**
      * Matches a string with a regular expression, and returns an array containing the results of that search.
      * @param regexp A variable name or string literal containing the regular expression pattern and flags.
      */
-    fun match(regexp: String): NullOr<RegExpMatchArray>;
+    fun match(regexp: String): RegExpMatchArray | Null
 
     @JsName("match")
-    fun matchRegExp(regexp: RegExp): NullOr<RegExpMatchArray>;
+    fun matchRegExp(regexp: RegExp): RegExpMatchArray | Null
 
     /**
      * Replaces text in a string, using a regular expression or search string.
@@ -57,25 +59,25 @@ contract String {
      * @param replaceValue A replacement string.
      * @param replacer A function that returns the replacement text.
      */
-    fun replace(searchValue: String, replaceValue: String): String;
+    fun replace(searchValue: String, replaceValue: String): String
 
     @JsName("replace")
-    fun replaceWith(searchValue: String, replacer: (String, Any...) -> String): String;
+    fun replaceWith(searchValue: String, replacer: (String, Any...) -> String): String
 
     @JsName("replace")
-    fun replaceRegExp(searchValue: RegExp, replaceValue: String): String;
+    fun replaceRegExp(searchValue: RegExp, replaceValue: String): String
 
     @JsName("replace")
-    fun replaceRegExpWith(searchValue: RegExp, replacer: (String, Any...) -> String): String;
+    fun replaceRegExpWith(searchValue: RegExp, replacer: (String, Any...) -> String): String
 
     /**
      * Finds the first substring match in a regular expression search.
      * @param regexp The regular expression pattern and applicable flags.
      */
-    fun search(regexp: String): Number;
+    fun search(regexp: String): Number
 
     @JsName("search")
-    fun searchRegExp(regexp: RegExp): Number;
+    fun searchRegExp(regexp: RegExp): Number
 
     /**
      * Returns a section of a string.
@@ -83,17 +85,17 @@ contract String {
      * @param end The index to the end of the specified portion of stringObj. The substring includes the characters up to, but not including, the character indicated by end.
      * If this value is not specified, the substring continues to the end of stringObj.
      */
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): String;
+    fun slice(start?: Number, end?: Number): String
 
     /**
      * Split a string into substrings using the specified separator and return them as an array.
      * @param separator A string that identifies character or characters to use in separating the string. If omitted, a single-element array containing the entire string is returned.
      * @param limit A value used to limit the number of elements returned in the array.
      */
-    fun split(separator: UndefOr<String>, limit: UndefOr<Number>): [String];
+    fun split(separator?: String, limit?: Number): [String]
 
     @JsName("split")
-    fun splitRegExp(separator: UndefOr<RegExp>, limit: UndefOr<Number>): [String];
+    fun splitRegExp(separator?: RegExp, limit?: Number): [String]
 
     /**
      * Returns the substring at the specified location within a String object.
@@ -101,31 +103,31 @@ contract String {
      * @param end Zero-based index number indicating the end of the substring. The substring includes the characters up to, but not including, the character indicated by end.
      * If end is omitted, the characters from start through the end of the original string are returned.
      */
-    fun substring(start: Number, end: UndefOr<Number>): String;
+    fun substring(start: Number, end?: Number): String
 
     /** Converts all the alphabetic characters in a string to lowercase. */
-    fun toLowerCase(): String;
+    fun toLowerCase(): String
 
     /** Converts all alphabetic characters to lowercase, taking into account the host environment's current locale. */
-    fun toLocaleLowerCase(locales: UndefOr<String>): String;
+    fun toLocaleLowerCase(locales?: String): String
 
     @JsName("toLocaleLowerCase")
-    fun toLocaleLowerCaseFromArray(locales: [String]): String;
+    fun toLocaleLowerCaseFromArray(locales: [String]): String
 
     /** Converts all the alphabetic characters in a string to uppercase. */
-    fun toUpperCase(): String;
+    fun toUpperCase(): String
 
     /** Returns a string where all alphabetic characters have been converted to uppercase, taking into account the host environment's current locale. */
-    fun toLocaleUpperCase(locales: UndefOr<String>): String;
+    fun toLocaleUpperCase(locales?: String): String
 
     @JsName("toLocaleUpperCase")
-    fun toLocaleUpperCaseFromArray(locales: [String]): String;
+    fun toLocaleUpperCaseFromArray(locales: [String]): String
 
     /** Removes the leading and trailing white space and line terminator characters from a string. */
-    fun trim(): String;
+    fun trim(): String
 
     /** Returns the length of a String object. */
-    val length: Number;
+    const length: Number
 
     // IE extensions
     /**
@@ -134,55 +136,55 @@ contract String {
      * @param from The starting position of the desired substring. The index of the first character in the string is zero.
      * @param length The number of characters to include in the returned substring.
      */
-    fun substr(from: Number, length: UndefOr<Number>): String;
+    fun substr(from: Number, length?: Number): String
 
     /** Returns the primitive value of the specified object. */
-    fun valueOf(): String;
+    fun valueOf(): String
 }
 
 @JsBuiltin("Symbol")
-contract Symbol {
+external contract Symbol {
 
     /** Returns a string representation of an object. */
-    fun toString(): String;
+    fun toString(): String
 
     /** Returns the primitive value of the specified object. */
-    fun valueOf(): Symbol;
+    fun valueOf(): Symbol
 }
 
 @JsBuiltin("Boolean")
-contract Boolean {
+external contract Boolean {
 
     /** Returns the primitive value of the specified object. */
-    fun valueOf(): Boolean;
+    fun valueOf(): Boolean
 }
 
 @JsBuiltin("Number")
-contract Number {
+external contract Number {
 
     /**
      * Returns a string representation of an object.
      * @param radix Specifies a radix for converting numeric values to strings. This value is only used for numbers.
      */
-    fun toString(radix: UndefOr<Number>): String;
+    fun toString(radix?: Number): String
 
     /**
      * Returns a string representing a number in fixed-point notation.
      * @param fractionDigits Number of digits after the decimal point. Must be in the range 0 - 20, inclusive.
      */
-    fun toFixed(fractionDigits: UndefOr<Number>): String;
+    fun toFixed(fractionDigits?: Number): String
 
     /**
      * Returns a string containing a number represented in exponential notation.
      * @param fractionDigits Number of digits after the decimal point. Must be in the range 0 - 20, inclusive.
      */
-    fun toExponential(fractionDigits: UndefOr<Number>): String;
+    fun toExponential(fractionDigits?: Number): String
 
     /**
      * Returns a string containing a number represented either in exponential or fixed-point notation with a specified number of digits.
      * @param precision Number of significant digits. Must be in the range 1 - 21, inclusive.
      */
-    fun toPrecision(precision: UndefOr<Number>): String;
+    fun toPrecision(precision?: Number): String
 
     /**
      * Converts a number to a string by using the current or specified locale.
@@ -190,292 +192,292 @@ contract Number {
      * @param options Number formatting options.
      */
     fun toLocaleString(
-        locales: UndefOr<String>,
-        options: UndefOr<NumberFormatOptions>
-    ): String;
+        locales?: String,
+        options?: NumberFormatOptions
+    ): String
 
     @JsName("toLocaleString")
     fun toLocaleStringFromArray(
         locales: [String],
-        options: UndefOr<NumberFormatOptions>
-    ): String;
+        options?: NumberFormatOptions
+    ): String
 
     /** Returns the primitive value of the specified object. */
-    fun valueOf(): Number;
+    fun valueOf(): Number
 }
 
 @JsBuiltin("Math")
-contract Math {
+external contract Math {
     /** The mathematical constant e. */
-    val E: Number;
+    const E: Number
 
     /** The natural logarithm of 10. */
-    val LN10: Number;
+    const LN10: Number
 
     /** The natural logarithm of 2. */
-    val LN2: Number;
+    const LN2: Number
 
     /** The base-2 logarithm of e. */
-    val LOG2E: Number;
+    const LOG2E: Number
 
     /** The base-10 logarithm of e. */
-    val LOG10E: Number;
+    const LOG10E: Number
 
     /** The ratio of the circumference of a circle to its diameter. */
-    val PI: Number;
+    const PI: Number
 
     /** The square root of 0.5. */
-    val SQRT1_2: Number;
+    const SQRT1_2: Number
 
     /** The square root of 2. */
-    val SQRT2: Number;
+    const SQRT2: Number
 
     /** Returns the absolute value of a number. */
-    fun abs(x: Number): Number;
+    fun abs(x: Number): Number
 
     /** Returns the arc cosine of a number. */
-    fun acos(x: Number): Number;
+    fun acos(x: Number): Number
 
     /** Returns the arcsine of a number. */
 
-    fun asin(x: Number): Number;
+    fun asin(x: Number): Number
     /** Returns the arctangent of a number. */
 
-    fun atan(x: Number): Number;
+    fun atan(x: Number): Number
     /** Returns the angle in radians from the X axis to a point. */
 
-    fun atan2(y: Number, x: Number): Number;
+    fun atan2(y: Number, x: Number): Number
     /** Returns the smallest integer greater than or equal to a number. */
 
-    fun ceil(x: Number): Number;
+    fun ceil(x: Number): Number
     /** Returns the cosine of a number. */
 
-    fun cos(x: Number): Number;
+    fun cos(x: Number): Number
     /** Returns e raised to the specified power. */
 
-    fun exp(x: Number): Number;
+    fun exp(x: Number): Number
     /** Returns the greatest integer less than or equal to a number. */
 
-    fun floor(x: Number): Number;
+    fun floor(x: Number): Number
     /** Returns the natural logarithm of a number. */
 
-    fun log(x: Number): Number;
+    fun log(x: Number): Number
     /** Returns the larger of the supplied numbers. */
 
-    fun max(values: Number...): Number;
+    fun max(values: Number...): Number
     /** Returns the smaller of the supplied numbers. */
 
-    fun min(values: Number...): Number;
+    fun min(values: Number...): Number
     /** Returns the base raised to the specified exponent. */
 
-    fun pow(x: Number, y: Number): Number;
+    fun pow(x: Number, y: Number): Number
     /** Returns a pseudorandom number between 0 and 1. */
 
-    fun random(): Number;
+    fun random(): Number
 
     /** Returns a number rounded to the nearest integer. */
-    fun round(x: Number): Number;
+    fun round(x: Number): Number
 
     /** Returns the sine of a number. */
-    fun sin(x: Number): Number;
+    fun sin(x: Number): Number
 
     /** Returns the square root of a number. */
-    fun sqrt(x: Number): Number;
+    fun sqrt(x: Number): Number
 
     /** Returns the tangent of a number. */
-    fun tan(x: Number): Number;
+    fun tan(x: Number): Number
 }
 
 
 @JsBuiltin("Date")
-contract Date {
+external contract Date {
 
     /** Returns a string representation of a date. The format of the string depends on the locale. */
-    fun toString(): String;
+    fun toString(): String
 
     /** Returns a date as a string value. */
-    fun toDateString(): String;
+    fun toDateString(): String
 
     /** Returns a time as a string value. */
-    fun toTimeString(): String;
+    fun toTimeString(): String
 
     /** Converts a date and time to a string by using the current or specified locale. */
     fun toLocaleString(
-        locales: UndefOr<String>,
-        options: UndefOr<DateTimeFormatOptions>
-    ): String;
+        locales?: String,
+        options?: DateTimeFormatOptions
+    ): String
 
     @JsName("toLocaleString")
     fun toLocaleStringFromArray(
         locales: [String],
-        options: UndefOr<DateTimeFormatOptions>
-    ): String;
+        options?: DateTimeFormatOptions
+    ): String
 
     /** Converts a date to a string by using the current or specified locale. */
     fun toLocaleDateString(
-        locales: UndefOr<String>,
-        options: UndefOr<DateTimeFormatOptions>
-    ): String;
+        locales?: String,
+        options?: DateTimeFormatOptions
+    ): String
 
     @JsName("toLocaleDateString")
     fun toLocaleDateStringFromArray(
         locales: [String],
-        options: UndefOr<DateTimeFormatOptions>
-    ): String;
+        options?: DateTimeFormatOptions
+    ): String
 
     /** Converts a time to a string by using the current or specified locale. */
     fun toLocaleTimeString(
-        locales: UndefOr<String>,
-        options: UndefOr<DateTimeFormatOptions>
-    ): String;
+        locales?: String,
+        options?: DateTimeFormatOptions
+    ): String
 
     @JsName("toLocaleTimeString")
     fun toLocaleTimeStringFromArray(
         locales: [String],
-        options: UndefOr<DateTimeFormatOptions>
-    ): String;
+        options?: DateTimeFormatOptions
+    ): String
 
     /** Returns the stored time value in milliseconds since midnight, January 1, 1970 UTC. */
-    fun valueOf(): Number;
+    fun valueOf(): Number
 
     /** Returns the stored time value in milliseconds since midnight, January 1, 1970 UTC. */
-    fun getTime(): Number;
+    fun getTime(): Number
 
     /** Gets the year, using local time. */
-    fun getFullYear(): Number;
+    fun getFullYear(): Number
 
     /** Gets the year using Universal Coordinated Time (UTC). */
-    fun getUTCFullYear(): Number;
+    fun getUTCFullYear(): Number
 
     /** Gets the month, using local time. */
-    fun getMonth(): Number;
+    fun getMonth(): Number
 
     /** Gets the month of a Date object using Universal Coordinated Time (UTC). */
-    fun getUTCMonth(): Number;
+    fun getUTCMonth(): Number
 
     /** Gets the day-of-the-month, using local time. */
-    fun getDate(): Number;
+    fun getDate(): Number
 
     /** Gets the day-of-the-month, using Universal Coordinated Time (UTC). */
-    fun getUTCDate(): Number;
+    fun getUTCDate(): Number
 
     /** Gets the day of the week, using local time. */
-    fun getDay(): Number;
+    fun getDay(): Number
 
     /** Gets the day of the week using Universal Coordinated Time (UTC). */
-    fun getUTCDay(): Number;
+    fun getUTCDay(): Number
 
     /** Gets the hours in a date, using local time. */
-    fun getHours(): Number;
+    fun getHours(): Number
 
     /** Gets the hours value in a Date object using Universal Coordinated Time (UTC). */
-    fun getUTCHours(): Number;
+    fun getUTCHours(): Number
 
     /** Gets the minutes in a date, using local time. */
-    fun getMinutes(): Number;
+    fun getMinutes(): Number
 
     /** Gets the minutes value in a Date object using Universal Coordinated Time (UTC). */
-    fun getUTCMinutes(): Number;
+    fun getUTCMinutes(): Number
 
     /** Gets the seconds in a date, using local time. */
-    fun getSeconds(): Number;
+    fun getSeconds(): Number
 
     /** Gets the seconds value in a Date object using Universal Coordinated Time (UTC). */
-    fun getUTCSeconds(): Number;
+    fun getUTCSeconds(): Number
 
     /** Gets the milliseconds of a Date, using local time. */
-    fun getMilliseconds(): Number;
+    fun getMilliseconds(): Number
 
     /** Gets the milliseconds of a Date object using Universal Coordinated Time (UTC). */
-    fun getUTCMilliseconds(): Number;
+    fun getUTCMilliseconds(): Number
 
     /** Gets the difference in minutes between the time on the local computer and Universal Coordinated Time (UTC). */
-    fun getTimezoneOffset(): Number;
+    fun getTimezoneOffset(): Number
 
     /** Sets the date and time value in the Date object. */
-    fun setTime(time: Number): Number;
+    fun setTime(time: Number): Number
 
     /** Sets the milliseconds value in the Date object using local time. */
-    fun setMilliseconds(ms: Number): Number;
+    fun setMilliseconds(ms: Number): Number
 
     /** Sets the milliseconds value in the Date object using Universal Coordinated Time (UTC). */
-    fun setUTCMilliseconds(ms: Number): Number;
+    fun setUTCMilliseconds(ms: Number): Number
 
     /** Sets the seconds value in the Date object using local time. */
-    fun setSeconds(sec: Number, ms: UndefOr<Number>): Number;
+    fun setSeconds(sec: Number, ms?: Number): Number
 
     /** Sets the seconds value in the Date object using Universal Coordinated Time (UTC). */
-    fun setUTCSeconds(sec: Number, ms: UndefOr<Number>): Number;
+    fun setUTCSeconds(sec: Number, ms?: Number): Number
 
     /** Sets the minutes value in the Date object using local time. */
     fun setMinutes(
         min: Number,
-        sec: UndefOr<Number>,
-        ms: UndefOr<Number>
-    ): Number;
+        sec?: Number,
+        ms?: Number
+    ): Number
 
     /** Sets the minutes value in the Date object using Universal Coordinated Time (UTC). */
     fun setUTCMinutes(
         min: Number,
-        sec: UndefOr<Number>,
-        ms: UndefOr<Number>
-    ): Number;
+        sec?: Number,
+        ms?: Number
+    ): Number
 
     /** Sets the hour value in the Date object using local time. */
     fun setHours(
         hours: Number,
-        min: UndefOr<Number>,
-        sec: UndefOr<Number>,
-        ms: UndefOr<Number>
-    ): Number;
+        min?: Number,
+        sec?: Number,
+        ms?: Number
+    ): Number
 
     /** Sets the hours value in the Date object using Universal Coordinated Time (UTC). */
     fun setUTCHours(
         hours: Number,
-        min: UndefOr<Number>,
-        sec: UndefOr<Number>,
-        ms: UndefOr<Number>
-    ): Number;
+        min?: Number,
+        sec?: Number,
+        ms?: Number
+    ): Number
 
     /** Sets the numeric day-of-the-month value of the Date object using local time. */
-    fun setDate(date: Number): Number;
+    fun setDate(date: Number): Number
 
     /** Sets the numeric day of the month using Universal Coordinated Time (UTC). */
-    fun setUTCDate(date: Number): Number;
+    fun setUTCDate(date: Number): Number
 
     /** Sets the month value in the Date object using local time. */
-    fun setMonth(month: Number, date: UndefOr<Number>): Number;
+    fun setMonth(month: Number, date?: Number): Number
 
     /** Sets the month value in the Date object using Universal Coordinated Time (UTC). */
-    fun setUTCMonth(month: Number, date: UndefOr<Number>): Number;
+    fun setUTCMonth(month: Number, date?: Number): Number
 
     /** Sets the year of the Date object using local time. */
     fun setFullYear(
         year: Number,
-        month: UndefOr<Number>,
-        date: UndefOr<Number>
-    ): Number;
+        month?: Number,
+        date?: Number
+    ): Number
 
     /** Sets the year value in the Date object using Universal Coordinated Time (UTC). */
     fun setUTCFullYear(
         year: Number,
-        month: UndefOr<Number>,
-        date: UndefOr<Number>
-    ): Number;
+        month?: Number,
+        date?: Number
+    ): Number
 
     /** Returns a date converted to a string using Universal Coordinated Time (UTC). */
-    fun toUTCString(): String;
+    fun toUTCString(): String
 
     /** Returns a date as a string value in ISO format. */
-    fun toISOString(): String;
+    fun toISOString(): String
 
     /** Enables the transformation of a Date object's data for JSON serialization. */
-    fun toJSON(key: UndefOr<Any>): String;
+    fun toJSON(key?: Any): String
 }
 
 
 @JsBuiltin("JSON")
-contract JSON {
+external contract JSON {
 
     /**
      * Converts a JavaScript Object Notation (JSON) string into an object.
@@ -484,1252 +486,1252 @@ contract JSON {
      */
     fun parse(
         text: String,
-        reviver: UndefOr<(String, Any) -> Any>
-    ): Any;
+        reviver?: (String, Any) -> Any
+    ): Any
 
     /** Converts a JavaScript value to a JSON string using a replacer function. */
     fun stringify(
         value: Any,
-        replacer: UndefOr<(String, Any) -> Any>,
-        space: UndefOr<String>
-    ): String;
+        replacer?: (String, Any) -> Any,
+        space?: String
+    ): String
 
     @JsName("stringify")
     fun stringifyWithNumberSpace(
         value: Any,
-        replacer: UndefOr<(String, Any) -> Any>,
-        space: UndefOr<Number>
-    ): String;
+        replacer?: (String, Any) -> Any,
+        space?: Number
+    ): String
 
     /** Converts a JavaScript value to a JSON string using an array of allowed string keys. */
     @JsName("stringify")
     fun stringifyWithStringArray(
         value: Any,
-        replacer: Nullish<[String]>,
-        space: UndefOr<String>
-    ): String;
+        replacer?: [String] | Null,
+        space?: String
+    ): String
 
     @JsName("stringify")
     fun stringifyWithStringArrayAndNumberSpace(
         value: Any,
-        replacer: Nullish<[String]>,
-        space: UndefOr<Number>
-    ): String;
+        replacer?: [String] | Null,
+        space?: Number
+    ): String
 
     /** Converts a JavaScript value to a JSON string using an array of allowed numeric keys. */
     @JsName("stringify")
     fun stringifyWithNumberArray(
         value: Any,
-        replacer: Nullish<[Number]>,
-        space: UndefOr<String>
-    ): String;
+        replacer?: [Number] | Null,
+        space?: String
+    ): String
 
     @JsName("stringify")
     fun stringifyWithNumberArrayAndNumberSpace(
         value: Any,
-        replacer: Nullish<[Number]>,
-        space: UndefOr<Number>
-    ): String;
+        replacer?: [Number] | Null,
+        space?: Number
+    ): String
 }
 
 
 @JsBuiltin("RegExp")
-contract RegExp {
+external contract RegExp {
     /** Executes a search on a string using this regular expression. */
-    fun exec(string: String): NullOr<RegExpExecArray>;
+    fun exec(string: String): RegExpExecArray | Null
 
     /** Returns whether the pattern exists in the searched string. */
-    fun test(string: String): Boolean;
+    fun test(string: String): Boolean
 
     /** Returns the text of the regular expression pattern. */
-    val source: String;
+    const source: String
 
     /** Indicates the state of the global flag (g). */
-    val global: Boolean;
+    const global: Boolean
 
     /** Indicates the state of the ignoreCase flag (i). */
-    val ignoreCase: Boolean;
+    const ignoreCase: Boolean
 
     /** Indicates the state of the multiline flag (m). */
-    val multiline: Boolean;
+    const multiline: Boolean
 
-    var lastIndex: Number;
+    let lastIndex: Number
 
     /** @deprecated A legacy feature for browser compatibility. */
-    fun compile(pattern: String, flags: UndefOr<String>): RegExp;
+    fun compile(pattern: String, flags?: String): RegExp
 }
 
 @JsBuiltin("Error")
-contract Error {
-    var name: String;
-    var message: String;
-    var stack: UndefOr<String>;
+external contract Error {
+    let name: String
+    let message: String
+    let stack: String | Undefined
 }
 
-contract RegExpMatchArray: [String] {
+external contract RegExpMatchArray : Array<String> {
     /** The index of the search at which the result was found. */
-    val index: UndefOr<Number>;
+    const index: Number | Undefined
 
     /** A copy of the search string. */
-    val input: UndefOr<String>;
+    const input: String | Undefined
 }
 
-contract RegExpExecArray: [String] {
+external contract RegExpExecArray : Array<String> {
     /** The index of the search at which the result was found. */
-    val index: Number;
+    const index: Number
 
     /** A copy of the search string. */
-    val input: String;
+    const input: String
 }
 
 
 @JsBuiltin("ArrayBuffer")
-contract ArrayBuffer {
+external contract ArrayBuffer {
     /** The length of the ArrayBuffer in bytes. */
-    val byteLength: Number;
+    const byteLength: Number
 
     /** Returns a section of an ArrayBuffer. */
-    fun slice(begin: Number, end: UndefOr<Number>): ArrayBuffer;
+    fun slice(begin: Number, end?: Number): ArrayBuffer
 }
 
 
 @JsBuiltin("DataView")
-contract DataView {
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
+external contract DataView {
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
 
-    fun getFloat32(byteOffset: Number, littleEndian: UndefOr<Boolean>): Number;
-    fun getFloat64(byteOffset: Number, littleEndian: UndefOr<Boolean>): Number;
-    fun getInt8(byteOffset: Number): Number;
-    fun getInt16(byteOffset: Number, littleEndian: UndefOr<Boolean>): Number;
-    fun getInt32(byteOffset: Number, littleEndian: UndefOr<Boolean>): Number;
-    fun getUint8(byteOffset: Number): Number;
-    fun getUint16(byteOffset: Number, littleEndian: UndefOr<Boolean>): Number;
-    fun getUint32(byteOffset: Number, littleEndian: UndefOr<Boolean>): Number;
+    fun getFloat32(byteOffset: Number, littleEndian?: Boolean): Number
+    fun getFloat64(byteOffset: Number, littleEndian?: Boolean): Number
+    fun getInt8(byteOffset: Number): Number
+    fun getInt16(byteOffset: Number, littleEndian?: Boolean): Number
+    fun getInt32(byteOffset: Number, littleEndian?: Boolean): Number
+    fun getUint8(byteOffset: Number): Number
+    fun getUint16(byteOffset: Number, littleEndian?: Boolean): Number
+    fun getUint32(byteOffset: Number, littleEndian?: Boolean): Number
 
     fun setFloat32(
         byteOffset: Number,
         value: Number,
-        littleEndian: UndefOr<Boolean>
-    ): Void;
+        littleEndian?: Boolean
+    ): Unit
     fun setFloat64(
         byteOffset: Number,
         value: Number,
-        littleEndian: UndefOr<Boolean>
-    ): Void;
-    fun setInt8(byteOffset: Number, value: Number): Void;
+        littleEndian?: Boolean
+    ): Unit
+    fun setInt8(byteOffset: Number, value: Number): Unit
     fun setInt16(
         byteOffset: Number,
         value: Number,
-        littleEndian: UndefOr<Boolean>
-    ): Void;
+        littleEndian?: Boolean
+    ): Unit
     fun setInt32(
         byteOffset: Number,
         value: Number,
-        littleEndian: UndefOr<Boolean>
-    ): Void;
-    fun setUint8(byteOffset: Number, value: Number): Void;
+        littleEndian?: Boolean
+    ): Unit
+    fun setUint8(byteOffset: Number, value: Number): Unit
     fun setUint16(
         byteOffset: Number,
         value: Number,
-        littleEndian: UndefOr<Boolean>
-    ): Void;
+        littleEndian?: Boolean
+    ): Unit
     fun setUint32(
         byteOffset: Number,
         value: Number,
-        littleEndian: UndefOr<Boolean>
-    ): Void;
+        littleEndian?: Boolean
+    ): Unit
 }
 
 
 @JsBuiltin("Int8Array")
-contract Int8Array {
-    val BYTES_PER_ELEMENT: Number;
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
-    val length: Number;
+external contract Int8Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
 
     fun copyWithin(
         target: Number,
         start: Number,
-        end: UndefOr<Number>
-    ): Int8Array;
+        end?: Number
+    ): Int8Array
 
     fun every(
         predicate: (Number, Number, Int8Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun fill(
         value: Number,
-        start: UndefOr<Number>,
-        end: UndefOr<Number>
-    ): Int8Array;
+        start?: Number,
+        end?: Number
+    ): Int8Array
 
     fun filter(
         predicate: (Number, Number, Int8Array) -> Any,
-        thisArg: UndefOr<Any>
-    ): Int8Array;
+        thisArg?: Any
+    ): Int8Array
 
     fun find(
         predicate: (Number, Number, Int8Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): UndefOr<Number>;
+        thisArg?: Any
+    ): Number | Undefined
 
     fun findIndex(
         predicate: (Number, Number, Int8Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): Number;
+        thisArg?: Any
+    ): Number
 
     fun forEach(
-        callback: (Number, Number, Int8Array) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Number, Number, Int8Array) -> Unit,
+        thisArg?: Any
+    ): Unit
 
-    fun indexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
-    fun join(separator: UndefOr<String>): String;
-    fun lastIndexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
+    fun indexOf(searchElement: Number, fromIndex?: Number): Number
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: Number, fromIndex?: Number): Number
 
     fun map(
         callback: (Number, Number, Int8Array) -> Number,
-        thisArg: UndefOr<Any>
-    ): Int8Array;
+        thisArg?: Any
+    ): Int8Array
 
     fun reduce(
         callback: (Number, Number, Number, Int8Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, Number, Number, Int8Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (Number, Number, Number, Int8Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, Number, Number, Int8Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
-    fun reverse(): Int8Array;
-    fun set(array: ArrayLike<Number>, offset: UndefOr<Number>): Void;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): Int8Array;
+    fun reverse(): Int8Array
+    fun set(array: ArrayLike<Number>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): Int8Array
 
     fun some(
         predicate: (Number, Number, Int8Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
-    fun sort(compare: UndefOr<(Number, Number) -> Number>): Int8Array;
-    fun subarray(begin: UndefOr<Number>, end: UndefOr<Number>): Int8Array;
-    fun toLocaleString(): String;
-    fun toString(): String;
-    fun valueOf(): Int8Array;
+    fun sort(compare?: (Number, Number) -> Number): Int8Array
+    fun subarray(begin?: Number, end?: Number): Int8Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): Int8Array
 }
 
 
 @JsBuiltin("Uint8Array")
-contract Uint8Array {
-    val BYTES_PER_ELEMENT: Number;
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
-    val length: Number;
+external contract Uint8Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
 
     fun copyWithin(
         target: Number,
         start: Number,
-        end: UndefOr<Number>
-    ): Uint8Array;
+        end?: Number
+    ): Uint8Array
 
     fun every(
         predicate: (Number, Number, Uint8Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun fill(
         value: Number,
-        start: UndefOr<Number>,
-        end: UndefOr<Number>
-    ): Uint8Array;
+        start?: Number,
+        end?: Number
+    ): Uint8Array
 
     fun filter(
         predicate: (Number, Number, Uint8Array) -> Any,
-        thisArg: UndefOr<Any>
-    ): Uint8Array;
+        thisArg?: Any
+    ): Uint8Array
 
     fun find(
         predicate: (Number, Number, Uint8Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): UndefOr<Number>;
+        thisArg?: Any
+    ): Number | Undefined
 
     fun findIndex(
         predicate: (Number, Number, Uint8Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): Number;
+        thisArg?: Any
+    ): Number
 
     fun forEach(
-        callback: (Number, Number, Uint8Array) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Number, Number, Uint8Array) -> Unit,
+        thisArg?: Any
+    ): Unit
 
-    fun indexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
-    fun join(separator: UndefOr<String>): String;
-    fun lastIndexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
+    fun indexOf(searchElement: Number, fromIndex?: Number): Number
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: Number, fromIndex?: Number): Number
 
     fun map(
         callback: (Number, Number, Uint8Array) -> Number,
-        thisArg: UndefOr<Any>
-    ): Uint8Array;
+        thisArg?: Any
+    ): Uint8Array
 
     fun reduce(
         callback: (Number, Number, Number, Uint8Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, Number, Number, Uint8Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (Number, Number, Number, Uint8Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, Number, Number, Uint8Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
-    fun reverse(): Uint8Array;
-    fun set(array: ArrayLike<Number>, offset: UndefOr<Number>): Void;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): Uint8Array;
+    fun reverse(): Uint8Array
+    fun set(array: ArrayLike<Number>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): Uint8Array
 
     fun some(
         predicate: (Number, Number, Uint8Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
-    fun sort(compare: UndefOr<(Number, Number) -> Number>): Uint8Array;
-    fun subarray(begin: UndefOr<Number>, end: UndefOr<Number>): Uint8Array;
-    fun toLocaleString(): String;
-    fun toString(): String;
-    fun valueOf(): Uint8Array;
+    fun sort(compare?: (Number, Number) -> Number): Uint8Array
+    fun subarray(begin?: Number, end?: Number): Uint8Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): Uint8Array
 }
 
 
 @JsBuiltin("Uint8ClampedArray")
-contract Uint8ClampedArray {
-    val BYTES_PER_ELEMENT: Number;
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
-    val length: Number;
+external contract Uint8ClampedArray {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
 
     fun copyWithin(
         target: Number,
         start: Number,
-        end: UndefOr<Number>
-    ): Uint8ClampedArray;
+        end?: Number
+    ): Uint8ClampedArray
 
     fun every(
         predicate: (Number, Number, Uint8ClampedArray) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun fill(
         value: Number,
-        start: UndefOr<Number>,
-        end: UndefOr<Number>
-    ): Uint8ClampedArray;
+        start?: Number,
+        end?: Number
+    ): Uint8ClampedArray
 
     fun filter(
         predicate: (Number, Number, Uint8ClampedArray) -> Any,
-        thisArg: UndefOr<Any>
-    ): Uint8ClampedArray;
+        thisArg?: Any
+    ): Uint8ClampedArray
 
     fun find(
         predicate: (Number, Number, Uint8ClampedArray) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): UndefOr<Number>;
+        thisArg?: Any
+    ): Number | Undefined
 
     fun findIndex(
         predicate: (Number, Number, Uint8ClampedArray) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): Number;
+        thisArg?: Any
+    ): Number
 
     fun forEach(
-        callback: (Number, Number, Uint8ClampedArray) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Number, Number, Uint8ClampedArray) -> Unit,
+        thisArg?: Any
+    ): Unit
 
-    fun indexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
-    fun join(separator: UndefOr<String>): String;
-    fun lastIndexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
+    fun indexOf(searchElement: Number, fromIndex?: Number): Number
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: Number, fromIndex?: Number): Number
 
     fun map(
         callback: (Number, Number, Uint8ClampedArray) -> Number,
-        thisArg: UndefOr<Any>
-    ): Uint8ClampedArray;
+        thisArg?: Any
+    ): Uint8ClampedArray
 
     fun reduce(
         callback: (Number, Number, Number, Uint8ClampedArray) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, Number, Number, Uint8ClampedArray) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (Number, Number, Number, Uint8ClampedArray) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, Number, Number, Uint8ClampedArray) -> U,
         initialValue: U
-    ): U;
+    ): U
 
-    fun reverse(): Uint8ClampedArray;
-    fun set(array: ArrayLike<Number>, offset: UndefOr<Number>): Void;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): Uint8ClampedArray;
+    fun reverse(): Uint8ClampedArray
+    fun set(array: ArrayLike<Number>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): Uint8ClampedArray
 
     fun some(
         predicate: (Number, Number, Uint8ClampedArray) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
-    fun sort(compare: UndefOr<(Number, Number) -> Number>): Uint8ClampedArray;
-    fun subarray(begin: UndefOr<Number>, end: UndefOr<Number>): Uint8ClampedArray;
-    fun toLocaleString(): String;
-    fun toString(): String;
-    fun valueOf(): Uint8ClampedArray;
+    fun sort(compare?: (Number, Number) -> Number): Uint8ClampedArray
+    fun subarray(begin?: Number, end?: Number): Uint8ClampedArray
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): Uint8ClampedArray
 }
 
 
 @JsBuiltin("Int16Array")
-contract Int16Array {
-    val BYTES_PER_ELEMENT: Number;
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
-    val length: Number;
+external contract Int16Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
 
     fun copyWithin(
         target: Number,
         start: Number,
-        end: UndefOr<Number>
-    ): Int16Array;
+        end?: Number
+    ): Int16Array
 
     fun every(
         predicate: (Number, Number, Int16Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun fill(
         value: Number,
-        start: UndefOr<Number>,
-        end: UndefOr<Number>
-    ): Int16Array;
+        start?: Number,
+        end?: Number
+    ): Int16Array
 
     fun filter(
         predicate: (Number, Number, Int16Array) -> Any,
-        thisArg: UndefOr<Any>
-    ): Int16Array;
+        thisArg?: Any
+    ): Int16Array
 
     fun find(
         predicate: (Number, Number, Int16Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): UndefOr<Number>;
+        thisArg?: Any
+    ): Number | Undefined
 
     fun findIndex(
         predicate: (Number, Number, Int16Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): Number;
+        thisArg?: Any
+    ): Number
 
     fun forEach(
-        callback: (Number, Number, Int16Array) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Number, Number, Int16Array) -> Unit,
+        thisArg?: Any
+    ): Unit
 
-    fun indexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
-    fun join(separator: UndefOr<String>): String;
-    fun lastIndexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
+    fun indexOf(searchElement: Number, fromIndex?: Number): Number
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: Number, fromIndex?: Number): Number
 
     fun map(
         callback: (Number, Number, Int16Array) -> Number,
-        thisArg: UndefOr<Any>
-    ): Int16Array;
+        thisArg?: Any
+    ): Int16Array
 
     fun reduce(
         callback: (Number, Number, Number, Int16Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, Number, Number, Int16Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (Number, Number, Number, Int16Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, Number, Number, Int16Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
-    fun reverse(): Int16Array;
-    fun set(array: ArrayLike<Number>, offset: UndefOr<Number>): Void;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): Int16Array;
+    fun reverse(): Int16Array
+    fun set(array: ArrayLike<Number>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): Int16Array
 
     fun some(
         predicate: (Number, Number, Int16Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
-    fun sort(compare: UndefOr<(Number, Number) -> Number>): Int16Array;
-    fun subarray(begin: UndefOr<Number>, end: UndefOr<Number>): Int16Array;
-    fun toLocaleString(): String;
-    fun toString(): String;
-    fun valueOf(): Int16Array;
+    fun sort(compare?: (Number, Number) -> Number): Int16Array
+    fun subarray(begin?: Number, end?: Number): Int16Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): Int16Array
 }
 
 
 @JsBuiltin("Uint16Array")
-contract Uint16Array {
-    val BYTES_PER_ELEMENT: Number;
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
-    val length: Number;
+external contract Uint16Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
 
     fun copyWithin(
         target: Number,
         start: Number,
-        end: UndefOr<Number>
-    ): Uint16Array;
+        end?: Number
+    ): Uint16Array
 
     fun every(
         predicate: (Number, Number, Uint16Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun fill(
         value: Number,
-        start: UndefOr<Number>,
-        end: UndefOr<Number>
-    ): Uint16Array;
+        start?: Number,
+        end?: Number
+    ): Uint16Array
 
     fun filter(
         predicate: (Number, Number, Uint16Array) -> Any,
-        thisArg: UndefOr<Any>
-    ): Uint16Array;
+        thisArg?: Any
+    ): Uint16Array
 
     fun find(
         predicate: (Number, Number, Uint16Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): UndefOr<Number>;
+        thisArg?: Any
+    ): Number | Undefined
 
     fun findIndex(
         predicate: (Number, Number, Uint16Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): Number;
+        thisArg?: Any
+    ): Number
 
     fun forEach(
-        callback: (Number, Number, Uint16Array) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Number, Number, Uint16Array) -> Unit,
+        thisArg?: Any
+    ): Unit
 
-    fun indexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
-    fun join(separator: UndefOr<String>): String;
-    fun lastIndexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
+    fun indexOf(searchElement: Number, fromIndex?: Number): Number
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: Number, fromIndex?: Number): Number
 
     fun map(
         callback: (Number, Number, Uint16Array) -> Number,
-        thisArg: UndefOr<Any>
-    ): Uint16Array;
+        thisArg?: Any
+    ): Uint16Array
 
     fun reduce(
         callback: (Number, Number, Number, Uint16Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, Number, Number, Uint16Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (Number, Number, Number, Uint16Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, Number, Number, Uint16Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
-    fun reverse(): Uint16Array;
-    fun set(array: ArrayLike<Number>, offset: UndefOr<Number>): Void;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): Uint16Array;
+    fun reverse(): Uint16Array
+    fun set(array: ArrayLike<Number>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): Uint16Array
 
     fun some(
         predicate: (Number, Number, Uint16Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
-    fun sort(compare: UndefOr<(Number, Number) -> Number>): Uint16Array;
-    fun subarray(begin: UndefOr<Number>, end: UndefOr<Number>): Uint16Array;
-    fun toLocaleString(): String;
-    fun toString(): String;
-    fun valueOf(): Uint16Array;
+    fun sort(compare?: (Number, Number) -> Number): Uint16Array
+    fun subarray(begin?: Number, end?: Number): Uint16Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): Uint16Array
 }
 
 
 @JsBuiltin("Int32Array")
-contract Int32Array {
-    val BYTES_PER_ELEMENT: Number;
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
-    val length: Number;
+external contract Int32Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
 
     fun copyWithin(
         target: Number,
         start: Number,
-        end: UndefOr<Number>
-    ): Int32Array;
+        end?: Number
+    ): Int32Array
 
     fun every(
         predicate: (Number, Number, Int32Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun fill(
         value: Number,
-        start: UndefOr<Number>,
-        end: UndefOr<Number>
-    ): Int32Array;
+        start?: Number,
+        end?: Number
+    ): Int32Array
 
     fun filter(
         predicate: (Number, Number, Int32Array) -> Any,
-        thisArg: UndefOr<Any>
-    ): Int32Array;
+        thisArg?: Any
+    ): Int32Array
 
     fun find(
         predicate: (Number, Number, Int32Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): UndefOr<Number>;
+        thisArg?: Any
+    ): Number | Undefined
 
     fun findIndex(
         predicate: (Number, Number, Int32Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): Number;
+        thisArg?: Any
+    ): Number
 
     fun forEach(
-        callback: (Number, Number, Int32Array) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Number, Number, Int32Array) -> Unit,
+        thisArg?: Any
+    ): Unit
 
-    fun indexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
-    fun join(separator: UndefOr<String>): String;
-    fun lastIndexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
+    fun indexOf(searchElement: Number, fromIndex?: Number): Number
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: Number, fromIndex?: Number): Number
 
     fun map(
         callback: (Number, Number, Int32Array) -> Number,
-        thisArg: UndefOr<Any>
-    ): Int32Array;
+        thisArg?: Any
+    ): Int32Array
 
     fun reduce(
         callback: (Number, Number, Number, Int32Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, Number, Number, Int32Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (Number, Number, Number, Int32Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, Number, Number, Int32Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
-    fun reverse(): Int32Array;
-    fun set(array: ArrayLike<Number>, offset: UndefOr<Number>): Void;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): Int32Array;
+    fun reverse(): Int32Array
+    fun set(array: ArrayLike<Number>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): Int32Array
 
     fun some(
         predicate: (Number, Number, Int32Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
-    fun sort(compare: UndefOr<(Number, Number) -> Number>): Int32Array;
-    fun subarray(begin: UndefOr<Number>, end: UndefOr<Number>): Int32Array;
-    fun toLocaleString(): String;
-    fun toString(): String;
-    fun valueOf(): Int32Array;
+    fun sort(compare?: (Number, Number) -> Number): Int32Array
+    fun subarray(begin?: Number, end?: Number): Int32Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): Int32Array
 }
 
 
 @JsBuiltin("Uint32Array")
-contract Uint32Array {
-    val BYTES_PER_ELEMENT: Number;
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
-    val length: Number;
+external contract Uint32Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
 
     fun copyWithin(
         target: Number,
         start: Number,
-        end: UndefOr<Number>
-    ): Uint32Array;
+        end?: Number
+    ): Uint32Array
 
     fun every(
         predicate: (Number, Number, Uint32Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun fill(
         value: Number,
-        start: UndefOr<Number>,
-        end: UndefOr<Number>
-    ): Uint32Array;
+        start?: Number,
+        end?: Number
+    ): Uint32Array
 
     fun filter(
         predicate: (Number, Number, Uint32Array) -> Any,
-        thisArg: UndefOr<Any>
-    ): Uint32Array;
+        thisArg?: Any
+    ): Uint32Array
 
     fun find(
         predicate: (Number, Number, Uint32Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): UndefOr<Number>;
+        thisArg?: Any
+    ): Number | Undefined
 
     fun findIndex(
         predicate: (Number, Number, Uint32Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): Number;
+        thisArg?: Any
+    ): Number
 
     fun forEach(
-        callback: (Number, Number, Uint32Array) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Number, Number, Uint32Array) -> Unit,
+        thisArg?: Any
+    ): Unit
 
-    fun indexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
-    fun join(separator: UndefOr<String>): String;
-    fun lastIndexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
+    fun indexOf(searchElement: Number, fromIndex?: Number): Number
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: Number, fromIndex?: Number): Number
 
     fun map(
         callback: (Number, Number, Uint32Array) -> Number,
-        thisArg: UndefOr<Any>
-    ): Uint32Array;
+        thisArg?: Any
+    ): Uint32Array
 
     fun reduce(
         callback: (Number, Number, Number, Uint32Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, Number, Number, Uint32Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (Number, Number, Number, Uint32Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, Number, Number, Uint32Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
-    fun reverse(): Uint32Array;
-    fun set(array: ArrayLike<Number>, offset: UndefOr<Number>): Void;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): Uint32Array;
+    fun reverse(): Uint32Array
+    fun set(array: ArrayLike<Number>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): Uint32Array
 
     fun some(
         predicate: (Number, Number, Uint32Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
-    fun sort(compare: UndefOr<(Number, Number) -> Number>): Uint32Array;
-    fun subarray(begin: UndefOr<Number>, end: UndefOr<Number>): Uint32Array;
-    fun toLocaleString(): String;
-    fun toString(): String;
-    fun valueOf(): Uint32Array;
+    fun sort(compare?: (Number, Number) -> Number): Uint32Array
+    fun subarray(begin?: Number, end?: Number): Uint32Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): Uint32Array
 }
 
 
 @JsBuiltin("Float32Array")
-contract Float32Array {
-    val BYTES_PER_ELEMENT: Number;
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
-    val length: Number;
+external contract Float32Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
 
     fun copyWithin(
         target: Number,
         start: Number,
-        end: UndefOr<Number>
-    ): Float32Array;
+        end?: Number
+    ): Float32Array
 
     fun every(
         predicate: (Number, Number, Float32Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun fill(
         value: Number,
-        start: UndefOr<Number>,
-        end: UndefOr<Number>
-    ): Float32Array;
+        start?: Number,
+        end?: Number
+    ): Float32Array
 
     fun filter(
         predicate: (Number, Number, Float32Array) -> Any,
-        thisArg: UndefOr<Any>
-    ): Float32Array;
+        thisArg?: Any
+    ): Float32Array
 
     fun find(
         predicate: (Number, Number, Float32Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): UndefOr<Number>;
+        thisArg?: Any
+    ): Number | Undefined
 
     fun findIndex(
         predicate: (Number, Number, Float32Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): Number;
+        thisArg?: Any
+    ): Number
 
     fun forEach(
-        callback: (Number, Number, Float32Array) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Number, Number, Float32Array) -> Unit,
+        thisArg?: Any
+    ): Unit
 
-    fun indexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
-    fun join(separator: UndefOr<String>): String;
-    fun lastIndexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
+    fun indexOf(searchElement: Number, fromIndex?: Number): Number
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: Number, fromIndex?: Number): Number
 
     fun map(
         callback: (Number, Number, Float32Array) -> Number,
-        thisArg: UndefOr<Any>
-    ): Float32Array;
+        thisArg?: Any
+    ): Float32Array
 
     fun reduce(
         callback: (Number, Number, Number, Float32Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, Number, Number, Float32Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (Number, Number, Number, Float32Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, Number, Number, Float32Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
-    fun reverse(): Float32Array;
-    fun set(array: ArrayLike<Number>, offset: UndefOr<Number>): Void;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): Float32Array;
+    fun reverse(): Float32Array
+    fun set(array: ArrayLike<Number>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): Float32Array
 
     fun some(
         predicate: (Number, Number, Float32Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
-    fun sort(compare: UndefOr<(Number, Number) -> Number>): Float32Array;
-    fun subarray(begin: UndefOr<Number>, end: UndefOr<Number>): Float32Array;
-    fun toLocaleString(): String;
-    fun toString(): String;
-    fun valueOf(): Float32Array;
+    fun sort(compare?: (Number, Number) -> Number): Float32Array
+    fun subarray(begin?: Number, end?: Number): Float32Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): Float32Array
 }
 
 
 @JsBuiltin("Float64Array")
-contract Float64Array {
-    val BYTES_PER_ELEMENT: Number;
-    val buffer: ArrayBuffer;
-    val byteLength: Number;
-    val byteOffset: Number;
-    val length: Number;
+external contract Float64Array {
+    const BYTES_PER_ELEMENT: Number
+    const buffer: ArrayBuffer
+    const byteLength: Number
+    const byteOffset: Number
+    const length: Number
 
     fun copyWithin(
         target: Number,
         start: Number,
-        end: UndefOr<Number>
-    ): Float64Array;
+        end?: Number
+    ): Float64Array
 
     fun every(
         predicate: (Number, Number, Float64Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun fill(
         value: Number,
-        start: UndefOr<Number>,
-        end: UndefOr<Number>
-    ): Float64Array;
+        start?: Number,
+        end?: Number
+    ): Float64Array
 
     fun filter(
         predicate: (Number, Number, Float64Array) -> Any,
-        thisArg: UndefOr<Any>
-    ): Float64Array;
+        thisArg?: Any
+    ): Float64Array
 
     fun find(
         predicate: (Number, Number, Float64Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): UndefOr<Number>;
+        thisArg?: Any
+    ): Number | Undefined
 
     fun findIndex(
         predicate: (Number, Number, Float64Array) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): Number;
+        thisArg?: Any
+    ): Number
 
     fun forEach(
-        callback: (Number, Number, Float64Array) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (Number, Number, Float64Array) -> Unit,
+        thisArg?: Any
+    ): Unit
 
-    fun indexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
-    fun join(separator: UndefOr<String>): String;
-    fun lastIndexOf(searchElement: Number, fromIndex: UndefOr<Number>): Number;
+    fun indexOf(searchElement: Number, fromIndex?: Number): Number
+    fun join(separator?: String): String
+    fun lastIndexOf(searchElement: Number, fromIndex?: Number): Number
 
     fun map(
         callback: (Number, Number, Float64Array) -> Number,
-        thisArg: UndefOr<Any>
-    ): Float64Array;
+        thisArg?: Any
+    ): Float64Array
 
     fun reduce(
         callback: (Number, Number, Number, Float64Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, Number, Number, Float64Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (Number, Number, Number, Float64Array) -> Number,
-        initialValue: UndefOr<Number>
-    ): Number;
+        initialValue?: Number
+    ): Number
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, Number, Number, Float64Array) -> U,
         initialValue: U
-    ): U;
+    ): U
 
-    fun reverse(): Float64Array;
-    fun set(array: ArrayLike<Number>, offset: UndefOr<Number>): Void;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): Float64Array;
+    fun reverse(): Float64Array
+    fun set(array: ArrayLike<Number>, offset?: Number): Unit
+    fun slice(start?: Number, end?: Number): Float64Array
 
     fun some(
         predicate: (Number, Number, Float64Array) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
-    fun sort(compare: UndefOr<(Number, Number) -> Number>): Float64Array;
-    fun subarray(begin: UndefOr<Number>, end: UndefOr<Number>): Float64Array;
-    fun toLocaleString(): String;
-    fun toString(): String;
-    fun valueOf(): Float64Array;
+    fun sort(compare?: (Number, Number) -> Number): Float64Array
+    fun subarray(begin?: Number, end?: Number): Float64Array
+    fun toLocaleString(): String
+    fun toString(): String
+    fun valueOf(): Float64Array
 }
 
 
-contract ArrayBufferView {
-    var buffer: ArrayBuffer;
-    var byteLength: Number;
-    var byteOffset: Number;
+external contract ArrayBufferView {
+    let buffer: ArrayBuffer
+    let byteLength: Number
+    let byteOffset: Number
 }
 
 
-contract ArrayLike<T> {
-    val length: Number;
+external contract ArrayLike<T> {
+    const length: Number
 }
 
 
-contract ConcatArray<T> {
-    val length: Number;
+external contract ConcatArray<T> {
+    const length: Number
 
-    fun join(separator: UndefOr<String>): String;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): [T];
+    fun join(separator?: String): String
+    fun slice(start?: Number, end?: Number): [T]
 }
 
 
-contract ReadonlyArray<T> {
-    val length: Number;
+external contract ReadonlyArray<out T> {
+    const length: Number
 
-    fun toString(): String;
-    fun toLocaleString(): String;
+    fun toString(): String
+    fun toLocaleString(): String
 
-    fun concat(items: ConcatArray<T>...): [T];
+    fun concat(items: ConcatArray<T>...): [T]
 
     @JsName("concat")
-    fun concatValues(values: T...): [T];
+    fun concatValues(values: T...): [T]
 
-    fun join(separator: UndefOr<String>): String;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): [T];
-    fun indexOf(searchElement: T, fromIndex: UndefOr<Number>): Number;
-    fun lastIndexOf(searchElement: T, fromIndex: UndefOr<Number>): Number;
+    fun join(separator?: String): String
+    fun slice(start?: Number, end?: Number): [T]
+    fun indexOf(searchElement: T, fromIndex?: Number): Number
+    fun lastIndexOf(searchElement: T, fromIndex?: Number): Number
 
     fun every(
         predicate: (T, Number, [T]) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun some(
         predicate: (T, Number, [T]) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun forEach(
-        callback: (T, Number, [T]) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (T, Number, [T]) -> Unit,
+        thisArg?: Any
+    ): Unit
 
     fun <U> map(
         callback: (T, Number, [T]) -> U,
-        thisArg: UndefOr<Any>
-    ): [U];
+        thisArg?: Any
+    ): [U]
 
     fun filter(
         predicate: (T, Number, [T]) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): [T];
+        thisArg?: Any
+    ): [T]
 
     @JsName("filter")
     fun <S: T> filterNarrowed(
         predicate: (T, Number, [T]) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): [S];
+        thisArg?: Any
+    ): [S]
 
     fun reduce(
         callback: (T, T, Number, [T]) -> T,
-        initialValue: UndefOr<T>
-    ): T;
+        initialValue?: T
+    ): T
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, T, Number, [T]) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (T, T, Number, [T]) -> T,
-        initialValue: UndefOr<T>
-    ): T;
+        initialValue?: T
+    ): T
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, T, Number, [T]) -> U,
         initialValue: U
-    ): U;
+    ): U
 }
 
 
 @JsBuiltin("Array")
-contract Array<T> {
+external contract Array<T> : ReadonlyArray<T> {
 
-    var length: Number;
+    let length: Number
 
-    fun toString(): String;
-    fun toLocaleString(): String;
-    fun pop(): UndefOr<T>;
-    fun push(items: T...): Number;
+    fun toString(): String
+    fun toLocaleString(): String
+    fun pop(): T | Undefined
+    fun push(items: T...): Number
 
-    fun concat(items: ConcatArray<T>...): [T];
+    fun concat(items: ConcatArray<T>...): [T]
 
     @JsName("concat")
-    fun concatValues(values: T...): [T];
+    fun concatValues(values: T...): [T]
 
-    fun join(separator: UndefOr<String>): String;
-    fun reverse(): [T];
-    fun shift(): UndefOr<T>;
-    fun slice(start: UndefOr<Number>, end: UndefOr<Number>): [T];
-    fun sort(compare: UndefOr<(T, T) -> Number>): [T];
-    fun splice(start: Number, deleteCount: UndefOr<Number>, items: T...): [T];
-    fun unshift(items: T...): Number;
-    fun indexOf(searchElement: T, fromIndex: UndefOr<Number>): Number;
-    fun lastIndexOf(searchElement: T, fromIndex: UndefOr<Number>): Number;
+    fun join(separator?: String): String
+    fun reverse(): [T]
+    fun shift(): T | Undefined
+    fun slice(start?: Number, end?: Number): [T]
+    fun sort(compare?: (T, T) -> Number): [T]
+    fun splice(start: Number, deleteCount?: Number, items: T...): [T]
+    fun unshift(items: T...): Number
+    fun indexOf(searchElement: T, fromIndex?: Number): Number
+    fun lastIndexOf(searchElement: T, fromIndex?: Number): Number
 
     fun every(
         predicate: (T, Number, [T]) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun some(
         predicate: (T, Number, [T]) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): Boolean;
+        thisArg?: Any
+    ): Boolean
 
     fun forEach(
-        callback: (T, Number, [T]) -> Void,
-        thisArg: UndefOr<Any>
-    ): Void;
+        callback: (T, Number, [T]) -> Unit,
+        thisArg?: Any
+    ): Unit
 
     fun <U> map(
         callback: (T, Number, [T]) -> U,
-        thisArg: UndefOr<Any>
-    ): [U];
+        thisArg?: Any
+    ): [U]
 
     fun filter(
         predicate: (T, Number, [T]) -> Unknown,
-        thisArg: UndefOr<Any>
-    ): [T];
+        thisArg?: Any
+    ): [T]
 
     @JsName("filter")
     fun <S: T> filterNarrowed(
         predicate: (T, Number, [T]) -> Boolean,
-        thisArg: UndefOr<Any>
-    ): [S];
+        thisArg?: Any
+    ): [S]
 
     fun reduce(
         callback: (T, T, Number, [T]) -> T,
-        initialValue: UndefOr<T>
-    ): T;
+        initialValue?: T
+    ): T
 
     @JsName("reduce")
     fun <U> reduceWith(
         callback: (U, T, Number, [T]) -> U,
         initialValue: U
-    ): U;
+    ): U
 
     fun reduceRight(
         callback: (T, T, Number, [T]) -> T,
-        initialValue: UndefOr<T>
-    ): T;
+        initialValue?: T
+    ): T
 
     @JsName("reduceRight")
     fun <U> reduceRightWith(
         callback: (U, T, Number, [T]) -> U,
         initialValue: U
-    ): U;
+    ): U
 }
 
 
-contract PromiseLike<T> {
+external contract PromiseLike<T> {
 
     fun <R> then(
-        onFulfilled: Nullish<(T) -> R>,
-        onRejected: Nullish<(Any) -> R>
-    ): PromiseLike<R>;
+        onFulfilled?: ((T) -> R) | Null,
+        onRejected?: ((Any) -> R) | Null
+    ): PromiseLike<R>
 
     @JsName("then")
     fun <R> thenWithFulfilledPromise(
-        onFulfilled: Nullish<(T) -> PromiseLike<R>>,
-        onRejected: Nullish<(Any) -> R>
-    ): PromiseLike<R>;
+        onFulfilled?: ((T) -> PromiseLike<R>) | Null,
+        onRejected?: ((Any) -> R) | Null
+    ): PromiseLike<R>
 
     @JsName("then")
     fun <R> thenWithRejectedPromise(
-        onFulfilled: Nullish<(T) -> R>,
-        onRejected: Nullish<(Any) -> PromiseLike<R>>
-    ): PromiseLike<R>;
+        onFulfilled?: ((T) -> R) | Null,
+        onRejected?: ((Any) -> PromiseLike<R>) | Null
+    ): PromiseLike<R>
 
     @JsName("then")
     fun <R> thenWithPromises(
-        onFulfilled: Nullish<(T) -> PromiseLike<R>>,
-        onRejected: Nullish<(Any) -> PromiseLike<R>>
-    ): PromiseLike<R>;
+        onFulfilled?: ((T) -> PromiseLike<R>) | Null,
+        onRejected?: ((Any) -> PromiseLike<R>) | Null
+    ): PromiseLike<R>
 }
 
 
 @JsBuiltin("Promise")
-contract Promise<T> {
+external contract Promise<T, E = Nothing> {
     fun <R> then(
-        onFulfilled: Nullish<(T) -> R>,
-        onRejected: Nullish<(Any) -> R>
-    ): Promise<R>;
+        onFulfilled?: ((T) -> R) | Null,
+        onRejected?: ((Any) -> R) | Null
+    ): Promise<R, E>
 
     @JsName("then")
     fun <R> thenWithFulfilledPromise(
-        onFulfilled: Nullish<(T) -> PromiseLike<R>>,
-        onRejected: Nullish<(Any) -> R>
-    ): Promise<R>;
+        onFulfilled?: ((T) -> PromiseLike<R>) | Null,
+        onRejected?: ((Any) -> R) | Null
+    ): Promise<R, E>
 
     @JsName("then")
     fun <R> thenWithRejectedPromise(
-        onFulfilled: Nullish<(T) -> R>,
-        onRejected: Nullish<(Any) -> PromiseLike<R>>
-    ): Promise<R>;
+        onFulfilled?: ((T) -> R) | Null,
+        onRejected?: ((Any) -> PromiseLike<R>) | Null
+    ): Promise<R, E>
 
     @JsName("then")
     fun <R> thenWithPromises(
-        onFulfilled: Nullish<(T) -> PromiseLike<R>>,
-        onRejected: Nullish<(Any) -> PromiseLike<R>>
-    ): Promise<R>;
+        onFulfilled?: ((T) -> PromiseLike<R>) | Null,
+        onRejected?: ((Any) -> PromiseLike<R>) | Null
+    ): Promise<R, E>
 
     fun catch(
-        onRejected: Nullish<(Any) -> T>
-    ): Promise<T>;
+        onRejected?: ((Any) -> T) | Null
+    ): Promise<T, E>
 
     @JsName("catch")
     fun catchWithPromise(
-        onRejected: Nullish<(Any) -> PromiseLike<T>>
-    ): Promise<T>;
+        onRejected?: ((Any) -> PromiseLike<T>) | Null
+    ): Promise<T, E>
 }
 
 
 @JsBuiltin("RangeError")
-contract RangeError: Error {
+external contract RangeError : Error {
 }
 
 
 @JsBuiltin("String")
 @JsConstructor
-external fun newString(value: UndefOr<Any>): String
+external fun newString(value?: Any): String
 
 @JsBuiltin("Boolean")
 @JsConstructor
-external fun newBoolean(value: UndefOr<Any>): Boolean
+external fun newBoolean(value?: Any): Boolean
 
 @JsBuiltin("Number")
 @JsConstructor
-external fun newNumber(value: UndefOr<Any>): Number
+external fun newNumber(value?: Any): Number
 
 @JsBuiltin("Date")
 @JsConstructor
@@ -1748,11 +1750,11 @@ external fun newDateFromString(value: String): Date
 external fun newDateFromParts(
     year: Number,
     monthIndex: Number,
-    date: UndefOr<Number>,
-    hours: UndefOr<Number>,
-    minutes: UndefOr<Number>,
-    seconds: UndefOr<Number>,
-    ms: UndefOr<Number>
+    date?: Number,
+    hours?: Number,
+    minutes?: Number,
+    seconds?: Number,
+    ms?: Number
 ): Date
 
 @JsBuiltin("RegExp")
@@ -1763,20 +1765,20 @@ external fun newRegExp(pattern: RegExp): RegExp
 @JsConstructor
 external fun newRegExpFromString(
     pattern: String,
-    flags: UndefOr<String>
+    flags?: String
 ): RegExp
 
 @JsBuiltin("Error")
 @JsConstructor
-external fun newError(message: UndefOr<String>): Error
+external fun newError(message?: String): Error
 
 @JsBuiltin("RangeError")
 @JsConstructor
-external fun newRangeError(message: UndefOr<String>): RangeError
+external fun newRangeError(message?: String): RangeError
 
 @JsBuiltin("Array")
 @JsConstructor
-external fun newArray(arrayLength: UndefOr<Number>): [Any]
+external fun newArray(arrayLength?: Number): [Any]
 
 @JsBuiltin("Array")
 @JsConstructor
@@ -1789,13 +1791,13 @@ external fun <T> newArrayFromItems(items: T...): [T]
 @JsBuiltin("Promise")
 @JsConstructor
 external fun <T> newPromise(
-    executor: ((T) -> Void, (UndefOr<Any>) -> Void) -> Void
+    executor: ((T) -> Unit, (Any | Undefined) -> Unit) -> Unit
 ): Promise<T>
 
 @JsBuiltin("Promise")
 @JsConstructor
 external fun <T> newPromiseWithPromise(
-    executor: ((PromiseLike<T>) -> Void, (UndefOr<Any>) -> Void) -> Void
+    executor: ((PromiseLike<T>) -> Unit, (Any | Undefined) -> Unit) -> Unit
 ): Promise<T>
 
 @JsBuiltin("ArrayBuffer")
@@ -1806,8 +1808,8 @@ external fun newArrayBuffer(byteLength: Number): ArrayBuffer
 @JsConstructor
 external fun newDataView(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    byteLength: UndefOr<Number>
+    byteOffset?: Number,
+    byteLength?: Number
 ): DataView
 
 @JsBuiltin("Int8Array")
@@ -1822,8 +1824,8 @@ external fun newInt8ArrayFromArray(array: ArrayLike<Number>): Int8Array
 @JsConstructor
 external fun newInt8ArrayFromBuffer(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    length: UndefOr<Number>
+    byteOffset?: Number,
+    length?: Number
 ): Int8Array
 
 @JsBuiltin("Uint8Array")
@@ -1838,8 +1840,8 @@ external fun newUint8ArrayFromArray(array: ArrayLike<Number>): Uint8Array
 @JsConstructor
 external fun newUint8ArrayFromBuffer(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    length: UndefOr<Number>
+    byteOffset?: Number,
+    length?: Number
 ): Uint8Array
 
 @JsBuiltin("Uint8ClampedArray")
@@ -1854,8 +1856,8 @@ external fun newUint8ClampedArrayFromArray(array: ArrayLike<Number>): Uint8Clamp
 @JsConstructor
 external fun newUint8ClampedArrayFromBuffer(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    length: UndefOr<Number>
+    byteOffset?: Number,
+    length?: Number
 ): Uint8ClampedArray
 
 @JsBuiltin("Int16Array")
@@ -1870,8 +1872,8 @@ external fun newInt16ArrayFromArray(array: ArrayLike<Number>): Int16Array
 @JsConstructor
 external fun newInt16ArrayFromBuffer(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    length: UndefOr<Number>
+    byteOffset?: Number,
+    length?: Number
 ): Int16Array
 
 @JsBuiltin("Uint16Array")
@@ -1886,8 +1888,8 @@ external fun newUint16ArrayFromArray(array: ArrayLike<Number>): Uint16Array
 @JsConstructor
 external fun newUint16ArrayFromBuffer(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    length: UndefOr<Number>
+    byteOffset?: Number,
+    length?: Number
 ): Uint16Array
 
 @JsBuiltin("Int32Array")
@@ -1902,8 +1904,8 @@ external fun newInt32ArrayFromArray(array: ArrayLike<Number>): Int32Array
 @JsConstructor
 external fun newInt32ArrayFromBuffer(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    length: UndefOr<Number>
+    byteOffset?: Number,
+    length?: Number
 ): Int32Array
 
 @JsBuiltin("Uint32Array")
@@ -1918,8 +1920,8 @@ external fun newUint32ArrayFromArray(array: ArrayLike<Number>): Uint32Array
 @JsConstructor
 external fun newUint32ArrayFromBuffer(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    length: UndefOr<Number>
+    byteOffset?: Number,
+    length?: Number
 ): Uint32Array
 
 @JsBuiltin("Float32Array")
@@ -1934,8 +1936,8 @@ external fun newFloat32ArrayFromArray(array: ArrayLike<Number>): Float32Array
 @JsConstructor
 external fun newFloat32ArrayFromBuffer(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    length: UndefOr<Number>
+    byteOffset?: Number,
+    length?: Number
 ): Float32Array
 
 @JsBuiltin("Float64Array")
@@ -1950,6 +1952,6 @@ external fun newFloat64ArrayFromArray(array: ArrayLike<Number>): Float64Array
 @JsConstructor
 external fun newFloat64ArrayFromBuffer(
     buffer: ArrayBuffer,
-    byteOffset: UndefOr<Number>,
-    length: UndefOr<Number>
+    byteOffset?: Number,
+    length?: Number
 ): Float64Array
