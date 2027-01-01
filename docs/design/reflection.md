@@ -1,6 +1,6 @@
 # Reflection и `metadataOf`
 
-> **Статус в компиляторе:** реализовано. `metadataOf`, дескрипторы типов, контрактов, расширений, полей и методов, а также типизированные `get<M>`, `all<M>` и `has<M>` поддерживаются.
+> **Статус в компиляторе:** частично реализовано под прежней моделью. `metadataOf`, дескрипторы типов, контрактов, полей и методов, а также типизированные `get<M>`, `all<M>` и `has<M>` поддерживаются. Текущий компилятор также сохраняет дескрипторы расширений (`ExtensionInfo`, `TypeInfo.extensions`), которые убраны из целевого дизайна. Слияние методов `impl` в дескриптор типа в компилятор ещё не перенесено.
 
 ## Описание
 
@@ -9,16 +9,20 @@
 1. `metadataOf(Type)` — `TypeInfo`;
 2. `metadataOf(Contract)` — `ContractInfo` без runtime-класса контракта;
 3. `metadataOf(GenericType)` — дескриптор объявления без аргументов;
-4. `TypeInfo.fields`, `TypeInfo.extensions`, `TypeInfo.field(name)`;
+4. `TypeInfo.fields`, `TypeInfo.methods`, `TypeInfo.field(name)`, `TypeInfo.method(name)`;
 5. `ContractInfo.methods`, `ContractInfo.method(name)`;
-6. `ExtensionInfo.methods`, `ExtensionInfo.method(name)`;
-7. `FieldInfo.name` и `MethodInfo.name`;
-8. `get<M>(): M | Null` на дескрипторе объявления или члена;
-9. `all<M>(): Array<M>`;
-10. `has<M>(): Boolean`;
-11. `null` при неизвестном имени члена и ошибка для compile-time схемы.
+6. `FieldInfo.name` и `MethodInfo.name`;
+7. `get<M>(): M | Null` на дескрипторе объявления или члена;
+8. `all<M>(): Array<M>`;
+9. `has<M>(): Boolean`;
+10. `null` при неизвестном имени члена и ошибка для compile-time схемы.
 
-Metadata не наследуются и не объединяются между контрактом и реализацией. `metadataOf(Box<Number>)` запрещён, поскольку generic-аргументы стираются.
+Правила дескрипторов:
+
+- Методы, написанные в блоках `impl` класса, входят в `TypeInfo.methods` этого класса вместе с методами его тела `class` — поскольку при транспиляции все они вливаются в одно JS-описание класса. Отдельных дескрипторов реализаций контрактов и расширений (`ExtensionInfo`) в языке нет.
+- `TypeInfo` описывает итоговый класс; при этом различить в reflection, был ли метод объявлен в теле `class` или в `impl`, нельзя. `ContractInfo` описывает сигнатуры контракта (не реализации).
+- Metadata не наследуются и не объединяются между контрактом и реализацией: metadata на сигнатуре в `contract` видна только через `ContractInfo.method(...)`, а metadata на методе в `impl` — через `TypeInfo.method(...)` соответствующего класса.
+- `metadataOf(Box<Number>)` запрещён, поскольку generic-аргументы стираются; дескриптор содержит только запрошенные runtime-значения.
 
 ## Примеры
 
@@ -30,20 +34,20 @@ const contractInfo: ContractInfo = metadataOf(Named)
 const declaration: TypeInfo = metadataOf(Box)
 ```
 
-Формы 4–7:
+Формы 4–6:
 
 ```lynx
 const fields = typeInfo.fields
-const extensions = typeInfo.extensions
+const methods = typeInfo.methods
 const host = typeInfo.field("host")
-const methods = contractInfo.methods
-const method = contractInfo.method("describe")
-const extensionMethod = extensions[0]?.method("display")
+const describeMethod = typeInfo.method("describe")
+const contractMethods = contractInfo.methods
+const contractMethod = contractInfo.method("describe")
 const fieldName = host?.name
-const methodName = method?.name
+const methodName = describeMethod?.name
 ```
 
-Формы 8–11:
+Формы 7–10:
 
 ```lynx
 const route = typeInfo.get<Route>()
@@ -85,47 +89,47 @@ const declaration = metadataOf(Box)
 const declaration = Box$info;
 ```
 
-Форма 4 использует массивы и метод `field`:
+Форма 4 использует массивы и методы `field`/`method` дескриптора типа. Методы из `impl` уже находятся в `methods` дескриптора вместе с методами тела класса:
 
 ```lynx
 const fields = typeInfo.fields
-const extensions = typeInfo.extensions
+const methods = typeInfo.methods
 const host = typeInfo.field("host")
+const describeMethod = typeInfo.method("describe")
 ```
 
 ```js
 const fields = typeInfo.fields;
-const extensions = typeInfo.extensions;
+const methods = typeInfo.methods;
 const host = typeInfo.field("host");
+const describeMethod = typeInfo.method("describe");
 ```
 
-Формы 5–6 используют `methods` и `method` дескриптора:
+Форма 5 использует `methods` и `method` дескриптора контракта (только сигнатуры контракта, без методов `impl`):
 
 ```lynx
-const methods = contractInfo.methods
-const method = contractInfo.method("describe")
-const extensionMethod = extensions[0]?.method("display")
+const contractMethods = contractInfo.methods
+const contractMethod = contractInfo.method("describe")
 ```
 
 ```js
-const methods = contractInfo.methods;
-const method = contractInfo.method("describe");
-const extensionMethod = extensions[0]?.method("display");
+const contractMethods = contractInfo.methods;
+const contractMethod = contractInfo.method("describe");
 ```
 
-Форма 7 читает обычное свойство `name`:
+Форма 6 читает обычное свойство `name`:
 
 ```lynx
 const fieldName = host?.name
-const methodName = method?.name
+const methodName = describeMethod?.name
 ```
 
 ```js
 const fieldName = host?.name;
-const methodName = method?.name;
+const methodName = describeMethod?.name;
 ```
 
-Форма 8 преобразует generic-аргумент в идентичность схемы:
+Форма 7 преобразует generic-аргумент в идентичность схемы:
 
 ```lynx
 const route = typeInfo.get<Route>()
@@ -135,7 +139,7 @@ const route = typeInfo.get<Route>()
 const route = typeInfo.get(Route);
 ```
 
-Форма 9 вызывает `all` с той же схемой:
+Форма 8 вызывает `all` с той же схемой:
 
 ```lynx
 const routes = typeInfo.all<Route>()
@@ -145,7 +149,7 @@ const routes = typeInfo.all<Route>()
 const routes = typeInfo.all(Route);
 ```
 
-Форма 10 вызывает `has`:
+Форма 9 вызывает `has`:
 
 ```lynx
 const present = host?.has<Route>() ?? false
@@ -155,7 +159,7 @@ const present = host?.has<Route>() ?? false
 const present = host?.has(Route) ?? false;
 ```
 
-Форма 11 возвращает непосредственный `null` для неизвестного члена; compile-time схема не попадает в JS:
+Форма 10 возвращает непосредственный `null` для неизвестного члена; compile-time схема не попадает в JS:
 
 ```lynx
 const missing = typeInfo.field("unknown")
@@ -165,16 +169,15 @@ const missing = typeInfo.field("unknown")
 const missing = typeInfo.field("unknown"); // null
 ```
 
-Схематичный дескриптор содержит только запрошенные runtime-значения:
+Схематичный дескриптор содержит только запрошенные runtime-значения (методы из тела класса и `impl` объединены в общем списке `methods`):
 
 ```js
-const Config$info = $descriptor(
-  "Config",
-  [{name: "host", metadata: [[Route, {path: "/host"}]]}],
-  [],
-  [],
-  [[Route, {path: "/config"}]],
-);
+const Config$info = $descriptor({
+  name: "Config",
+  fields: [{name: "host", metadata: [[Route, {path: "/host"}]]}],
+  methods: [{name: "describe", metadata: []}],
+  metadata: [[Route, {path: "/config"}]],
+});
 ```
 
 ## Плюсы и минусы дизайна
@@ -183,10 +186,11 @@ const Config$info = $descriptor(
 
 - Типизированные запросы сохраняют тип результата.
 - Сохраняются только запрошенные runtime-данные.
-- Reflection контракта не требует JS-класса.
+- Reflection контракта не требует JS-класса, а reflection класса видит единый итоговый набор методов.
 
 ### Минусы
 
 - Дескрипторы увеличивают код и сохраняют имена членов.
 - Generic-инстанциации недоступны после стирания.
-- Metadata не наследуются автоматически.
+- По `TypeInfo` нельзя отличить метод из тела класса от метода, вшитого из `impl`, или узнать, какому контракту он реализует.
+- Metadata не наследуются между сигнатурой контракта и методом реализации.

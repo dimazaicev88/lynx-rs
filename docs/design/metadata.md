@@ -1,6 +1,6 @@
 # Metadata и аннотации
 
-> **Статус в компиляторе:** реализовано. Типизированные `metadata`, проверка targets и аргументов, compile-time обработчик `@Env`, `runtime metadata` и стирание обычных аннотаций поддерживаются.
+> **Статус в компиляторе:** частично реализовано под прежней моделью. Типизированные `metadata`, проверка targets и аргументов, compile-time обработчик `@Env`, `runtime metadata` и стирание обычных аннотаций поддерживаются, но текущий компилятор использует прежние targets `ExtendType`/`ExtendTypeMethod` вместо целевых `Impl`/`ImplMethod`.
 
 ## Описание
 
@@ -10,13 +10,13 @@
 2. `runtime metadata Name targets[...] { ... }` — схема с reflection;
 3. обязательный параметр и параметр с default;
 4. применение `@Name`, `@Name(value)` и `@Name(name = value)`;
-5. targets `Type`, `TypeField`, `ExtendType`, `Contract`, `ContractMethod`, `ExtendTypeMethod`, `Method`, `Initializer`, `Parameter`;
+5. targets `Type`, `TypeField`, `Impl`, `ImplMethod`, `Contract`, `ContractMethod`, `Method`, `Initializer`, `Parameter`;
 6. константные `String`, `Number`, `Boolean`, `null` и массивы констант;
 7. `@Env` на `String`, `Number`, `Boolean` и nullable-полях;
 8. default поля и `required = false` при наличии default;
 9. генерируемый `static fun fromEnv()` и варианты `EnvError`.
 
-Аргументы проверяются и нормализуются при компиляции. Повтор одной схемы по умолчанию запрещён. Обычная схема полностью стирается; runtime-значения сохраняются только при reflection-запросах.
+Аргументы проверяются и нормализуются при компиляции. Повтор одной схемы по умолчанию запрещён. Обычная схема полностью стирается; runtime-значения сохраняются только при reflection-запросах. Targets `ExtendType` и `ExtendTypeMethod` убраны вместе с `extend type` и расширениями: вместо них используются `Impl` (блок `impl` целиком) и `ImplMethod` (метод внутри блока `impl`), а `Method` относится только к методу тела `class`. После вшивания метода `impl` в JS-класс его metadata сохраняются за этим методом класса и не смешиваются с metadata одноимённой сигнатуры контракта.
 
 ## Примеры
 
@@ -42,13 +42,15 @@ runtime metadata Route targets[Type, TypeField] {
 Остальные targets применяются к соответствующим объявлениям:
 
 ```lynx
-metadata Inject targets[ExtendType, Contract, ContractMethod, ExtendTypeMethod, Initializer, Parameter] {}
+metadata Inject targets[Impl, ImplMethod, Contract, ContractMethod, Initializer, Parameter] {}
 @Inject
 contract Service {}
 class App {
   @Inject
   init(@Inject service: Service) {}
 }
+@Inject
+impl Service for App {}
 ```
 
 Формы 7–9:
