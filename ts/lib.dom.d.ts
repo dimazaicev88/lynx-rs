@@ -211,25 +211,6 @@ interface ChannelSplitterOptions extends AudioNodeOptions {
     numberOfOutputs?: number;
 }
 
-interface ClientQueryOptions {
-    includeUncontrolled?: boolean;
-    type?: ClientTypes;
-}
-
-interface ClipboardEventInit extends EventInit {
-    clipboardData?: DataTransfer | null;
-}
-
-interface ClipboardItemOptions {
-    presentationStyle?: PresentationStyle;
-}
-
-interface CloseEventInit extends EventInit {
-    code?: number;
-    reason?: string;
-    wasClean?: boolean;
-}
-
 interface CompositionEventInit extends UIEventInit {
     data?: string;
 }
@@ -378,21 +359,9 @@ interface DeviceMotionEventRotationRateInit {
     gamma?: number | null;
 }
 
-interface DeviceOrientationEventInit extends EventInit {
-    absolute?: boolean;
-    alpha?: number | null;
-    beta?: number | null;
-    gamma?: number | null;
-}
-
 interface DisplayMediaStreamOptions {
     audio?: boolean | MediaTrackConstraints;
     video?: boolean | MediaTrackConstraints;
-}
-
-interface DoubleRange {
-    max?: number;
-    min?: number;
 }
 
 interface DragEventInit extends MouseEventInit {
@@ -437,10 +406,6 @@ interface EffectTiming {
     iterationStart?: number;
     iterations?: number;
     playbackRate?: number;
-}
-
-interface ElementDefinitionOptions {
-    extends?: string;
 }
 
 interface EncodedVideoChunkInit {
@@ -562,10 +527,6 @@ interface GamepadEventInit extends EventInit {
     gamepad: Gamepad;
 }
 
-interface GetAnimationsOptions {
-    subtree?: boolean;
-}
-
 interface GetNotificationOptions {
     tag?: string;
 }
@@ -629,10 +590,6 @@ interface IIRFilterOptions extends AudioNodeOptions {
     feedforward: number[];
 }
 
-interface IdleRequestOptions {
-    timeout?: number;
-}
-
 interface ImageBitmapOptions {
     colorSpaceConversion?: ColorSpaceConversion;
     imageOrientation?: ImageOrientation;
@@ -675,12 +632,6 @@ interface IntersectionObserverEntryInit {
     rootBounds: DOMRectInit | null;
     target: Element;
     time: DOMHighResTimeStamp;
-}
-
-interface IntersectionObserverInit {
-    root?: Element | Document | null;
-    rootMargin?: string;
-    threshold?: number | number[];
 }
 
 interface JsonWebKey {

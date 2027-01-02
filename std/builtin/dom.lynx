@@ -844,6 +844,64 @@ external record StaticRangeInit {
     let startOffset: Number
 }
 
+external record ClientQueryOptions {
+    let includeUncontrolled?: Boolean
+    let type?: String
+}
+
+external record ClipboardEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let clipboardData?: DataTransfer | Null
+}
+
+external record ClipboardItemOptions {
+    let presentationStyle?: String
+}
+
+external record CloseEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let code?: Number
+    let reason?: String
+    let wasClean?: Boolean
+}
+
+external record DeviceOrientationEventInit {
+    let bubbles?: Boolean
+    let cancelable?: Boolean
+    let composed?: Boolean
+    let absolute?: Boolean
+    let alpha?: Number | Null
+    let beta?: Number | Null
+    let gamma?: Number | Null
+}
+
+external record DoubleRange {
+    let max?: Number
+    let min?: Number
+}
+
+external record ElementDefinitionOptions {
+    let extends?: String
+}
+
+external record GetAnimationsOptions {
+    let subtree?: Boolean
+}
+
+external record IdleRequestOptions {
+    let timeout?: Number
+}
+
+external record IntersectionObserverInit {
+    let root?: Element | Document | Null
+    let rootMargin?: String
+    let threshold?: Number | [Number]
+}
+
 @JsBuiltin("NodeList")
 external contract NodeList {
     init()
