@@ -1,21 +1,20 @@
 package std.builtin
 
-import std.core.JsError
-
 @JsBuiltin("Event")
 external contract Event {
+    init(type: String, eventInit?: EventInit)
 
     /** Indicates whether the event bubbles through its target's ancestors. */
-    const  bubbles: Boolean
+    const bubbles: Boolean
 
     /** @deprecated A legacy cancellation flag. */
     let cancelBubble: Boolean
 
     /** Indicates whether the event can be canceled with preventDefault(). */
-    const  cancelable: Boolean
+    const cancelable: Boolean
 
     /** Indicates whether the event crosses shadow DOM boundaries. */
-    const  composed: Boolean
+    const composed: Boolean
 
     /** The object whose event listener is currently being invoked. */
     const currentTarget: EventTarget | Null
@@ -63,50 +62,38 @@ external contract Event {
     /** Prevents further propagation of the event. */
     fun stopPropagation(): Unit
 
+    static const NONE: Number
+    static const CAPTURING_PHASE: Number
+    static const AT_TARGET: Number
+    static const BUBBLING_PHASE: Number
+
     const NONE: Number
     const CAPTURING_PHASE: Number
     const AT_TARGET: Number
     const BUBBLING_PHASE: Number
 }
 
-
 @JsBuiltin("EventTarget")
 external contract EventTarget {
+    init()
 
-    /** Registers an event listener with a boolean capture option. */
+    /** Registers an event listener. */
     fun addEventListener(
         type: String,
         callback: EventListenerOrEventListenerObject | Null,
-        options?: Boolean
-    ): Unit
-
-    /** Registers an event listener with detailed options. */
-    @JsName("addEventListener")
-    fun addEventListenerWithOptions(
-        type: String,
-        callback: EventListenerOrEventListenerObject | Null,
-        options?: AddEventListenerOptions
+        options?: Boolean | AddEventListenerOptions
     ): Unit
 
     /** Dispatches an event and returns whether it was not canceled. */
     fun dispatchEvent(event: Event): Boolean
 
-    /** Removes an event listener with a boolean capture option. */
+    /** Removes an event listener. */
     fun removeEventListener(
         type: String,
         callback: EventListenerOrEventListenerObject | Null,
-        options?: Boolean
-    ): Unit
-
-    /** Removes an event listener with detailed options. */
-    @JsName("removeEventListener")
-    fun removeEventListenerWithOptions(
-        type: String,
-        callback: EventListenerOrEventListenerObject | Null,
-        options?: EventListenerOptions
+        options?: Boolean | EventListenerOptions
     ): Unit
 }
-
 
 external record AddEventListenerOptions {
     let capture?: Boolean
@@ -114,7 +101,6 @@ external record AddEventListenerOptions {
     let passive?: Boolean
     let signal?: AbortSignal
 }
-
 
 external record EventListenerOptions {
     let capture?: Boolean
@@ -124,25 +110,29 @@ external contract EventListenerObject {
     fun handleEvent(object: Event): Unit
 }
 
-alias EventListener = (Event) -> Unit
-alias EventListenerOrEventListenerObject = EventListener | EventListenerObject
+type EventListener = (Event) -> Unit
+type EventListenerOrEventListenerObject = EventListener | EventListenerObject
 
-external variant InsertPosition {
+type WindowProxy = Window
+
+type HTMLOrSVGScriptElement = HTMLScriptElement | SVGScriptElement
+
+variant InsertPosition {
     beforeBegin = "beforebegin"
     afterBegin = "afterbegin"
     beforeEnd = "beforeend"
     afterEnd = "afterend"
 }
 
-external enum DocumentReadyState {
-    @JsValue("loading") Loading,
-    @JsValue("interactive") Interactive,
-    @JsValue("complete") Complete,
+variant DocumentReadyState {
+    loading
+    interactive
+    complete
 }
 
-external enum DocumentVisibilityState {
-    @JsValue("visible") Visible,
-    @JsValue("hidden") Hidden,
+variant DocumentVisibilityState {
+    visible
+    hidden
 }
 
 external record EventInit {
@@ -163,7 +153,7 @@ external record ErrorEventInit {
     let cancelable?: Boolean
     let composed?: Boolean
     let colno?: Number
-    let error?: Unknown
+    let error?: Any
     let filename?: String
     let lineno?: Number
     let message?: String
@@ -291,9 +281,10 @@ external record KeyboardEventInit {
     let repeat?: Boolean
 }
 
-
 @JsBuiltin("UIEvent")
 external contract UIEvent : Event {
+    init(type: String, eventInit?: UIEventInit)
+
     const detail: Number
     const view: Window | Null
     /** @deprecated Use currentTarget and related event properties instead. */
@@ -311,6 +302,8 @@ external contract UIEvent : Event {
 
 @JsBuiltin("CustomEvent")
 external contract CustomEvent<T> : Event {
+    init(type: String, eventInit?: CustomEventInit<T>)
+
     const detail: T
 
     /** @deprecated Initializes a legacy custom event. */
@@ -324,50 +317,57 @@ external contract CustomEvent<T> : Event {
 
 @JsBuiltin("ErrorEvent")
 external contract ErrorEvent : Event {
-   const colno: Number
-   const error: Unknown
-   const filename: String
-   const lineno: Number
-   const message: String
+    init(type: String, eventInit?: ErrorEventInit)
+
+    const colno: Number
+    const error: Any
+    const filename: String
+    const lineno: Number
+    const message: String
 }
 
 @JsBuiltin("FocusEvent")
 external contract FocusEvent : UIEvent {
-    relatedTarget: EventTarget | Null
+    init(type: String, eventInit?: FocusEventInit)
+
+    const relatedTarget: EventTarget | Null
 }
 
 @JsBuiltin("InputEvent")
 external contract InputEvent : UIEvent {
-    data: String | Null
-    dataTransfer: DataTransfer | Null
-    inputType: String
-    isComposing: Boolean
+    init(type: String, eventInit?: InputEventInit)
+
+    const data: String | Null
+    const dataTransfer: DataTransfer | Null
+    const inputType: String
+    const isComposing: Boolean
 
     fun getTargetRanges(): [StaticRange]
 }
 
-
 @JsBuiltin("MouseEvent")
 external contract MouseEvent : UIEvent {
-    altKey: Boolean
-    button: Number
-    buttons: Number
-    clientX: Number
-    clientY: Number
-    ctrlKey: Boolean
-    metaKey: Boolean
-    movementX: Number
-    movementY: Number
-    offsetX: Number
-    offsetY: Number
-    pageX: Number
-    pageY: Number
-    relatedTarget: EventTarget | Null
-    screenX: Number
-    screenY: Number
-    shiftKey: Boolean
-    x: Number
-    y: Number
+    init(type: String, eventInit?: MouseEventInit)
+
+    const altKey: Boolean
+    const button: Number
+    const buttons: Number
+    const clientX: Number
+    const clientY: Number
+    const ctrlKey: Boolean
+    const metaKey: Boolean
+    const movementX: Number
+    const movementY: Number
+    const offsetX: Number
+    const offsetY: Number
+    const pageX: Number
+    const pageY: Number
+    const relatedTarget: EventTarget | Null
+    const screenX: Number
+    const screenY: Number
+    const shiftKey: Boolean
+    const x: Number
+    const y: Number
 
     fun getModifierState(keyArg: String): Boolean
 
@@ -393,19 +393,21 @@ external contract MouseEvent : UIEvent {
 
 @JsBuiltin("KeyboardEvent")
 external contract KeyboardEvent : UIEvent {
-    altKey: Boolean
+    init(type: String, eventInit?: KeyboardEventInit)
+
+    const altKey: Boolean
     /** @deprecated Use key instead. */
-    charCode: Number
-    code: String
-    ctrlKey: Boolean
-    isComposing: Boolean
-    key: String
+    const charCode: Number
+    const code: String
+    const ctrlKey: Boolean
+    const isComposing: Boolean
+    const key: String
     /** @deprecated Use code instead. */
-    keyCode: Number
-    location: Number
-    metaKey: Boolean
-    repeat: Boolean
-    shiftKey: Boolean
+    const keyCode: Number
+    const location: Number
+    const metaKey: Boolean
+    const repeat: Boolean
+    const shiftKey: Boolean
 
     fun getModifierState(keyArg: String): Boolean
 
@@ -423,15 +425,22 @@ external contract KeyboardEvent : UIEvent {
         metaKey?: Boolean
     ): Unit
 
-    DOM_KEY_LOCATION_STANDARD: Number
-    DOM_KEY_LOCATION_LEFT: Number
-    DOM_KEY_LOCATION_RIGHT: Number
-    DOM_KEY_LOCATION_NUMPAD: Number
+    static const DOM_KEY_LOCATION_STANDARD: Number
+    static const DOM_KEY_LOCATION_LEFT: Number
+    static const DOM_KEY_LOCATION_RIGHT: Number
+    static const DOM_KEY_LOCATION_NUMPAD: Number
+
+    const DOM_KEY_LOCATION_STANDARD: Number
+    const DOM_KEY_LOCATION_LEFT: Number
+    const DOM_KEY_LOCATION_RIGHT: Number
+    const DOM_KEY_LOCATION_NUMPAD: Number
 }
 
 @JsBuiltin("CompositionEvent")
 external contract CompositionEvent : UIEvent {
-    data: String
+    init(type: String, eventInit?: CompositionEventInit)
+
+    const data: String
 
     /** @deprecated Initializes a legacy composition event. */
     fun initCompositionEvent(
@@ -445,32 +454,40 @@ external contract CompositionEvent : UIEvent {
 
 @JsBuiltin("WheelEvent")
 external contract WheelEvent : MouseEvent {
-    deltaMode: Number
-    deltaX: Number
-    deltaY: Number
-    deltaZ: Number
-    DOM_DELTA_PIXEL: Number
-    DOM_DELTA_LINE: Number
-    DOM_DELTA_PAGE: Number
+    init(type: String, eventInit?: WheelEventInit)
+
+    const deltaMode: Number
+    const deltaX: Number
+    const deltaY: Number
+    const deltaZ: Number
+
+    static const DOM_DELTA_PIXEL: Number
+    static const DOM_DELTA_LINE: Number
+    static const DOM_DELTA_PAGE: Number
+
+    const DOM_DELTA_PIXEL: Number
+    const DOM_DELTA_LINE: Number
+    const DOM_DELTA_PAGE: Number
 }
 
 @JsBuiltin("PointerEvent")
 external contract PointerEvent : MouseEvent {
-    height: Number
-    isPrimary: Boolean
-    pointerId: Number
-    pointerType: String
-    pressure: Number
-    tangentialPressure: Number
-    tiltX: Number
-    tiltY: Number
-    twist: Number
-    width: Number
+    init(type: String, eventInit?: PointerEventInit)
+
+    const height: Number
+    const isPrimary: Boolean
+    const pointerId: Number
+    const pointerType: String
+    const pressure: Number
+    const tangentialPressure: Number
+    const tiltX: Number
+    const tiltY: Number
+    const twist: Number
+    const width: Number
 
     fun getCoalescedEvents(): [PointerEvent]
     fun getPredictedEvents(): [PointerEvent]
 }
-
 
 external record PointerEventInit {
     let bubbles?: Boolean
@@ -592,7 +609,6 @@ external record CompositionEventInit {
     let data?: String
 }
 
-
 external record AnimationEventInit {
     let bubbles?: Boolean
     let cancelable?: Boolean
@@ -603,6 +619,15 @@ external record AnimationEventInit {
     let pseudoElement?: String
 }
 
+@JsBuiltin("AnimationEvent")
+external contract AnimationEvent : Event {
+    init(type: String, eventInit?: AnimationEventInit)
+
+    const animationName: String
+    const elapsedTime: Number
+    const pseudoElement: String
+}
+
 external record AnimationPlaybackEventInit {
     let bubbles?: Boolean
     let cancelable?: Boolean
@@ -610,6 +635,14 @@ external record AnimationPlaybackEventInit {
 
     let currentTime?: CSSNumberish | Null
     let timelineTime?: CSSNumberish | Null
+}
+
+@JsBuiltin("AnimationPlaybackEvent")
+external contract AnimationPlaybackEvent : Event {
+    init(type: String, eventInit?: AnimationPlaybackEventInit)
+
+    const currentTime: CSSNumberish | Null
+    const timelineTime: CSSNumberish | Null
 }
 
 external record TransitionEventInit {
@@ -622,6 +655,15 @@ external record TransitionEventInit {
     let pseudoElement?: String
 }
 
+@JsBuiltin("TransitionEvent")
+external contract TransitionEvent : Event {
+    init(type: String, eventInit?: TransitionEventInit)
+
+    const elapsedTime: Number
+    const propertyName: String
+    const pseudoElement: String
+}
+
 external record ProgressEventInit {
     let bubbles?: Boolean
     let cancelable?: Boolean
@@ -632,13 +674,31 @@ external record ProgressEventInit {
     let total?: Number
 }
 
+@JsBuiltin("ProgressEvent")
+external contract ProgressEvent<T: EventTarget> : Event {
+    init(type: String, eventInit?: ProgressEventInit)
+
+    const lengthComputable: Boolean
+    const loaded: Number
+    const target: T | Null
+    const total: Number
+}
+
 external record PromiseRejectionEventInit {
     let bubbles?: Boolean
     let cancelable?: Boolean
     let composed?: Boolean
 
-    let promise: Promise<Unknown>
-    let reason?: Unknown
+    let promise: Promise<Any>
+    let reason?: Any
+}
+
+@JsBuiltin("PromiseRejectionEvent")
+external contract PromiseRejectionEvent : Event {
+    init(type: String, eventInit: PromiseRejectionEventInit)
+
+    const promise: Promise<Any>
+    const reason: Any
 }
 
 external record PopStateEventInit {
@@ -646,70 +706,149 @@ external record PopStateEventInit {
     let cancelable?: Boolean
     let composed?: Boolean
 
-    let state?: Unknown
+    let state?: Any
 }
 
+@JsBuiltin("PopStateEvent")
+external contract PopStateEvent : Event {
+    init(type: String, eventInit?: PopStateEventInit)
+
+    const state: Any
+}
 
 @JsBuiltin("Node")
 external contract Node : EventTarget {
-    baseURI: String
-    childNodes: NodeListOf<ChildNode>
-    firstChild: ChildNode | Null
-    isConnected: Boolean
-    lastChild: ChildNode | Null
-    nextSibling: ChildNode | Null
-    nodeName: String
-    nodeType: Number
+    init()
+
+    const baseURI: String
+    const childNodes: NodeListOf<ChildNode>
+    const firstChild: ChildNode | Null
+    const isConnected: Boolean
+    const lastChild: ChildNode | Null
+    const nextSibling: ChildNode | Null
+    const nodeName: String
+    const nodeType: Number
     let nodeValue: String | Null
-    ownerDocument: Document | Null
-    parentElement: HTMLElement | Null
-    parentNode: ParentNode | Null
-    previousSibling: ChildNode | Null
+    const ownerDocument: Document | Null
+    const parentElement: HTMLElement | Null
+    const parentNode: ParentNode | Null
+    const previousSibling: ChildNode | Null
     let textContent: String | Null
 
-    fun <T : Node> appendChild(node: T): T
+    fun <T: Node> appendChild(node: T): T
     fun cloneNode(deep?: Boolean): Node
     fun compareDocumentPosition(other: Node): Number
     fun contains(other: Node | Null): Boolean
     fun getRootNode(options?: GetRootNodeOptions): Node
     fun hasChildNodes(): Boolean
-    fun <T : Node> insertBefore(node: T, child: Node | Null): T throws { JsError }
+    fun <T: Node> insertBefore(node: T, child: Node | Null): T
     fun isDefaultNamespace(namespace: String | Null): Boolean
     fun isEqualNode(otherNode: Node | Null): Boolean
     fun isSameNode(otherNode: Node | Null): Boolean
     fun lookupNamespaceURI(prefix: String | Null): String | Null
     fun lookupPrefix(namespace: String | Null): String | Null
     fun normalize(): Unit
-    fun <T : Node> removeChild(child: T): T throws { JsError }
-    fun <T : Node> replaceChild(node: Node, child: T): T throws { JsError }
+    fun <T: Node> removeChild(child: T): T
+    fun <T: Node> replaceChild(node: Node, child: T): T
 
-    ELEMENT_NODE: Number
-    ATTRIBUTE_NODE: Number
-    TEXT_NODE: Number
-    CDATA_SECTION_NODE: Number
-    ENTITY_REFERENCE_NODE: Number
-    ENTITY_NODE: Number
-    PROCESSING_INSTRUCTION_NODE: Number
-    COMMENT_NODE: Number
-    DOCUMENT_NODE: Number
-    DOCUMENT_TYPE_NODE: Number
-    DOCUMENT_FRAGMENT_NODE: Number
-    NOTATION_NODE: Number
-    DOCUMENT_POSITION_DISCONNECTED: Number
-    DOCUMENT_POSITION_PRECEDING: Number
-    DOCUMENT_POSITION_FOLLOWING: Number
-    DOCUMENT_POSITION_CONTAINS: Number
-    DOCUMENT_POSITION_CONTAINED_BY: Number
-    DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: Number
+    static const ELEMENT_NODE: Number
+    static const ATTRIBUTE_NODE: Number
+    static const TEXT_NODE: Number
+    static const CDATA_SECTION_NODE: Number
+    static const ENTITY_REFERENCE_NODE: Number
+    static const ENTITY_NODE: Number
+    static const PROCESSING_INSTRUCTION_NODE: Number
+    static const COMMENT_NODE: Number
+    static const DOCUMENT_NODE: Number
+    static const DOCUMENT_TYPE_NODE: Number
+    static const DOCUMENT_FRAGMENT_NODE: Number
+    static const NOTATION_NODE: Number
+    static const DOCUMENT_POSITION_DISCONNECTED: Number
+    static const DOCUMENT_POSITION_PRECEDING: Number
+    static const DOCUMENT_POSITION_FOLLOWING: Number
+    static const DOCUMENT_POSITION_CONTAINS: Number
+    static const DOCUMENT_POSITION_CONTAINED_BY: Number
+    static const DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: Number
+
+    const ELEMENT_NODE: Number
+    const ATTRIBUTE_NODE: Number
+    const TEXT_NODE: Number
+    const CDATA_SECTION_NODE: Number
+    const ENTITY_REFERENCE_NODE: Number
+    const ENTITY_NODE: Number
+    const PROCESSING_INSTRUCTION_NODE: Number
+    const COMMENT_NODE: Number
+    const DOCUMENT_NODE: Number
+    const DOCUMENT_TYPE_NODE: Number
+    const DOCUMENT_FRAGMENT_NODE: Number
+    const NOTATION_NODE: Number
+    const DOCUMENT_POSITION_DISCONNECTED: Number
+    const DOCUMENT_POSITION_PRECEDING: Number
+    const DOCUMENT_POSITION_FOLLOWING: Number
+    const DOCUMENT_POSITION_CONTAINS: Number
+    const DOCUMENT_POSITION_CONTAINED_BY: Number
+    const DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: Number
 }
 
 external record GetRootNodeOptions {
     let composed?: Boolean
 }
 
+external record AssignedNodesOptions {
+    let flatten?: Boolean
+}
+
+external record CheckVisibilityOptions {
+    let checkOpacity?: Boolean
+    let checkVisibilityCSS?: Boolean
+}
+
+external record DocumentTimelineOptions {
+    let originTime?: Number
+}
+
+external record ElementCreationOptions {
+    let is?: String
+}
+
+external record FullscreenOptions {
+    let navigationUI?: String
+}
+
+external record ScrollOptions {
+    let behavior?: String
+}
+
+external record ScrollIntoViewOptions {
+    let behavior?: String
+    let block?: String
+    let inline?: String
+}
+
+external record ScrollToOptions {
+    let behavior?: String
+    let left?: Number
+    let top?: Number
+}
+
+external record ShadowRootInit {
+    let delegatesFocus?: Boolean
+    let mode: String
+    let slotAssignment?: String
+}
+
+external record StaticRangeInit {
+    let endContainer: Node
+    let endOffset: Number
+    let startContainer: Node
+    let startOffset: Number
+}
+
 @JsBuiltin("NodeList")
 external contract NodeList {
-    length: Number
+    init()
+
+    const length: Number
 
     fun item(index: Number): Node | Null
     fun forEach(
@@ -718,8 +857,8 @@ external contract NodeList {
     ): Unit
 }
 
-external contract NodeListOf<TNode  : Node> : NodeList {
-    fun item(index: Number): TNode | Null
+external contract NodeListOf<TNode: Node> : NodeList {
+    fun item(index: Number): TNode
     fun forEach(
         callback: (TNode, Number, NodeListOf<TNode>) -> Unit,
         thisArg?: Any
@@ -728,7 +867,9 @@ external contract NodeListOf<TNode  : Node> : NodeList {
 
 @JsBuiltin("NamedNodeMap")
 external contract NamedNodeMap {
-    length: Number
+    init()
+
+    const length: Number
 
     fun getNamedItem(qualifiedName: String): Attr | Null
     fun getNamedItemNS(namespace: String | Null, localName: String): Attr | Null
@@ -739,25 +880,28 @@ external contract NamedNodeMap {
     fun setNamedItemNS(attr: Attr): Attr | Null
 }
 
-
 @JsBuiltin("Attr")
 external contract Attr : Node {
-    localName: String
-    name: String
-    namespaceURI: String | Null
-    ownerDocument: Document
-    ownerElement: Element | Null
-    prefix: String | Null
+    init()
+
+    const localName: String
+    const name: String
+    const namespaceURI: String | Null
+    const ownerDocument: Document
+    const ownerElement: Element | Null
+    const prefix: String | Null
     /** @deprecated This value is always true in modern browsers. */
-    specified: Boolean
+    const specified: Boolean
     let value: String
 }
 
 @JsBuiltin("CharacterData")
 external contract CharacterData : Node, ChildNode, NonDocumentTypeChildNode {
+    init()
+
     let data: String
-    length: Number
-    ownerDocument: Document
+    const length: Number
+    const ownerDocument: Document
 
     fun appendData(data: String): Unit
     fun deleteData(offset: Number, count: Number): Unit
@@ -768,14 +912,18 @@ external contract CharacterData : Node, ChildNode, NonDocumentTypeChildNode {
 
 @JsBuiltin("DocumentType")
 external contract DocumentType : Node, ChildNode {
-    name: String
-    ownerDocument: Document
-    publicId: String
-    systemId: String
+    init()
+
+    const name: String
+    const ownerDocument: Document
+    const publicId: String
+    const systemId: String
 }
 
 @JsBuiltin("DOMImplementation")
 external contract DOMImplementation {
+    init()
+
     fun createDocument(
         namespace: String | Null,
         qualifiedName: String | Null,
@@ -796,7 +944,9 @@ external contract DOMImplementation {
 
 @JsBuiltin("DOMTokenList")
 external contract DOMTokenList {
-    length: Number
+    init()
+
+    const length: Number
     let value: String
 
     fun toString(): String
@@ -813,29 +963,16 @@ external contract DOMTokenList {
     ): Unit
 }
 
-
 external contract ChildNode : Node {
-
-    fun after(nodes: Node...): Unit
-
-    @JsName("after")
-    fun afterText(values: String...): Unit
-
-    fun before(nodes: Node...): Unit
-
-    @JsName("before")
-    fun beforeText(values: String...): Unit
-
+    fun after(nodes: (Node | String)...): Unit
+    fun before(nodes: (Node | String)...): Unit
     fun remove(): Unit
-    fun replaceWith(nodes: Node...): Unit
-
-    @JsName("replaceWith")
-    fun replaceWithText(values: String...): Unit
+    fun replaceWith(nodes: (Node | String)...): Unit
 }
 
 external contract NonDocumentTypeChildNode {
-    nextElementSibling: Element | Null
-    previousElementSibling: Element | Null
+    const nextElementSibling: Element | Null
+    const previousElementSibling: Element | Null
 }
 
 external contract NonElementParentNode {
@@ -843,88 +980,88 @@ external contract NonElementParentNode {
 }
 
 external contract ParentNode : Node {
-    childElementCount: Number
-    children: HTMLCollection
-    firstElementChild: Element | Null
-    lastElementChild: Element | Null
+    const childElementCount: Number
+    const children: HTMLCollection
+    const firstElementChild: Element | Null
+    const lastElementChild: Element | Null
 
-    fun append(nodes: Node...): Unit
-
-    @JsName("append")
-    fun appendText(values: String...): Unit
-
-    fun prepend(nodes: Node...): Unit
-
-    @JsName("prepend")
-    fun prependText(values: String...): Unit
+    fun append(nodes: (Node | String)...): Unit
+    fun prepend(nodes: (Node | String)...): Unit
 
     fun querySelector(selectors: String): Element | Null
-    fun querySelectorAll(selectors: String): Array<Element>
+    fun querySelectorAll(selectors: String): NodeListOf<Element>
 
-    fun replaceChildren(nodes: Node...): Unit
-
-    @JsName("replaceChildren")
-    fun replaceChildrenWithText(values: String...): Unit
+    fun replaceChildren(nodes: (Node | String)...): Unit
 }
 
 @JsBuiltin("DocumentFragment")
 external contract DocumentFragment : Node, NonElementParentNode, ParentNode {
-    ownerDocument: Document
+    init()
+
+    const ownerDocument: Document
 
     fun getElementById(elementId: String): HTMLElement | Null
 }
 
-
 @JsBuiltin("Text")
 external contract Text : CharacterData, Slottable {
-    wholeText: String
+    init(data?: String)
+
+    const wholeText: String
 
     fun splitText(offset: Number): Text
 }
 
 @JsBuiltin("Comment")
 external contract Comment : CharacterData {
+    init(data?: String)
 }
 
 @JsBuiltin("CDATASection")
 external contract CDATASection : Text {
+    init()
 }
 
 @JsBuiltin("ProcessingInstruction")
 external contract ProcessingInstruction : CharacterData, LinkStyle {
-    ownerDocument: Document
-    target: String
+    init()
+
+    const ownerDocument: Document
+    const target: String
 }
 
 @JsBuiltin("XMLDocument")
-external contract XMLDocument : Document {}
-
+external contract XMLDocument : Document {
+    init()
+}
 
 @JsBuiltin("Element")
 external contract Element : Node, ARIAMixin, Animatable, ChildNode, InnerHTML, NonDocumentTypeChildNode, ParentNode, Slottable {
-    attributes: NamedNodeMap
-    classList: DOMTokenList
+    init()
+
+    const attributes: NamedNodeMap
+    const classList: DOMTokenList
     let className: String
-    clientHeight: Number
-    clientLeft: Number
-    clientTop: Number
-    clientWidth: Number
+    const clientHeight: Number
+    const clientLeft: Number
+    const clientTop: Number
+    const clientWidth: Number
     let id: String
-    localName: String
-    namespaceURI: String | Null
+    const localName: String
+    const namespaceURI: String | Null
     let onfullscreenchange: ((Event) -> Any) | Null
     let onfullscreenerror: ((Event) -> Any) | Null
     let outerHTML: String
-    ownerDocument: Document
-    part: DOMTokenList
-    prefix: String | Null
-    scrollHeight: Number
+    const ownerDocument: Document
+    const part: DOMTokenList
+    const prefix: String | Null
+    const scrollHeight: Number
     let scrollLeft: Number
     let scrollTop: Number
-    scrollWidth: Number
-    shadowRoot: ShadowRoot | Null
+    const scrollWidth: Number
+    const shadowRoot: ShadowRoot | Null
     let slot: String
-    tagName: String
+    const tagName: String
 
     fun attachShadow(init: ShadowRootInit): ShadowRoot
     fun checkVisibility(options?: CheckVisibilityOptions): Boolean
@@ -955,35 +1092,32 @@ external contract Element : Node, ARIAMixin, Animatable, ChildNode, InnerHTML, N
     fun removeAttribute(qualifiedName: String): Unit
     fun removeAttributeNS(namespace: String | Null, localName: String): Unit
     fun removeAttributeNode(attr: Attr): Attr
-    fun requestFullscreen(options?: FullscreenOptions): Promise<Unit, JsError>
+    fun requestFullscreen(options?: FullscreenOptions): Promise<Unit>
     fun requestPointerLock(): Unit
 
     fun scroll(options?: ScrollToOptions): Unit
 
     @JsName("scroll")
-    fun scrollToCoordinates(x: Number, y: Number): Unit
+    fun scrollCoordinates(x: Number, y: Number): Unit
 
     fun scrollBy(options?: ScrollToOptions): Unit
 
     @JsName("scrollBy")
     fun scrollByCoordinates(x: Number, y: Number): Unit
 
-    fun scrollIntoView(arg?: Boolean): Unit
-
-    @JsName("scrollIntoView")
-    fun scrollIntoViewWithOptions(arg?: ScrollIntoViewOptions): Unit
+    fun scrollIntoView(arg?: Boolean | ScrollIntoViewOptions): Unit
 
     fun scrollTo(options?: ScrollToOptions): Unit
 
     @JsName("scrollTo")
     fun scrollToCoordinates(x: Number, y: Number): Unit
 
-    fun setAttribute(qualifiedName: String, value: String): Unit throws { JsError }
+    fun setAttribute(qualifiedName: String, value: String): Unit
     fun setAttributeNS(
         namespace: String | Null,
         qualifiedName: String,
         value: String
-    ): Unit throws { JsError }
+    ): Unit
     fun setAttributeNode(attr: Attr): Attr | Null
     fun setAttributeNodeNS(attr: Attr): Attr | Null
     fun setPointerCapture(pointerId: Number): Unit
@@ -992,61 +1126,177 @@ external contract Element : Node, ARIAMixin, Animatable, ChildNode, InnerHTML, N
     fun webkitMatchesSelector(selectors: String): Boolean
 }
 
-
 @JsBuiltin("HTMLElement")
-external contract HTMLElement  : Element {
-    let innerText: String
+external contract HTMLElement : Element, ElementCSSInlineStyle, ElementContentEditable, GlobalEventHandlers, HTMLOrSVGElement {
+    init()
+
+    let accessKey: String
+    const accessKeyLabel: String
+    let autocapitalize: String
+    let dir: String
+    let draggable: Boolean
     let hidden: Boolean
+    let inert: Boolean
+    let innerText: String
+    let lang: String
+    const offsetHeight: Number
+    const offsetLeft: Number
+    const offsetParent: Element | Null
+    const offsetTop: Number
+    const offsetWidth: Number
+    let outerText: String
+    let popover: String | Null
+    let spellcheck: Boolean
+    let title: String
+    let translate: Boolean
+
+    fun attachInternals(): ElementInternals
+    fun click(): Unit
+    fun hidePopover(): Unit
+    fun showPopover(): Unit
+    fun togglePopover(force?: Boolean): Unit
 }
 
 @JsBuiltin("HTMLInputElement")
-external contract HTMLInputElement  : HTMLElement {
-    let value: String
+external contract HTMLInputElement : HTMLElement, PopoverInvokerElement {
+    init()
+
+    let accept: String
+    /** @deprecated Legacy alignment property. */
+    let align: String
+    let alt: String
+    let autocomplete: String
+    let capture: String
     let checked: Boolean
+    let defaultChecked: Boolean
+    let defaultValue: String
+    let dirName: String
     let disabled: Boolean
+    let files: FileList | Null
+    const form: HTMLFormElement | Null
+    let formAction: String
+    let formEnctype: String
+    let formMethod: String
+    let formNoValidate: Boolean
+    let formTarget: String
+    let height: Number
+    let indeterminate: Boolean
+    const labels: NodeListOf<HTMLLabelElement> | Null
+    const list: HTMLDataListElement | Null
+    let max: String
+    let maxLength: Number
+    let min: String
+    let minLength: Number
+    let multiple: Boolean
+    let name: String
+    let pattern: String
+    let placeholder: String
+    let readOnly: Boolean
+    let required: Boolean
+    let selectionDirection: String | Null
+    let selectionEnd: Number | Null
+    let selectionStart: Number | Null
+    let size: Number
+    let src: String
+    let step: String
+    let type: String
+    /** @deprecated Legacy image-map property. */
+    let useMap: String
+    const validationMessage: String
+    const validity: ValidityState
+    let value: String
+    let valueAsDate: Date | Null
+    let valueAsNumber: Number
+    const webkitEntries: ReadonlyArray<FileSystemEntry>
+    let webkitdirectory: Boolean
+    let width: Number
+    const willValidate: Boolean
+
+    fun checkValidity(): Boolean
+    fun reportValidity(): Boolean
+    fun select(): Unit
+    fun setCustomValidity(error: String): Unit
+    fun setRangeText(replacement: String): Unit
+
+    @JsName("setRangeText")
+    fun setRangeTextInRange(
+        replacement: String,
+        start: Number,
+        end: Number,
+        selectionMode?: String
+    ): Unit
+
+    fun setSelectionRange(
+        start: Number | Null,
+        end: Number | Null,
+        direction?: String
+    ): Unit
+    fun showPicker(): Unit
+    fun stepDown(n?: Number): Unit
+    fun stepUp(n?: Number): Unit
 }
 
 @JsBuiltin("HTMLButtonElement")
-external contract HTMLButtonElement  : HTMLElement {
-    let disabled: Boolean
-}
+external contract HTMLButtonElement : HTMLElement, PopoverInvokerElement {
+    init()
 
+    let disabled: Boolean
+    const form: HTMLFormElement | Null
+    let formAction: String
+    let formEnctype: String
+    let formMethod: String
+    let formNoValidate: Boolean
+    let formTarget: String
+    const labels: NodeListOf<HTMLLabelElement>
+    let name: String
+    let type: String
+    const validationMessage: String
+    const validity: ValidityState
+    let value: String
+    const willValidate: Boolean
+
+    fun checkValidity(): Boolean
+    fun reportValidity(): Boolean
+    fun setCustomValidity(error: String): Unit
+}
 
 @JsBuiltin("Document")
 external contract Document : Node, DocumentOrShadowRoot, FontFaceSource, GlobalEventHandlers, NonElementParentNode, ParentNode, XPathEvaluatorBase {
-    URL: String
+    init()
+
+    const URL: String
     let alinkColor: String
-    all: HTMLAllCollection
-    anchors: HTMLCollectionOf<HTMLAnchorElement>
-    applets: HTMLCollection
+    const all: HTMLAllCollection
+    const anchors: HTMLCollectionOf<HTMLAnchorElement>
+    const applets: HTMLCollection
     let bgColor: String
-    let body: HTMLElement | Null
-    characterSet: String
-    charset: String
-    compatMode: String
-    contentType: String
+    let body: HTMLElement
+    const characterSet: String
+    const charset: String
+    const compatMode: String
+    const contentType: String
     let cookie: String
-    currentScript: HTMLOrSVGScriptElement | Null
-    defaultView: WindowProxy | Null
+    const currentScript: HTMLOrSVGScriptElement | Null
+    const defaultView: WindowProxy | Null
     let designMode: String
     let dir: String
-    doctype: DocumentType | Null
-    documentElement: HTMLElement
-    documentURI: String
+    const doctype: DocumentType | Null
+    const documentElement: HTMLElement
+    const documentURI: String
     let domain: String
-    embeds: HTMLCollectionOf<HTMLEmbedElement>
+    const embeds: HTMLCollectionOf<HTMLEmbedElement>
     let fgColor: String
-    forms: HTMLCollectionOf<HTMLFormElement>
-    fullscreen: Boolean
-    fullscreenEnabled: Boolean
-    head: HTMLHeadElement
-    hidden: Boolean
-    images: HTMLCollectionOf<HTMLImageElement>
-    implementation: DOMImplementation
-    inputEncoding: String
-    lastModified: String
+    const forms: HTMLCollectionOf<HTMLFormElement>
+    const fullscreen: Boolean
+    const fullscreenEnabled: Boolean
+    const head: HTMLHeadElement
+    const hidden: Boolean
+    const images: HTMLCollectionOf<HTMLImageElement>
+    const implementation: DOMImplementation
+    const inputEncoding: String
+    const lastModified: String
     let linkColor: String
-    links: HTMLCollectionOf<HTMLElement>
+    const links: HTMLCollectionOf<HTMLElement>
     let location: Location
     let onfullscreenchange: ((Event) -> Any) | Null
     let onfullscreenerror: ((Event) -> Any) | Null
@@ -1054,20 +1304,20 @@ external contract Document : Node, DocumentOrShadowRoot, FontFaceSource, GlobalE
     let onpointerlockerror: ((Event) -> Any) | Null
     let onreadystatechange: ((Event) -> Any) | Null
     let onvisibilitychange: ((Event) -> Any) | Null
-    ownerDocument: Null
-    pictureInPictureEnabled: Boolean
-    plugins: HTMLCollectionOf<HTMLEmbedElement>
-    readyState: DocumentReadyState
-    referrer: String
-    rootElement: SVGSVGElement | Null
-    scripts: HTMLCollectionOf<HTMLScriptElement>
-    scrollingElement: Element | Null
-    timeline: DocumentTimeline
+    const ownerDocument: Null
+    const pictureInPictureEnabled: Boolean
+    const plugins: HTMLCollectionOf<HTMLEmbedElement>
+    const readyState: DocumentReadyState
+    const referrer: String
+    const rootElement: SVGSVGElement | Null
+    const scripts: HTMLCollectionOf<HTMLScriptElement>
+    const scrollingElement: Element | Null
+    const timeline: DocumentTimeline
     let title: String
-    visibilityState: DocumentVisibilityState
+    const visibilityState: DocumentVisibilityState
     let vlinkColor: String
 
-    fun <T : Node> adoptNode(node: T): T
+    fun <T: Node> adoptNode(node: T): T
     /** @deprecated Use event listeners instead. */
     fun captureEvents(): Unit
     /** @deprecated Use caretPositionFromPoint instead. */
@@ -1084,22 +1334,15 @@ external contract Document : Node, DocumentOrShadowRoot, FontFaceSource, GlobalE
     fun createElement(
         tagName: String,
         options?: ElementCreationOptions
-    ): HTMLElement throws { JsError }
+    ): HTMLElement
 
     fun createElementNS(
         namespace: String | Null,
         qualifiedName: String,
-        options?: ElementCreationOptions
-    ): Element throws { JsError }
+        options?: String | ElementCreationOptions
+    ): Element
 
-    @JsName("createElementNS")
-    fun createElementNSWithStringOptions(
-        namespace: String | Null,
-        qualifiedName: String,
-        options?: String
-    ): Element throws { JsError }
-
-    fun createEvent(eventInterface: String): Event throws { JsError }
+    fun createEvent(eventInterface: String): Event
 
     fun createNodeIterator(
         root: Node,
@@ -1124,8 +1367,8 @@ external contract Document : Node, DocumentOrShadowRoot, FontFaceSource, GlobalE
         value?: String
     ): Boolean
 
-    fun exitFullscreen(): Promise<Unit, JsError>
-    fun exitPictureInPicture(): Promise<Unit, JsError>
+    fun exitFullscreen(): Promise<Unit>
+    fun exitPictureInPicture(): Promise<Unit>
     fun exitPointerLock(): Unit
     fun getElementById(elementId: String): HTMLElement | Null
     fun getElementsByClassName(classNames: String): HTMLCollectionOf<Element>
@@ -1135,11 +1378,11 @@ external contract Document : Node, DocumentOrShadowRoot, FontFaceSource, GlobalE
         namespace: String | Null,
         localName: String
     ): HTMLCollectionOf<Element>
-    
+
     fun getSelection(): Selection | Null
     fun hasFocus(): Boolean
-    fun hasStorageAccess(): Promise<Boolean, JsError>
-    fun <T : Node> importNode(node: T, deep?: Boolean): T
+    fun hasStorageAccess(): Promise<Boolean>
+    fun <T: Node> importNode(node: T, deep?: Boolean): T
 
     fun open(
         unused1?: String,
@@ -1147,15 +1390,8 @@ external contract Document : Node, DocumentOrShadowRoot, FontFaceSource, GlobalE
     ): Document
 
     @JsName("open")
-    fun openString(
-        url: String,
-        name: String,
-        features: String
-    ): WindowProxy | Null
-
-    @JsName("open")
     fun openUrl(
-        url: URL,
+        url: String | URL,
         name: String,
         features: String
     ): WindowProxy | Null
@@ -1172,19 +1408,18 @@ external contract Document : Node, DocumentOrShadowRoot, FontFaceSource, GlobalE
     fun queryCommandValue(commandId: String): String
     /** @deprecated Use event listeners instead. */
     fun releaseEvents(): Unit
-    fun requestStorageAccess(): Promise<Unit, JsError>
+    fun requestStorageAccess(): Promise<Unit>
     fun write(text: String...): Unit
     fun writeln(text: String...): Unit
 }
 
-
 external contract DocumentOrShadowRoot {
-    activeElement: Element | Null
+    const activeElement: Element | Null
     let adoptedStyleSheets: [CSSStyleSheet]
-    fullscreenElement: Element | Null
-    pictureInPictureElement: Element | Null
-    pointerLockElement: Element | Null
-    styleSheets: StyleSheetList
+    const fullscreenElement: Element | Null
+    const pictureInPictureElement: Element | Null
+    const pointerLockElement: Element | Null
+    const styleSheets: StyleSheetList
 
     fun elementFromPoint(x: Number, y: Number): Element | Null
     fun elementsFromPoint(x: Number, y: Number): [Element]
@@ -1192,4 +1427,4 @@ external contract DocumentOrShadowRoot {
 }
 
 @JsBuiltin("document")
-external val document: Document
+external const document: Document
