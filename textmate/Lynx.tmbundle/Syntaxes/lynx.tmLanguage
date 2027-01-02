@@ -749,7 +749,7 @@
 					<key>name</key>
 					<string>punctuation.accessor.lynx</string>
 				</dict>
-				<key>4</dict>
+				<key>4</key>
 				<dict>
 					<key>name</key>
 					<string>entity.name.variable.property.lynx</string>
@@ -810,7 +810,7 @@
 			<key>comment</key>
 			<string>Сокращённые образцы match и доступ .Variant / .member.</string>
 			<key>match</key>
-			<string>(?<![?\w$])(\.)\s*([a-zA-Z_$][\w$]*)</string>
+			<string>(?&lt;![?\w$])(\.)\s*([a-zA-Z_$][\w$]*)</string>
 			<key>captures</key>
 			<dict>
 				<key>1</key>
